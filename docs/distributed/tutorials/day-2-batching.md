@@ -1,4 +1,4 @@
-> [Distributed Hub learning path](../learning-path.md) · [Source code](https://github.com/thanhhaictld/workflow-core/tree/thanhhaictld/hub-memory-candidates-luna/scaling) · Development lab, not a production runbook.
+> [Distributed Hub learning path](../learning-path.md) · [Source code](https://github.com/thanhhaictld/workflow-core/tree/master/scaling) · Development lab, not a production runbook.
 
 # Day 2 — Batch claims, throughput and latency
 
@@ -15,13 +15,14 @@ sequenceDiagram
     participant W as Processors (free slots)
     participant M as Partition owner / matcher
     participant P as PostgreSQL primary
-    W->>M: Advertise SSE credits
+    W->>M: Submit sequenced credits over REST
     M->>M: Match candidates to credits
     M->>P: Claim batch of eligible IDs
     P->>P: Lock/validate IDs, fence owner, update leases and attempts
     P-->>M: COMMIT successful leases
-    M-->>W: Individual task.assigned SSE frames
-    W->>M: Execute, heartbeat, commit result via REST
+    M-->>W: SSE grant.result per grant (zero or more leases)
+    W->>W: Execute
+    W->>M: Heartbeat and commit via REST
 ```
 
 **Claim batch size** means how many tasks may share a lease-admission transaction. It is not the same as **activity completion batch size** (several already-executed results committed together), nor the number of concurrent workflow executions.
@@ -100,7 +101,7 @@ Measured CI example (600 independent completion tasks per arm; PostgreSQL 17, 8 
 | Explicit completion commits / 600 tasks | 600 | **38** |
 | Activity completion ACK p95 | **9.4 ms** | **103.5 ms** |
 
-**Lesson:** a larger batch can increase aggregate throughput while making a *single caller* wait longer for acknowledgment. The test excludes workflow scheduling/network and is not evidence of a live Gateway throughput increase. See [the exact experiment](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/native-task-completion-batch-commit-experiment.md) and [CI evidence](https://github.com/thanhhaictld/workflow-core/actions/runs/45638130814).
+**Lesson:** a larger batch can increase aggregate throughput while making a *single caller* wait longer for acknowledgment. The test excludes workflow scheduling/network and is not evidence of a live Gateway throughput increase. See [the exact experiment](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/docs/native-task-completion-batch-commit-experiment.md) and [CI evidence](https://github.com/thanhhaictld/workflow-core/actions/runs/45638130814).
 
 ### 4. Native commit optimizations A–D (an independent tuning track)
 
@@ -113,7 +114,7 @@ The merged PR #50–#56 code supports separate optional flags:
 | C | `WFC_HUB_NATIVE_BULK_ACTIVITIES` | Bulk scheduled activity and history inserts |
 | D | `WFC_HUB_NATIVE_COMPACT_RECEIPT` | Hash-based compact idempotent commit receipt |
 
-The repository provides [`compose.native-commit-abcd.yaml`](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/observability/compose.native-commit-abcd.yaml) for an **opt-in** two-Hub all-on lab. Append it **after** the base + HA + shard Compose files:
+The repository provides [`compose.native-commit-abcd.yaml`](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/observability/compose.native-commit-abcd.yaml) for an **opt-in** two-Hub all-on lab. Append it **after** the base + HA + shard Compose files:
 
 ```powershell
 # Include the optional overlay after HA and matching-shard settings.

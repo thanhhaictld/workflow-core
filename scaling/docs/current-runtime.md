@@ -78,8 +78,8 @@ gate bounds concurrent admission SQL. Hub quotas and strict ordering are retired
    the new task lease epoch, attempts and workflow history before committing.
 5. **Push committed leases in bounded batches:** the partition owner reserves
    up to **four worker credits per acquisition turn**, matches eligible
-   candidates, then sends an individual `task.assigned` SSE event for every
-   committed lease in that batch. **One-shot candidate credits are retired
+   candidates, then sends a `grant.result` SSE frame for each grant, containing its
+   committed leases (possibly none) and uncertainty status. **One-shot candidate credits are retired
    after confirmed admission**; SSE session delivery IDs continue to account
    for leased worker slots until worker progress/release. An uncertain COMMIT
    remains quarantined instead. Completion/failure acknowledgements also retire
@@ -285,7 +285,7 @@ important environment settings are:
 | `WFC_HUB_MATCHING_ADVERTISE_URL`, `WFC_HUB_MATCHING_PEERS` | Direct reachable and trusted owner URLs |
 | `WFC_HUB_PUSH_TRUSTED_OWNERS` | Exact permitted worker-to-owner origins |
 | `WFC_HUB_TASK_SSE_PUSH`, `WFC_HUB_WORKER_CAPACITY_FANOUT` | `false` in the primary preset; retained worker modes are independent, with SSE taking precedence |
-| `WFC_HUB_OUTBOX_ENABLED` | `true` (dispatcher; database outbox writes remain separately configured) |
+| `WFC_HUB_OUTBOX_ENABLED` | `false` (golden preset; direct advisory NOTIFY and reconciliation) |
 
 For a two-Hub stack, verify both instances have the same partition count,
 migration 029 is installed, direct owner URLs resolve from processors, and

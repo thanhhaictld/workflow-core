@@ -1,4 +1,4 @@
-> [Distributed Hub learning path](../learning-path.md) · [Source code](https://github.com/thanhhaictld/workflow-core/tree/thanhhaictld/hub-memory-candidates-luna/scaling) · Development lab, not a production runbook.
+> [Distributed Hub learning path](../learning-path.md) · [Source code](https://github.com/thanhhaictld/workflow-core/tree/master/scaling) · Development lab, not a production runbook.
 
 # Day 2 — Two Hub replicas and one PostgreSQL primary
 
@@ -45,7 +45,7 @@ pwsh -NoProfile -File scaling/observability/compose.ps1 @compose ps
 Invoke-RestMethod 'http://127.0.0.1:5110/health/ready'
 ```
 
-The matching overlays configure **four** matching partitions, unique Hub nodes and direct peer URLs. An ownership partition routes work to an elected Hub; it is **not** a business FIFO ordering requirement. The processor must reach each owner's direct SSE address; the load balancer must not buffer SSE.
+The matching overlays configure **four** matching partitions, unique Hub nodes and direct peer URLs. An ownership partition routes work to an elected Hub; it is **not** a business FIFO ordering requirement. The processor must reach each owner's direct SSE address; registration, grants and SSE must reach the same owner process. REST topology, heartbeats and completion use the load balancer. The current nginx overlay is a single lab instance, not an HA ingress. Do not route multiplexed sessions through a generic round-robin proxy; see [SSE delivery](../architecture/sse-delivery-protocol.md).
 
 **Repository shortcut (full 16-processor golden preset):** if you prefer the maintained end-to-end orchestration script to the smaller manual steps above, use `make obs-setup`, then `make ups-16`, `make obs-ps`, and `make obs-test-4k`. This starts a larger monitoring/HA lab and applies its golden flags; use it **instead of**, not simultaneously with, the manual Compose setup on the same ports. It requires GNU Make in addition to PowerShell 7.
 

@@ -8,8 +8,10 @@
 | --- | --- |
 | No workflow definition | Is the Provisioner/processor started and did it register the requested **version**? |
 | `401` from Hub | Bearer token differs between caller and Hub |
-| `hub-lb` unavailable | Both Hub readiness checks, nginx startup, host port collision (`HUB_LB_PORT`) |
+| `hub-lb` unavailable | Nginx availability, Hub readiness, host port collision (`HUB_LB_PORT`); the lab has one LB |
 | Workers connect but no tasks run | Trusted direct owner URLs, partition count, candidate matching, available credits, DB lease state |
+| SSE reconnects but slots remain occupied | Inspect uncertain grants and live durable leases; do not force-release them on disconnect |
+| A claimed task never starts | Check claim-to-SSE delivery window, lease expiry and discovery; see [failure recovery](../operations/failure-recovery.md) |
 | More workers, less throughput | PostgreSQL pool/CPU, matching admission waits, task-claim contention, backlog p95 |
 | Retry duplicates external effect | Use the stable dispatch key for idempotency; leases provide **at-least-once**, not exactly-once side effects |
 | Two PostgreSQL nodes do not increase writes | Standby is read-only; all Hub claims and commits still hit the primary |
@@ -27,13 +29,13 @@ pwsh -NoProfile -File scaling/observability/compose.ps1 @compose down
 
 ## Source map and next reading
 
-- [Current Hub runtime, matching ownership, SSE and failure semantics](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/current-runtime.md)
-- [Native fluent workflow authoring contract](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/hub-native-fluent-runtime.md)
-- [Current Compose stack and k6 guide](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/observability/README.md)
-- [Hub matching/claim SQL flow](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/hub-matching-claim-flow.md)
-- [Demand-aware claim admission and shared DB-pool protection](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/demand-aware-claim-admission.md)
-- [Native commit A–D optimization and benchmark report](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/native-commit-phased-optimization.md)
-- [Single vs batch completion transaction experiment](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/native-task-completion-batch-commit-experiment.md)
+- [Current Hub runtime, matching ownership, SSE and failure semantics](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/docs/current-runtime.md)
+- [Native fluent workflow authoring contract](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/docs/hub-native-fluent-runtime.md)
+- [Current Compose stack and k6 guide](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/observability/README.md)
+- [Hub matching/claim SQL flow](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/docs/hub-matching-claim-flow.md)
+- [Demand-aware claim admission and shared DB-pool protection](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/docs/demand-aware-claim-admission.md)
+- [Native commit A–D optimization and benchmark report](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/docs/native-commit-phased-optimization.md)
+- [Single vs batch completion transaction experiment](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/docs/native-task-completion-batch-commit-experiment.md)
 - [Official PostgreSQL streaming replication documentation](https://www.postgresql.org/docs/17/warm-standby.html)
 
 > **GitHub rendering:** Mermaid diagrams render on GitHub repository Markdown pages. If publishing with GitHub Pages/Jekyll, configure Mermaid rendering in the Pages theme or substitute static diagrams.

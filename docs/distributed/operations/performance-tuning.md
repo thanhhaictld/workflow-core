@@ -30,4 +30,4 @@ The integrated A–D native *workflow* commit optimizations were measured separa
 
 Use the [benchmark worksheet](../tutorials/benchmark-worksheet.md) and [configuration reference](../reference/configuration.md).
 
-**More evidence:** [native commit A–D report](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/native-commit-phased-optimization.md) · [complete vs batch transaction experiment](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/native-task-completion-batch-commit-experiment.md).
+**More evidence:** [native commit A–D report](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/docs/native-commit-phased-optimization.md) · [complete vs batch transaction experiment](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/docs/native-task-completion-batch-commit-experiment.md).

@@ -1,4 +1,4 @@
-> [Distributed Hub learning path](../learning-path.md) · [Source code](https://github.com/thanhhaictld/workflow-core/tree/thanhhaictld/hub-memory-candidates-luna/scaling) · Development lab, not a production runbook.
+> [Distributed Hub learning path](../learning-path.md) · [Source code](https://github.com/thanhhaictld/workflow-core/tree/master/scaling) · Development lab, not a production runbook.
 
 # Day 2 — Two PostgreSQL nodes: availability versus write scaling
 

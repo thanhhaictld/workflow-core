@@ -1,4 +1,4 @@
-> [Distributed Hub learning path](../learning-path.md) · [Source code](https://github.com/thanhhaictld/workflow-core/tree/thanhhaictld/hub-memory-candidates-luna/scaling) · Development lab, not a production runbook.
+> [Distributed Hub learning path](../learning-path.md) · [Source code](https://github.com/thanhhaictld/workflow-core/tree/master/scaling) · Development lab, not a production runbook.
 
 # Day 1 — First durable workflow
 
@@ -23,10 +23,10 @@ The **Hub is a control plane**, not a place to run your C# business steps. It ow
 - Run commands from the **repository root**. The code below uses PowerShell syntax on Windows, macOS or Linux.
 
 ```powershell
-# The Hub work is on the PR #41 branch at the time of this guide.
+# Use the maintained golden runtime on master.
 git clone https://github.com/thanhhaictld/workflow-core.git
 cd workflow-core
-git switch thanhhaictld/hub-memory-candidates-luna
+git switch master
 
 dotnet --version        # expect 10.x
 docker compose version
@@ -58,7 +58,7 @@ The Hub listens at `http://127.0.0.1:5100`. This command also ensures the databa
 
 ## 4. Start your first application (Terminal B)
 
-The repository already contains a working application, [`WorkflowCore.Provisioner.Host`](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/sample/onboarding/WorkflowCore.Provisioner.Host/Program.cs). It publishes native workflow definitions and activity capabilities to the Hub, without connecting to PostgreSQL itself.
+The repository already contains a working application, [`WorkflowCore.Provisioner.Host`](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/sample/onboarding/WorkflowCore.Provisioner.Host/Program.cs). It publishes native workflow definitions and activity capabilities to the Hub, without connecting to PostgreSQL itself.
 
 ```powershell
 $env:WFC_HUB_AUTH_TOKEN = 'local-development-token-change-me-2026'
@@ -70,7 +70,7 @@ $env:ACTIVITY_WORKERS = '4'
 pwsh -NoProfile -File scripts/dev.ps1 provisioner
 ```
 
-The sample registers `tenant-onboarding` **v5** (validate → provision → configure access → welcome), plus a timer workflow and a parallel onboarding workflow. Actual definitions and step bodies live in [`WorkflowCore.Provisioner.Workflows`](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/sample/onboarding/WorkflowCore.Provisioner.Workflows/OnboardingWorkflow.cs).
+The sample registers `tenant-onboarding` **v5** (validate → provision → configure access → welcome), plus a timer workflow and a parallel onboarding workflow. Actual definitions and step bodies live in [`WorkflowCore.Provisioner.Workflows`](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/sample/onboarding/WorkflowCore.Provisioner.Workflows/OnboardingWorkflow.cs).
 
 > [!TIP]
 > You do **not** start the legacy `IWorkflowHost` poller for the native Hub path. Register the workflow using `AddHubWorkflowRuntime(...)` and run the application host. `WORKFLOW_WORKERS` and `ACTIVITY_WORKERS` are independent execution budgets.
@@ -144,7 +144,7 @@ public sealed class HelloWorkflow : IWorkflow<HelloData>
 // .AddWorkflow<HelloWorkflow, HelloData>("demo", partitions: 4)
 ```
 
-The host must reference the workflow assembly and run `AddHubWorkflowRuntime`; starting this workflow requires `hubId: demo`, `definitionId: hello-workflow`, `version: 1`. For a working host-registration template, copy the actual [Provisioner `Program.cs`](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/sample/onboarding/WorkflowCore.Provisioner.Host/Program.cs).
+The host must reference the workflow assembly and run `AddHubWorkflowRuntime`; starting this workflow requires `hubId: demo`, `definitionId: hello-workflow`, `version: 1`. For a working host-registration template, copy the actual [Provisioner `Program.cs`](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/sample/onboarding/WorkflowCore.Provisioner.Host/Program.cs).
 
 ### Day 1 checkpoint
 

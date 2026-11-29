@@ -36,6 +36,6 @@ flowchart TB
 
 ## Architecture versus historical experiments
 
-The repository also retains investigations of earlier matching paths, FIFO/resource policies and direct-PostgreSQL workers. Those are useful research evidence, but the current primary path is described in [the canonical runtime document](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/current-runtime.md), not older benchmark proposals.
+The repository also retains investigations of earlier matching paths, FIFO/resource policies and direct-PostgreSQL workers. Those are useful research evidence, but the current primary path is described in [the canonical runtime document](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/docs/current-runtime.md), not older benchmark proposals.
 
-Continue with [matching and leases](matching-and-leases.md) or [two-Hub deployment](../tutorials/day-2-multi-hub.md).
+Continue with [matching and leases](matching-and-leases.md), [multiplexed SSE](sse-delivery-protocol.md), [high availability](high-availability.md), or [PostgreSQL persistence](postgresql-persistence.md).
