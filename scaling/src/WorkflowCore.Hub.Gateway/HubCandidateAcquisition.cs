@@ -96,7 +96,7 @@ public sealed class HubCandidateAcquisition : BackgroundService
         if (configuredPerPartition is not null &&
             (!int.TryParse(configuredPerPartition, out var perPartition) || perPartition is < 1 or > 8))
             throw new ArgumentException("WFC_HUB_CANDIDATE_ADMISSION_PER_PARTITION must be 1..8");
-        _maxAdmissionsPerPartition = configuredPerPartition is null ? 2 : int.Parse(configuredPerPartition);
+        _maxAdmissionsPerPartition = configuredPerPartition is null ? 8 : int.Parse(configuredPerPartition);
         _tasks=tasks; _ownership=ownership; _logger=logger;
         _registry=new(new HubCandidateReader(tasks), (options ?? new()) with { RequireDemand = _backpressure });
         if (Enabled)
