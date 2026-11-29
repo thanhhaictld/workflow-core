@@ -14,7 +14,7 @@
 | Subscriber | Coalesces up to 128 notifications per 25 ms; 512-message buffer | Preserved. Hint IDs are not required |
 | Capacity throttle | No targeted query-rate bound | At most one targeted query per matching shard every **100 ms**, with round-robin bucket fairness |
 | Recovery | Indexed full scans ~10 s; legacy broad sweep ~2 s | Indexed full scans retained at ~10 s; duplicated Hub-wide safety reconciliation reduced to ~30 s |
-| Outbox | `make ups-16` starts an outbox dispatcher, even if session GUC is off | Default benchmark disables the dispatcher. Explicit `wfc.hub_notification_outbox=on` remains supported |
+| Outbox | `make ups-16` starts an outbox dispatcher, even if session GUC is off | This MVP initially disabled dispatch. The current `make ups-16` preset enables outbox writes and dispatch on both Hubs |
 
 ### Producer signal semantics
 
@@ -24,7 +24,7 @@ Multiple rows in one statement for the same `(hub, partition_id % 64)` generate 
 
 Workflow and task mutation endpoints still wake legacy matchers and readiness SSE subscribers. With PostgreSQL notifications enabled, their unpartitioned wakeups leave candidate discovery to the committed database signal and periodic recovery. Setting `WFC_HUB_PG_NOTIFY_ENABLED=false` retains local hub-wide candidate wakeups.
 
-**Experimental exact-ID mode:** Explicit `wfc.hub_candidate_task_id_hints='on'` retains the existing per-row exact-task-ID trigger, including invalidations after a claim or completion. It is not the standard MVP path; `make ups-16` keeps this mode disabled. Explicit legacy outbox sessions remain supported as a compatibility/test path. **Never enable an outbox dispatcher without configuring the producer to write to that outbox.**
+**Experimental exact-ID mode:** In migration 036, explicit `wfc.hub_candidate_task_id_hints='on'` retained the per-row exact-task-ID trigger, including invalidations after a claim or completion. The golden preset uses bucket signals. Its Hub connections set `wfc.hub_notification_outbox=on` and both Hubs run a dispatcher.
 
 ### Targeted discovery
 

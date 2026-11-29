@@ -55,9 +55,9 @@ $(GOLDEN_TARGETS): export WFC_HUB_CANDIDATE_BACKPRESSURE := true
 $(GOLDEN_TARGETS): export WFC_HUB_CANDIDATE_CROSS_WORKER_BATCH := true
 $(GOLDEN_TARGETS): export WFC_HUB_CANDIDATE_CONCURRENT_ADMISSION := true
 $(GOLDEN_TARGETS): export WFC_HUB_CANDIDATE_BATCH_SIZE := 32
-# Lightweight, transaction-coupled NOTIFY signals make the outbox an
-# unnecessary per-task write/poll cost in this MVP benchmark.
-$(GOLDEN_TARGETS): export WFC_HUB_OUTBOX_ENABLED := false
+# Pair PostgreSQL outbox writes with a dispatcher on each Hub.
+$(GOLDEN_TARGETS): export WFC_HUB_PG_OPTIONS := -c wfc.hub_notification_outbox=on
+$(GOLDEN_TARGETS): export WFC_HUB_OUTBOX_ENABLED := true
 $(GOLDEN_TARGETS): export WFC_HUB_OUTBOX_BATCH_SIZE := 128
 $(GOLDEN_TARGETS): export WFC_HUB_OUTBOX_MIN_DELAY_MS := 10
 $(GOLDEN_TARGETS): export WFC_HUB_OUTBOX_MAX_DELAY_MS := 1000

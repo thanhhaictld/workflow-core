@@ -285,7 +285,8 @@ important environment settings are:
 | `WFC_HUB_MATCHING_ADVERTISE_URL`, `WFC_HUB_MATCHING_PEERS` | Direct reachable and trusted owner URLs |
 | `WFC_HUB_PUSH_TRUSTED_OWNERS` | Exact permitted worker-to-owner origins |
 | `WFC_HUB_TASK_SSE_PUSH`, `WFC_HUB_WORKER_CAPACITY_FANOUT` | `false` in the primary preset; retained worker modes are independent, with SSE taking precedence |
-| `WFC_HUB_OUTBOX_ENABLED` | `true` (dispatcher; database outbox writes remain separately configured) |
+| `WFC_HUB_PG_OPTIONS` | `-c wfc.hub_notification_outbox=on` on both Hubs |
+| `WFC_HUB_OUTBOX_ENABLED` | `true` (dispatcher on both Hubs) |
 
 For a two-Hub stack, verify both instances have the same partition count,
 migration 029 is installed, direct owner URLs resolve from processors, and
