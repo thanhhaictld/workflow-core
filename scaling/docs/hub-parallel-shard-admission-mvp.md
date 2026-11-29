@@ -20,8 +20,8 @@ It **does not claim** that 1,000 activity starts/s have been demonstrated.
    Renewal, release and takeover UPDATE the owner row, so they wait for any
    outstanding admission transaction's shared locks. The final live-owner
    deadline/epoch check is still required *before commit*.
-4. The gateway defaults to bounded concurrent admission, two admission slots
-   per shard (and two total per Hub unless separately configured).
+4. The gateway defaults to bounded concurrent admission, up to eight admission
+   slots per shard (and two total per Hub unless separately configured).
    Each worker demand has one in-flight admission at a time, so a confirmed
    batch can return all of its leases in the demand's single response.
    Claims still observe the PostgreSQL claim-admission gate and connection pool.
@@ -59,7 +59,7 @@ reconciliation, or durable lease history to improve a benchmark.
 | --- | --- | --- |
 | `WFC_HUB_CANDIDATE_DISCOVERY_PARALLELISM` | 4 | Independent discovery turns per gateway activation (1–16) |
 | `WFC_HUB_CANDIDATE_CONCURRENT_ADMISSION` | true | Parallel admission on/off comparison |
-| `WFC_HUB_CANDIDATE_ADMISSION_PER_PARTITION` | 2 | Max in-flight admissions per matching shard (1–8) |
+| `WFC_HUB_CANDIDATE_ADMISSION_PER_PARTITION` | 8 | Max in-flight admissions per matching shard (1–8) |
 | `WFC_HUB_CANDIDATE_ADMISSION_CONCURRENCY` | 2 | Total admission slots per Hub (1–32) |
 | `WFC_HUB_CANDIDATE_BATCH_SIZE` | 32 | Maximum selected IDs per drain |
 | `WFC_HUB_CANDIDATE_CROSS_WORKER_BATCH` | false | Optional cross-worker batch transaction |

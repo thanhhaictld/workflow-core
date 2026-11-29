@@ -113,7 +113,7 @@ sequenceDiagram
 ## Limits, instrumentation, and source pointers
 
 - Discovery turns: `WFC_HUB_CANDIDATE_DISCOVERY_PARALLELISM` default **4**, one active discovery turn per shard.
-- Concurrent admissions: `WFC_HUB_CANDIDATE_ADMISSION_CONCURRENCY` default **2** per Hub; `WFC_HUB_CANDIDATE_ADMISSION_PER_PARTITION` default **2** per shard; claim batch max **32**.
+- Concurrent admissions: `WFC_HUB_CANDIDATE_ADMISSION_CONCURRENCY` default **2** per Hub; `WFC_HUB_CANDIDATE_ADMISSION_PER_PARTITION` default **8** per shard; claim batch max **32**.
 - An SSE message does **not** make external effects exactly-once. Admission lease is durable, worker credit/session is not; task completion uses separate REST.
 - Instrument owner fence wait, renewal duration, admission latency, actual activity schedule-to-start p95/p99, available credits, ambiguous sends, and lease-expiry retries. Workflow completion p95 from the 1,000-workflow CI test is **not** activity schedule-to-start.
 - Primary path: [HubPushSessions.cs](../src/WorkflowCore.Hub.Gateway/HubPushSessions.cs) · [HubGatewayEndpoints.cs](../src/WorkflowCore.Hub.Gateway/HubGatewayEndpoints.cs).
