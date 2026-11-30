@@ -63,8 +63,12 @@ nav:
       - Architecture:
           - Runtime overview: distributed/architecture/index.md
           - Matching, leasing and SSE: distributed/architecture/matching-and-leases.md
+          - Multiplexed SSE protocol: distributed/architecture/sse-delivery-protocol.md
+          - High availability: distributed/architecture/high-availability.md
+          - PostgreSQL persistence: distributed/architecture/postgresql-persistence.md
       - Operations:
           - Deploy and observe: distributed/operations/deployment.md
+          - Failure recovery: distributed/operations/failure-recovery.md
           - Throughput tuning: distributed/operations/performance-tuning.md
           - GitHub Pages publishing: distributed/operations/github-pages.md
       - Reference:

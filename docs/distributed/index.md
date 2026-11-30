@@ -23,8 +23,9 @@ flowchart LR
   U["API clients"] --> LB["Hub REST Gateway / LB"]
   LB --> A["Hub A (owner shards)"]
   LB --> B["Hub B (owner shards)"]
-  P[".NET workflow/activities"] <-->|"SSE grants + REST commits"| A
-  P <-->|"SSE grants"| B
+  P[".NET workflow/activities"] <-->|"REST grants + SSE results"| A
+  P <-->|"REST grants + SSE results"| B
+  P -->|REST heartbeats / commits| LB
   A --> PG[("PostgreSQL primary")]
   B --> PG
   S["Embedded scheduler"] --> PG
@@ -40,3 +41,5 @@ PostgreSQL is the **single lease and commit authority**. Matching buffers candid
 The [Original Workflow Core](../getting-started.md) pages describe the embedded engine and providers. The Distributed Hub pages describe the REST/SSE Hub runtime under `scaling/`. The two runtimes have different registration, execution and database boundaries; follow the appropriate documentation rather than mixing setup steps.
 
 See also the [repository's engineering documentation](reference/engineering-archive.md) for investigations and CI evidence.
+
+See [SSE delivery](architecture/sse-delivery-protocol.md) and [high availability](architecture/high-availability.md).

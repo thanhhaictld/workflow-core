@@ -28,6 +28,12 @@ Settings below are relevant to the **Hub-native REST/SSE runtime**, not the orig
 | `WFC_HUB_CLAIM_ADMISSION_MODE` | `demand` | Defer extra speculative requests before DB |
 | `WFC_HUB_CLAIM_ADMISSION_LIMIT` | `3` | Local SQL-claim gate, protecting completion pool access |
 | `WFC_HUB_BATCH_UNCONSTRAINED_CLAIMS` | `false` | Independent PostgreSQL set-based claim path |
+| `WFC_HUB_OUTBOX_ENABLED` | `false` | Golden lab uses advisory NOTIFY and reconciliation |
+| `WFC_HUB_PUSH_ENABLED` | `true` | Native multiplexed push |
+| `WFC_HUB_TASK_SSE_PUSH` | `false` | Older independent worker mode |
+| `WFC_HUB_WORKER_CAPACITY_FANOUT` | `false` | Older independent worker mode |
+| `WORKFLOW_WORKERS` / `ACTIVITY_WORKERS` | `8` / `8` | Independent budgets per processor |
+| `WFC_HUB_PUSH_TRUSTED_OWNERS` | `http://hub:5100,http://hub-2:5100` | Exact direct owner origins in the lab |
 
 ## Optional native workflow commit improvements
 
@@ -42,4 +48,6 @@ For the lab, `scaling/observability/compose.native-commit-abcd.yaml` opts in to 
 
 Inspect effective Compose settings with `make obs-config` (golden lab) or `pwsh -NoProfile -File scaling/observability/compose.ps1 @compose config` (manual lab). The Make preset exports flags and may override local `.env` values.
 
-Full authority: [Current runtime settings](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/current-runtime.md) and [actual Makefile](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/Makefile).
+Full authority: [Current runtime settings](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/docs/current-runtime.md) and [actual Makefile](https://github.com/thanhhaictld/workflow-core/blob/master/Makefile).
+
+Protocol timings are implementation constants, not environment flags; see [SSE delivery](../architecture/sse-delivery-protocol.md).

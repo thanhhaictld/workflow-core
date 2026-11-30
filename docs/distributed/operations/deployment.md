@@ -14,7 +14,7 @@ make obs-ps
 make obs-logs
 ```
 
-This preset uses two Hub instances, four matching partitions, one PostgreSQL 17 primary, 16 processor containers, an embedded scheduler, load balancing and the OpenTelemetry / Grafana stack. The Make target exports matching/admission flags, so inspect them with `make obs-config` rather than assuming the `.env` file is the complete effective config.
+This preset uses two Hub instances, four matching partitions, one PostgreSQL 17 primary, one nginx load balancer, 16 processor containers, an embedded scheduler, load balancing and the OpenTelemetry / Grafana stack. The Make target exports matching/admission flags, so inspect them with `make obs-config` rather than assuming the `.env` file is the complete effective config.
 
 To run a smaller two-processor manual lab, follow [Day 2: multi-Hub setup](../tutorials/day-2-multi-hub.md).
 
@@ -41,4 +41,8 @@ make obs-down    # stop; retain named PostgreSQL/telemetry volumes
 # make obs-clean # destructive: deletes the lab's persistent volumes
 ```
 
-For current failure semantics and operational guardrails, consult the [engineering runbook](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/current-runtime.md) and [production-readiness checklist](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/production-readiness.md).
+For current failure semantics and operational guardrails, consult the [engineering runbook](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/docs/current-runtime.md) and [production-readiness checklist](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/docs/production-readiness.md).
+
+## Availability boundary
+
+The golden lab demonstrates Hub-owner failover, not full infrastructure HA. PostgreSQL and nginx are single instances. Workers require reachable, trusted direct owner addresses. See [high availability](../architecture/high-availability.md) and [failure recovery](failure-recovery.md).
