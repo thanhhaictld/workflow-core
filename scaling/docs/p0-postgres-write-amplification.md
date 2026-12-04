@@ -114,3 +114,43 @@ subscription modes, with compact receipts ON. The concurrent event publication,
 repeated wait, timer, inbox and replay tests are required because the measured
 offboarding workload never subscribes. No remote fan-out, failover or
 production promotion is implied. Benchmark job must wait for correctness job.
+
+## Experiment program tracking
+
+Repository branch: perf/p0-postgres-write-amplification.
+Do not merge or change production defaults until qualified separately.
+Record exact commit, run ID, configuration, per-arm measurements, correctness
+results, control drift, acceptance gates and final decision for each experiment.
+A rejected or inconclusive experiment is a valid documented outcome; do not
+tune acceptance thresholds after observing the result.
+
+| Phase | Hypothesis | Current state |
+|---|---|---|
+| P0.1 | Compact completion receipt | Benchmark accepted for further validation |
+| P0.2 | Skip empty subscription SQL | Run 47377412331, correctness passed 12/12 in each mode, ABBA in progress |
+| P0.3 | Reduce admission transaction overhead | Pending; inspect current fenced claim path and existing experiments before selecting single change |
+| P0.4 | Reduce native snapshot persistence cost | Pending; identify redundant serialization or writes while preserving authoritative snapshot and revision |
+| P0.5 | Improve durable execution history write efficiency | Pending; inspect existing bulk history implementation and test bounded alternatives preserving order and replay |
+
+P0.1 completed result (run 47374629223, commit 7e0702e05812eadea8792292968d9a8ddd4fd9f3):
+OFF/ON means, 1000 workflows per arm, 4 arms, 16 processors, 2 Hubs, 4 shards:
+throughput 24.979/25.376 workflows/s; p95 38369.366/37391.919 ms;
+p99 39083.914/38108.765 ms; cluster WAL 38525.257/31702.092 bytes/workflow;
+completion WAL 8957.881/2235.807 bytes/workflow; admission WAL
+3531.075/3528.774 bytes/workflow; SQL calls 110.924/111.097 per workflow;
+PostgreSQL CPU 39.232/37.335 ms/workflow; Hub CPU 39.863/39.487 ms/workflow;
+stored receipt 1741.011/168 bytes/task. All four arms had 1000 successful
+workflows, 4000 completed tasks, 21000 history events and no extra attempts.
+OFF throughput drift +2.27%, WAL drift +0.24%. All gates passed.
+Verdict candidate-for-further-validation; throughput difference lies within
+control drift. No failover or routed activity claim. Evidence from CI logs:
+https://github.com/thanhhaictld/workflow-core/actions/runs/47374629223/artifacts/15860818015
+
+For each subsequent phase, use a branch-scoped push-triggered workflow, matched
+OFF/ON/ON/OFF controls, durable audit and current primary integration tests.
+Keep a fixed baseline of preceding accepted candidates only when independently
+qualified for the test configuration; no stacking unvalidated changes.
+Do not remove required history, fencing, retry receipts, or recovery signals
+to manufacture a benchmark gain. If correctness fails, diagnose from logs,
+fix the implementation or harness on this branch, and rerun; never bypass
+the failing gate. If the cost hypothesis fails, document and reject it.
