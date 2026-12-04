@@ -23,6 +23,20 @@ SELECT json_build_object(
  'statements', (SELECT coalesce(json_agg(row_to_json(s)), '[]'::json) FROM (
    SELECT userid::text AS userid, queryid::text AS fingerprint,
           CASE
+            -- Attribute the whole top-level statement, including any mixed CTE.
+            -- Check write shapes before broad table references.
+            WHEN query ~* 'UPDATE[[:space:]]+wfc_scale[.]hub_task([[:space:]]|$)'
+              AND query ~* 'SET[[:space:]]+state[[:space:]]*=[[:space:]]*([$][0-9]+|[0-9]+)'
+              AND query ILIKE '%result_json%' THEN 'task_completion'
+            WHEN query ~* 'UPDATE[[:space:]]+wfc_scale[.]hub_task([[:space:]]|$)'
+              AND query ~* 'epoch[[:space:]]*=[^,]*[+]'
+              AND query ILIKE '%lease_until%' THEN 'task_admission'
+            WHEN query ~* 'UPDATE[[:space:]]+wfc_scale[.]hub_task([[:space:]]|$)'
+              AND query ~* 'SET[[:space:]]+lease_until[[:space:]]*=' THEN 'task_heartbeat'
+            WHEN query ~* 'INSERT[[:space:]]+INTO[[:space:]]+wfc_scale[.]hub_task([[:space:](]|$)'
+              THEN 'task_insertion'
+            WHEN query ~* 'UPDATE[[:space:]]+wfc_scale[.]hub_task([[:space:]]|$)'
+              THEN 'task_other_update'
             WHEN query ILIKE '%hub_matching_partition%' OR query ILIKE '%hub_matching_lease%' THEN 'matching_owner'
             WHEN query ILIKE '%hub_task_attempt%' THEN 'task_attempt'
             WHEN query ILIKE '%hub_task%' THEN 'task_queue'
