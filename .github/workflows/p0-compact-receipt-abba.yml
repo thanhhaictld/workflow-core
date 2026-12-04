@@ -1,0 +1,180 @@
+name: P0 compact receipt task lifecycle ABBA
+on:
+  workflow_dispatch:
+  push:
+    branches: ['perf/p0-postgres-write-amplification']
+    paths: ['.github/workflows/p0-compact-receipt-abba.yml']
+permissions:
+  contents: read
+jobs:
+  p0-receipt-abba:
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    env:
+      WFC_HUB_PUSH_ENABLED: 'true'
+      WFC_HUB_MATCHING_CANDIDATES_ENABLED: 'true'
+      WFC_HUB_MATCHING_PARTITIONS: '4'
+      WFC_HUB_CLAIM_ADMISSION_ENABLED: 'true'
+      WFC_HUB_CLAIM_ADMISSION_MODE: 'demand'
+      WFC_HUB_BATCH_UNCONSTRAINED_CLAIMS: 'true'
+      WFC_HUB_BATCH_HISTORY_ENABLED: 'true'
+      WFC_HUB_NATIVE_EVENT_LANE_MODE: 'subscriptions'
+      WFC_HUB_REUSE_SNAPSHOT_CONTRACTS: 'true'
+      WFC_HUB_METRICS_SAMPLER_ENABLED: 'true'
+      WFC_HUB_PREPARE_HISTORY_BEFORE_TRANSACTION: 'false'
+      WFC_HUB_DB_POOL: '12'
+      OFFBOARD_PROCESSOR_WORKERS: '8'
+      POLICY_BENCHMARK_ENABLED: 'false'
+      POLICY_BENCHMARK_ONLY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test profiler
+        run: python3 -m unittest discover -s .github/scripts -p 'test_profile_postgres_write_amplification.py'
+      - name: Validate Compose and build both Hub / processor images
+        shell: bash
+        run: |
+          set -euo pipefail
+          export WFC_OBSERVABILITY_PROJECT="p0-receipt-$GITHUB_RUN_ID"
+          mkdir -p scaling/observability/results/p0-compact-receipt-abba
+          chmod 0777 scaling/observability/results scaling/observability/results/p0-compact-receipt-abba
+          dc() {
+            docker compose -f scaling/observability/compose.yaml \
+              -f scaling/observability/compose.matching-ha.yaml \
+              -f scaling/observability/compose.matching-shards.yaml \
+              -f scaling/observability/compose.native-commit-abcd.yaml \
+              --env-file scaling/observability/.env.example "$@"
+          }
+          dc config --quiet
+          (nproc; free -h; docker version) > scaling/observability/results/p0-compact-receipt-abba/runner.txt
+          dc build hub hub-2 processor
+      - name: Compare 1000 completed native workflows per arm
+        shell: bash
+        run: |
+          set -euo pipefail
+          export WFC_OBSERVABILITY_PROJECT="p0-receipt-$GITHUB_RUN_ID"
+          OUT=scaling/observability/results/p0-compact-receipt-abba
+          ENVFILE=scaling/observability/.env.example
+          dc() {
+            docker compose -f scaling/observability/compose.yaml \
+              -f scaling/observability/compose.matching-ha.yaml \
+              -f scaling/observability/compose.matching-shards.yaml \
+              -f scaling/observability/compose.native-commit-abcd.yaml \
+              --env-file "$ENVFILE" "$@"
+          }
+          cleanup() { dc --profile offboarding-load --profile offboarding-k6 down --volumes --remove-orphans || true; }
+          trap cleanup EXIT
+          token="$(grep '^WFC_HUB_AUTH_TOKEN=' "$ENVFILE" | cut -d= -f2-)"
+          for stage in off1 on1 on2 off2; do
+            case "$stage" in
+              on*) export WFC_HUB_NATIVE_SKIP_EMPTY_SUBS_SQL=false WFC_HUB_NATIVE_BULK_EVENT_SQL=false WFC_HUB_NATIVE_BULK_ACTIVITIES=false WFC_HUB_NATIVE_COMPACT_RECEIPT=true;;
+              off*) export WFC_HUB_NATIVE_SKIP_EMPTY_SUBS_SQL=false WFC_HUB_NATIVE_BULK_EVENT_SQL=false WFC_HUB_NATIVE_BULK_ACTIVITIES=false WFC_HUB_NATIVE_COMPACT_RECEIPT=false;;
+            esac
+            echo "STAGE $stage compactReceipt=$WFC_HUB_NATIVE_COMPACT_RECEIPT"
+            cleanup
+            dc up -d hub hub-2 hub-lb prometheus
+            for i in {1..90}; do
+              if curl -fsS http://127.0.0.1:5110/health/ready >/dev/null 2>&1; then break; fi
+              sleep 2
+            done
+            curl --fail-with-body -fsS http://127.0.0.1:5110/health/ready
+            dc --profile offboarding-load up -d --no-deps --scale processor=16 processor
+            count="$(dc --profile offboarding-load ps -q processor | wc -l | tr -d ' ')"
+            test "$count" -eq 16
+            for i in {1..90}; do
+              if curl -fsS -H "Authorization: Bearer $token" \
+                http://127.0.0.1:5110/api/hub/definitions | \
+                jq -e 'any(.[]; .hubId=="offboarding" and .definitionId=="tenant-offboarding-fast")' >/dev/null 2>&1; then break; fi
+              sleep 2
+            done
+            curl --fail-with-body -fsS -H "Authorization: Bearer $token" \
+              http://127.0.0.1:5110/api/hub/definitions | \
+              jq -e 'any(.[]; .hubId=="offboarding" and .definitionId=="tenant-offboarding-fast")'
+            for i in {1..90}; do
+              if curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:5100/api/hub/workers/transport-diagnostics > "$OUT/$stage-hub-a.json" &&
+                dc exec -T hub-lb wget -q -O - --header "Authorization: Bearer $token" http://hub-2:5100/api/hub/workers/transport-diagnostics > "$OUT/$stage-hub-b.json" &&
+                jq -e -s '(all(.[]; .candidateEnabled == true)) and ((map(.pushConnected) | add) >= 16)' "$OUT/$stage-hub-a.json" "$OUT/$stage-hub-b.json" >/dev/null; then break; fi
+              sleep 2
+            done
+            jq -e -s '(all(.[]; .candidateEnabled == true)) and ((map(.pushConnected) | add) >= 16)' "$OUT/$stage-hub-a.json" "$OUT/$stage-hub-b.json"
+            warm="receipt-$stage-$GITHUB_RUN_ID-warm"
+            dc --profile offboarding-k6 run --rm --no-deps \
+              -e K6_OFFBOARD_COUNT=40 -e K6_OFFBOARD_VUS=40 \
+              -e K6_OFFBOARD_TIMEOUT_SECONDS=240 -e K6_OFFBOARD_RUN_ID="$warm" \
+              k6-offboarding > "$OUT/$stage-warm.log" 2>&1 || {
+                tail -100 "$OUT/$stage-warm.log"; dc logs --tail=100 hub hub-2 processor; exit 1;
+              }
+            pg_id="$(dc ps -q postgres)"; hub_id="$(dc ps -q hub)"; hub2_id="$(dc ps -q hub-2)"
+            test -n "$pg_id" && test -n "$hub_id" && test -n "$hub2_id"
+            python3 scaling/observability/benchmark/native_commit_abcd_stats.py snapshot \
+              --postgres "$pg_id" --hub "$hub_id" --hub2 "$hub2_id" --output "$OUT/$stage-before.json"
+            python3 .github/scripts/profile_postgres_write_amplification.py snapshot --output "$OUT/$stage-write-before.json"
+            run="receipt-$stage-$GITHUB_RUN_ID-measured"
+            dc --profile offboarding-k6 run --rm --no-deps \
+              -e K6_OFFBOARD_COUNT=1000 -e K6_OFFBOARD_VUS=200 \
+              -e K6_OFFBOARD_TIMEOUT_SECONDS=900 -e K6_OFFBOARD_RUN_ID="$run" \
+              k6-offboarding > "$OUT/$stage-k6.log" 2>&1 || {
+                tail -120 "$OUT/$stage-k6.log"; dc logs --tail=120 hub hub-2 processor; exit 1;
+              }
+            python3 scaling/observability/benchmark/native_commit_abcd_stats.py snapshot \
+              --postgres "$pg_id" --hub "$hub_id" --hub2 "$hub2_id" --output "$OUT/$stage-after.json"
+            sleep 2
+            python3 .github/scripts/profile_postgres_write_amplification.py snapshot --output "$OUT/$stage-write-after.json"
+            cp scaling/observability/results/k6-offboarding-summary.json "$OUT/$stage-k6-summary.json"
+            curl --fail-with-body -fsS -H "Authorization: Bearer $token" \
+              "http://127.0.0.1:5110/api/hub/runs/$run/summary" > "$OUT/$stage-summary.json"
+            printf "SELECT json_build_object('workflows',count(*),'completed',count(*) FILTER (WHERE state=2),'historyEvents',(SELECT count(*) FROM wfc_scale.hub_workflow_event e JOIN wfc_scale.hub_workflow x ON x.id=e.workflow_id WHERE x.run_id='%s'),'extraAttempts',(SELECT COALESCE(sum(GREATEST(t.attempts-1,0)),0) FROM wfc_scale.hub_task t JOIN wfc_scale.hub_workflow x ON x.id=t.workflow_id WHERE x.run_id='%s')) FROM wfc_scale.hub_workflow WHERE run_id='%s';\n" "$run" "$run" "$run" | \
+              dc exec -T postgres psql -U workflow -d workflow -At > "$OUT/$stage-audit.json"
+            # Audit exactly one terminal history event per workflow and receipt representation.
+            dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -U workflow -d workflow -At -v run="$run" > "$OUT/$stage-receipts.json" <<'SQL'
+          WITH w AS (SELECT id FROM wfc_scale.hub_workflow WHERE run_id=:'run'),
+          t AS (SELECT t.* FROM wfc_scale.hub_task t JOIN w ON w.id=t.workflow_id
+                WHERE t.task_type='__native_workflow__' AND t.state=2),
+          e AS (SELECT w.id,count(h.workflow_id) AS completions FROM w
+                LEFT JOIN wfc_scale.hub_workflow_event h ON h.workflow_id=w.id AND h.event_type='WorkflowCompleted'
+                GROUP BY w.id)
+          SELECT json_build_object('completedTasks',(SELECT count(*) FROM t),
+            'compact',(SELECT count(*) FROM t WHERE result_json->>'receiptVersion'='2' AND length(result_json->>'commitHash')=64),
+            'legacy',(SELECT count(*) FROM t WHERE result_json ? 'commit'),
+            'receiptBytes',(SELECT coalesce(sum(pg_column_size(result_json)),0) FROM t),
+            'badTerminalCounts',(SELECT count(*) FROM e WHERE completions<>1));
+          SQL
+            STAGE="$stage" RUN="$run" MODE="$WFC_HUB_NATIVE_COMPACT_RECEIPT" OUT="$OUT" python3 - <<'PY'
+          import json,os,pathlib
+          from datetime import datetime
+          out=pathlib.Path(os.environ["OUT"]);stage=os.environ["STAGE"]
+          summary=json.loads((out/f"{stage}-summary.json").read_text())
+          audit=json.loads((out/f"{stage}-audit.json").read_text())
+          assert summary["total"]==summary["completed"]==1000 and summary["failed"]==0,summary
+          assert audit["workflows"]==audit["completed"]==1000 and audit["historyEvents"]>0,audit
+          receipts=json.loads((out/f"{stage}-receipts.json").read_text())
+          assert receipts["badTerminalCounts"]==0 and receipts["completedTasks"]>=1000,receipts
+          assert receipts["compact" if os.environ["MODE"]=="true" else "legacy"]==receipts["completedTasks"],receipts
+          assert receipts["legacy" if os.environ["MODE"]=="true" else "compact"]==0,receipts
+          assert audit["extraAttempts"]==0,audit
+          def stamp(v):return datetime.fromisoformat(v.replace("Z","+00:00"))
+          elapsed=(stamp(summary["lastCompletedAt"])-stamp(summary["firstCreatedAt"])).total_seconds()
+          assert elapsed>0
+          row={"stage":stage,"compactReceipt":os.environ["MODE"]=="true","receiptBytes":receipts["receiptBytes"],"completedTasks":receipts["completedTasks"],
+               "runId":os.environ["RUN"],"completed":1000,"failed":0,
+               "elapsedSeconds":round(elapsed,4),"throughputWorkflowsPerSec":round(1000/elapsed,4),
+               "workflowP95Ms":summary["p95CompletionMs"],"workflowP99Ms":summary["p99CompletionMs"],
+               "durableHistoryEvents":audit["historyEvents"],"extraTaskAttempts":audit["extraAttempts"]}
+          (out/f"{stage}.json").write_text(json.dumps(row,indent=2)+"\n")
+          print(json.dumps(row,indent=2))
+          PY
+            python3 .github/scripts/profile_postgres_write_amplification.py compare --before "$OUT/$stage-write-before.json" --after "$OUT/$stage-write-after.json" --completed 1000 --output "$OUT/$stage-write.json"
+          done
+          python3 .github/scripts/summarize_p0_receipt_abba.py "$OUT"
+          cat "$OUT/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload PostgreSQL CPU I/O WAL and workflow latency reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p0-compact-receipt-abba-1000
+          path: scaling/observability/results/p0-compact-receipt-abba/
+          retention-days: 14
+      - name: Print diagnostics on failure
+        if: failure()
+        run: |
+          docker ps -a || true
+          docker logs --tail 100 "$(docker ps -q --filter ancestor=postgres:17 | head -n 1)" || true
