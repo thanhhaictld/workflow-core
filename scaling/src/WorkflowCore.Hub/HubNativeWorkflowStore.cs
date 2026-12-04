@@ -170,7 +170,16 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
     // Gateway notification metadata stays outside the public REST acknowledgement.
     public sealed record CommitOutcome(HubTransitionResult Result, string HubId);
 
-    public async Task<CommitOutcome?> CommitWithRoutingAsync(Guid id, HubNativeCommit request, CancellationToken ct)
+    public Task<CommitOutcome?> CommitWithRoutingAsync(Guid id, HubNativeCommit request, CancellationToken ct)
+        => CommitCoreAsync(id, request, null, ct);
+
+    // Experimental entry point. Existing Gateway endpoints remain unchanged.
+    public Task<CommitOutcome?> CommitOwnedAsync(Guid id, HubNativeCommit request,
+        HubStateShardLease owner, CancellationToken ct)
+        => CommitCoreAsync(id, request, owner ?? throw new ArgumentNullException(nameof(owner)), ct);
+
+    private async Task<CommitOutcome?> CommitCoreAsync(Guid id, HubNativeCommit request,
+        HubStateShardLease? owner, CancellationToken ct)
     {
         var commitStarted = System.Diagnostics.Stopwatch.GetTimestamp();
         if(request.ProtocolVersion!=1 || request.TaskId==Guid.Empty || request.Epoch<1 || request.ExpectedRevision<0 ||
@@ -227,6 +236,14 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
             hub=reader.GetString(0);
             hasExistingSubscriptions=reader.GetBoolean(1);
         }
+        // Lock ordering: state owner (SHARE) -> event lane -> workflow -> task.
+        // Takeover cannot overtake an admitted transaction. Independent workflows
+        // in the same shard may hold compatible SHARE locks concurrently.
+        if (owner is not null &&
+            (owner.ShardId != HubStateShardLeaseStore.ShardFor(hub, id) ||
+             !await HubStateShardLeaseStore.LockOwnerAsync(db, tx, owner, ct)))
+            return null;
+
         var requiresEventLane = AlwaysLockHubForNativeCommit ||
             hasExistingSubscriptions || request.Subscriptions.Length>0;
         // Lock order for event-sensitive commits is unchanged:

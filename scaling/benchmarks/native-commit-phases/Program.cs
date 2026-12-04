@@ -32,7 +32,37 @@ var bigSnapshot=JsonSerializer.SerializeToElement(new {
     snapshot=Convert.ToBase64String(RandomNumberGenerator.GetBytes(80*1024))});
 var smallSnapshot=JsonSerializer.SerializeToElement(new { tick=1 });
 var empty=JsonSerializer.SerializeToElement(new {});
+var ownershipMode=Environment.GetEnvironmentVariable("BENCH_STATE_OWNERSHIP");
+if (ownershipMode is not null && (phase!="A" || ownershipMode is not ("control" or "owned")))
+    throw new ArgumentException("State ownership experiment requires phase A and control/owned");
 var fixtures=await Seed();
+var owners=new Dictionary<int,HubStateShardLease>();
+if(ownershipMode=="owned")
+{
+    // Dedicated benchmark database. Reset only experimental leases between arms.
+    await using var reset=new NpgsqlConnection(unpooled);
+    await reset.OpenAsync();
+    await using(var cmd=new NpgsqlCommand("TRUNCATE wfc_scale.hub_experimental_state_owner",reset))
+        await cmd.ExecuteNonQueryAsync();
+    await using var ownerTasks=new HubTaskStore(connection);
+    var ownerStore=new HubStateShardLeaseStore(ownerTasks);
+    var ownerPrefix=Guid.NewGuid().ToString("N");
+    for(var shard=0;shard<HubStateShardLeaseStore.ShardCount;shard++)
+        owners.Add(shard,await ownerStore.AcquireAsync(shard,ownerPrefix+"-"+(shard%2),
+            TimeSpan.FromMinutes(30),default) ?? throw new InvalidOperationException("Cannot acquire shard"));
+    var first=fixtures[0];
+    var firstShard=HubStateShardLeaseStore.ShardFor(first.Hub,first.Workflow);
+    var firstOwner=owners[firstShard];
+    if(await ownerStore.AcquireAsync(firstShard,ownerPrefix+"-other",TimeSpan.FromMinutes(30),default) is not null)
+        throw new InvalidOperationException("Two owners acquired the same live shard");
+    var firstRequest=new HubNativeCommit(1,"bench-worker",1,0,first.Task,
+        smallSnapshot,"Runnable",false,null,first.Inbox,[],[],[]);
+    var native=new HubNativeWorkflowStore(ownerTasks,new HubDefinitionStore(ownerTasks));
+    if(await native.CommitOwnedAsync(first.Workflow,firstRequest,firstOwner with {Epoch=firstOwner.Epoch+1},default) is not null)
+        throw new InvalidOperationException("Invalid state epoch accepted");
+    if(await native.CommitOwnedAsync(first.Workflow,firstRequest,owners[(firstShard+1)%HubStateShardLeaseStore.ShardCount],default) is not null)
+        throw new InvalidOperationException("Wrong shard accepted");
+}
 Console.WriteLine("Prepared "+fixtures.Count+" independent native workflow commits for "+phase+"/"+mode);
 await Task.Delay(1400);
 var before=await PgStats();
@@ -64,7 +94,10 @@ await using(var tasks=new HubTaskStore(connection,Math.Max(20,concurrency+4)))
                     phase=="D"?bigSnapshot:smallSnapshot,"Runnable",false,null,item.Inbox,
                     subscriptions,activities,history);
                 var started=Stopwatch.GetTimestamp();
-                var result=await native.CommitAsync(item.Workflow,request,ct);
+                var result=ownershipMode=="owned"
+                    ? (await native.CommitOwnedAsync(item.Workflow,request,
+                        owners[HubStateShardLeaseStore.ShardFor(item.Hub,item.Workflow)],ct))?.Result
+                    : await native.CommitAsync(item.Workflow,request,ct);
                 durations.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
                 if(result is null || result.Replayed || result.Revision!=1)
                     throw new InvalidOperationException("Commit rejected valid native workflow");
@@ -77,6 +110,37 @@ var cpuAfter=await ContainerStats();
 await Task.Delay(1800);
 var after=await PgStats();
 var verified=await Verify();
+if(ownershipMode=="owned")
+{
+    // Force lease expiry after measured work, then exercise the actual takeover
+    // and fencing path. No production lease expiration API is exposed.
+    var item=fixtures[0];
+    var shard=HubStateShardLeaseStore.ShardFor(item.Hub,item.Workflow);
+    var previous=owners[shard];
+    await using var db=new NpgsqlConnection(unpooled);
+    await db.OpenAsync();
+    await using(var expire=new NpgsqlCommand("UPDATE wfc_scale.hub_experimental_state_owner SET lease_until=clock_timestamp()-interval '1 second' WHERE shard_id=@shard",db))
+    {
+        expire.Parameters.AddWithValue("shard",shard);
+        await expire.ExecuteNonQueryAsync();
+    }
+    await using var tasks=new HubTaskStore(connection);
+    var leases=new HubStateShardLeaseStore(tasks);
+    var native=new HubNativeWorkflowStore(tasks,new HubDefinitionStore(tasks));
+    var request=new HubNativeCommit(1,"bench-worker",1,0,item.Task,
+        smallSnapshot,"Runnable",false,null,item.Inbox,[],[],[]);
+    if(await native.CommitOwnedAsync(item.Workflow,request,previous,default) is not null)
+        throw new InvalidOperationException("Expired state owner accepted");
+    var next=await leases.AcquireAsync(shard,previous.OwnerId+"-takeover",TimeSpan.FromMinutes(30),default)
+        ?? throw new InvalidOperationException("Takeover failed");
+    if(next.Epoch!=previous.Epoch+1 ||
+        await native.CommitOwnedAsync(item.Workflow,request,previous,default) is not null)
+        throw new InvalidOperationException("Old owner not fenced after takeover");
+    var replay=await native.CommitOwnedAsync(item.Workflow,request,next,default);
+    if(replay is null || !replay.Result.Replayed || replay.Result.Revision!=1)
+        throw new InvalidOperationException("New owner cannot recover durable commit receipt");
+    Console.WriteLine("State ownership correctness checks passed: live exclusion, wrong shard/epoch, expiry, takeover, exact replay.");
+}
 var averageReceiptBytes=await ReceiptStorageBytes();
 if(errors.TryPeek(out var first))throw new InvalidOperationException("Native commit error: "+first);
 if(success!=count||verified.Completed!=count||verified.Scheduled!=(phase=="C"?count*ActivityCount:0)
@@ -89,7 +153,7 @@ var ordered=durations.Order().ToArray();
 var cpuUsec=cpuBefore.HasValue && cpuAfter.HasValue?cpuAfter.Value.CpuUsec-cpuBefore.Value.CpuUsec:(long?)null;
 var walBytes=after.WalBytes-before.WalBytes;
 var report=new {
-    phase,mode,count,concurrency,
+    phase,mode,count,concurrency,ownershipMode,
     completed=success,
     throughputPerSecond=Math.Round(success/watch.Elapsed.TotalSeconds,3),
     commitP50Ms=Percentile(ordered,.50),
@@ -131,7 +195,7 @@ async Task<List<(Guid Workflow,Guid Task,string Hub,long[] Inbox)>> Seed()
           INSERT INTO wfc_scale.hub_workflow
              (id,hub_id,definition_id,definition_version,partition_id,input_json,
               step_count,state,execution_mode,native_status)
-          SELECT gen_random_uuid(),@prefix||i::text,'benchmark',1,0,'{}'::jsonb,
+          SELECT gen_random_uuid(),@prefix||CASE WHEN @shared THEN 'shared' ELSE i::text END,'benchmark',1,0,'{}'::jsonb,
              1,1,'native','Runnable'
           FROM generate_series(1,@count) i RETURNING id,hub_id
         ), leased AS (
@@ -149,6 +213,7 @@ async Task<List<(Guid Workflow,Guid Task,string Hub,long[] Inbox)>> Seed()
     {
         cmd.Parameters.AddWithValue("prefix",prefix);
         cmd.Parameters.AddWithValue("count",count);
+        cmd.Parameters.AddWithValue("shared",ownershipMode is not null);
         await cmd.ExecuteNonQueryAsync();
     }
     if(phase=="B")
