@@ -128,7 +128,7 @@ tune acceptance thresholds after observing the result.
 |---|---|---|
 | P0.1 | Compact completion receipt | Benchmark accepted for further validation |
 | P0.2 | Skip empty subscription SQL | Benchmark accepted for further validation (run 47377412331) |
-| P0.3 | Reduce admission transaction overhead | Cross-worker candidate admission ABBA prepared; CI pending |
+| P0.3 | Reduce admission transaction overhead | Benchmark accepted for further validation (run 47380860329) |
 | P0.4 | Reduce native snapshot persistence cost | Pending; identify redundant serialization or writes while preserving authoritative snapshot and revision |
 | P0.5 | Improve durable execution history write efficiency | Pending; inspect existing bulk history implementation and test bounded alternatives preserving order and replay |
 
@@ -227,3 +227,43 @@ a proxy for batch fill. Report admission execution time, CPU, WAL and latency
 as secondary metrics. No proof of combined crash/lost-response failover or
 routed activity performance; qualify separately before promotion.
 Runtime defaults unchanged. Negative or inconclusive outcome is valid.
+
+### P0.3 completed result (run 47380860329)
+
+Commit 7059d945e992a77055f80256078d54a7a03d133a.
+[CI run](https://github.com/thanhhaictld/workflow-core/actions/runs/47380860329).
+[p0-admission-abba-1000](https://github.com/thanhhaictld/workflow-core/actions/runs/47380860329/artifacts/15862394338)
+Both jobs succeeded; 44/44 integration tests in each mode, no skipped tests.
+
+| Arm | WF/s | p95 ms | p99 ms | Extra attempts |
+|---|---:|---:|---:|---:|
+| off1 | 30.1646 | 30872.762 | 31528.370 | 0 |
+| on1 | 31.8713 | 28588.290 | 29127.577 | 0 |
+| on2 | 35.8403 | 25713.172 | 26425.643 | 0 |
+| off2 | 27.3476 | 34324.288 | 35419.034 | 0 |
+
+| Metric | OFF mean | ON mean | Change | OFF drift |
+|---|---:|---:|---:|---:|
+| WF/s | 28.756 | 33.856 | +17.73% | -9.34% |
+| p95 ms | 32598.525 | 27150.731 | -16.71% | +11.18% |
+| p99 ms | 33473.702 | 27776.610 | -17.02% | +12.34% |
+| cluster WAL B/WF | 31302.277 | 30962.355 | -1.09% | -0.01% |
+| completion WAL B/WF | 2213.591 | 2132.769 | -3.65% | -0.23% |
+| admission WAL B/WF | 3551.818 | 3634.971 | +2.34% | -0.76% |
+| SQL calls/WF | 102.809 | 81.959 | -20.28% | +0.25% |
+| PG CPU ms/WF | 27.700 | 19.967 | -27.92% | +2.91% |
+| Hub CPU ms/WF | 30.201 | 23.457 | -22.33% | +7.63% |
+| admission calls/WF | 3.294 | 0.346 | -89.50% | +0.73% |
+| admission rows/call | 1.214 | 11.580 | +853.57% | -0.73% |
+| database commits/WF | 31.404 | 25.279 | -19.50% | +0.68% |
+| admission execution ms/WF | 4.740 | 5.391 | +13.73% | +3.29% |
+
+All screening gates passed. Each arm completed 1000 workflows, 4000 tasks,
+21000 history events, zero extra attempts. Receipt bytes/task 168, subscription
+DELETE 1/WF, match 0/WF in both modes. Verdict candidate-for-further-validation.
+Admission statement elapsed time increased despite fewer calls; throughput
+and latency controls drifted materially but within predeclared 20% limit.
+Shared runner; database commits include background traffic, rows/call proxy
+for batch fill. No combined crash/lost-response failover or routed workload
+qualification. Evidence from CI logs and artifact metadata, not raw ZIP.
+No production default changes.
