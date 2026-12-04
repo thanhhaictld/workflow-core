@@ -57,3 +57,31 @@ References: [native commit A-D experiments](native-commit-phased-optimization.md
 [completion diagnosis](investigations/hub-completion-wakeup-query-optimization-20261115.md),
 [exact-ID retirement](decision-retire-exact-task-id-hints.md),
 [primary CI contract](ci-primary-architecture.md).
+
+## P0.1: compact receipt single-variable ABBA
+
+Baseline run [47372299490](https://github.com/thanhhaictld/workflow-core/actions/runs/47372299490)
+completed 1,000/1,000 at 24.182 workflows/s, 38.749s p95 and 39.332s p99.
+Cluster WAL was 37,968.866 bytes/workflow and SQL calls 110.41/workflow.
+Task queue accounted for 18,591.829 statement WAL bytes/workflow and 66.6%
+of cumulative SQL execution time. This is one shared-runner baseline.
+
+Use the existing compact retry receipt flag (phase D) alone: OFF/ON/ON/OFF
+on the same runner, 40 warmup and 1,000 measured workflows each, fresh
+disposable PostgreSQL volume per stage, 2 Hubs, 4 shards, 16 processors.
+A/B/C flags stay OFF in every arm. Both Hubs run the same source.
+No new runtime change or default promotion is needed to test this hypothesis.
+The profiler now separates completion, admission, heartbeat, insertion and
+other task updates using normalized SQL shapes. Mixed CTEs are attributed
+to the whole statement; categories are not proof of individual table writes.
+
+CI: .github/workflows/p0-compact-receipt-abba.yml. The push trigger is
+restricted to this branch and workflow path; manual dispatch is available
+where GitHub permits it. The report measures stored receipt bytes, WAL by
+lifecycle, CPU, throughput and tail latency; it audits completed task receipt
+format, history completion uniqueness and retry counts. The candidate must
+reduce cluster WAL by at least 10%, with <=5% average throughput/latency
+regression, <=20% OFF control drift on the selected metrics and equal durable
+work counts. These are proposed screening gates, not production certification.
+The experiment does not establish routed activity performance or external
+exactly-once guarantees. Run native replay and failover tests before promotion.
