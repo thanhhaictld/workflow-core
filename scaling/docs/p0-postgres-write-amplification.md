@@ -85,3 +85,32 @@ regression, <=20% OFF control drift on the selected metrics and equal durable
 work counts. These are proposed screening gates, not production certification.
 The experiment does not establish routed activity performance or external
 exactly-once guarantees. Run native replay and failover tests before promotion.
+
+## P0.2: skip empty subscription SQL
+
+P0.1 run [47374629223](https://github.com/thanhhaictld/workflow-core/actions/runs/47374629223)
+passed its benchmark gates: total WAL -17.71%, completion WAL -75.04%, stored
+receipt bytes -90.35%, throughput +1.59% (within control drift). Keep compact
+receipts ON in every P0.2 cohort, but do not change production defaults.
+
+The only varying flag is WFC_HUB_NATIVE_SKIP_EMPTY_SUBS_SQL. It skips the
+subscription DELETE when the existing-subscription lookup is false, and
+MatchEvents when the incoming subscription list is empty. Do not skip
+the existing-subscription lookup, event lane, inbox delivery, timer
+processing, task fencing, or terminal cleanup. Other native flags B/C remain OFF.
+
+Run OFF/ON/ON/OFF, 40 warmup and 1,000 measured offboarding workflows per arm,
+fresh disposable PostgreSQL per arm, two Hubs, four matching shards, 16 processors.
+The profiler separately attributes subscription DELETE and event-match INSERT
+statements; the terminal DELETE remains intentionally. Report total calls,
+targeted calls, PostgreSQL and Hub CPU, WAL, throughput and p95/p99.
+Screening gates: at least 50% reduction of the combined targeted SQL calls
+and 5% reduction of total calls, at most 5% WAL/latency/throughput regression,
+20% OFF control drift maximum and identical durable work counts.
+These are proposed thresholds, not measured outcomes.
+
+CI also runs real PostgreSQL native runtime and compact receipt tests in both
+subscription modes, with compact receipts ON. The concurrent event publication,
+repeated wait, timer, inbox and replay tests are required because the measured
+offboarding workload never subscribes. No remote fan-out, failover or
+production promotion is implied. Benchmark job must wait for correctness job.
