@@ -50,17 +50,17 @@ if(ownershipMode=="owned")
     for(var shard=0;shard<HubStateShardLeaseStore.ShardCount;shard++)
         owners.Add(shard,await ownerStore.AcquireAsync(shard,ownerPrefix+"-"+(shard%2),
             TimeSpan.FromMinutes(30),default) ?? throw new InvalidOperationException("Cannot acquire shard"));
-    var first=fixtures[0];
-    var firstShard=HubStateShardLeaseStore.ShardFor(first.Hub,first.Workflow);
+    var probeFixture=fixtures[0];
+    var firstShard=HubStateShardLeaseStore.ShardFor(probeFixture.Hub,probeFixture.Workflow);
     var firstOwner=owners[firstShard];
     if(await ownerStore.AcquireAsync(firstShard,ownerPrefix+"-other",TimeSpan.FromMinutes(30),default) is not null)
         throw new InvalidOperationException("Two owners acquired the same live shard");
-    var firstRequest=new HubNativeCommit(1,"bench-worker",1,0,first.Task,
-        smallSnapshot,"Runnable",false,null,first.Inbox,[],[],[]);
+    var firstRequest=new HubNativeCommit(1,"bench-worker",1,0,probeFixture.Task,
+        smallSnapshot,"Runnable",false,null,probeFixture.Inbox,[],[],[]);
     var native=new HubNativeWorkflowStore(ownerTasks,new HubDefinitionStore(ownerTasks));
-    if(await native.CommitOwnedAsync(first.Workflow,firstRequest,firstOwner with {Epoch=firstOwner.Epoch+1},default) is not null)
+    if(await native.CommitOwnedAsync(probeFixture.Workflow,firstRequest,firstOwner with {Epoch=firstOwner.Epoch+1},default) is not null)
         throw new InvalidOperationException("Invalid state epoch accepted");
-    if(await native.CommitOwnedAsync(first.Workflow,firstRequest,owners[(firstShard+1)%HubStateShardLeaseStore.ShardCount],default) is not null)
+    if(await native.CommitOwnedAsync(probeFixture.Workflow,firstRequest,owners[(firstShard+1)%HubStateShardLeaseStore.ShardCount],default) is not null)
         throw new InvalidOperationException("Wrong shard accepted");
 }
 Console.WriteLine("Prepared "+fixtures.Count+" independent native workflow commits for "+phase+"/"+mode);
