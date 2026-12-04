@@ -127,7 +127,7 @@ tune acceptance thresholds after observing the result.
 | Phase | Hypothesis | Current state |
 |---|---|---|
 | P0.1 | Compact completion receipt | Benchmark accepted for further validation |
-| P0.2 | Skip empty subscription SQL | Run 47377412331, correctness passed 12/12 in each mode, ABBA in progress |
+| P0.2 | Skip empty subscription SQL | Benchmark accepted for further validation (run 47377412331) |
 | P0.3 | Reduce admission transaction overhead | Pending; inspect current fenced claim path and existing experiments before selecting single change |
 | P0.4 | Reduce native snapshot persistence cost | Pending; identify redundant serialization or writes while preserving authoritative snapshot and revision |
 | P0.5 | Improve durable execution history write efficiency | Pending; inspect existing bulk history implementation and test bounded alternatives preserving order and replay |
@@ -154,3 +154,45 @@ Do not remove required history, fencing, retry receipts, or recovery signals
 to manufacture a benchmark gain. If correctness fails, diagnose from logs,
 fix the implementation or harness on this branch, and rerun; never bypass
 the failing gate. If the cost hypothesis fails, document and reject it.
+
+### P0.2 completed result (run 47377412331)
+
+Commit fcadd9fa894239746dc99234675b69017092a34c. CI success.
+[Run](https://github.com/thanhhaictld/workflow-core/actions/runs/47377412331);
+[artifact](https://github.com/thanhhaictld/workflow-core/actions/runs/47377412331/artifacts/15861453921).
+Real PostgreSQL integration tests passed 12/12 in each mode, zero skipped.
+Compact receipt remained enabled, B/C disabled. Four fresh volumes, 40 warmup
+and 1000 measured workflows per arm, 16 processors, 2 hubs, 4 shards.
+
+| Arm | Throughput WF/s | P95 ms | P99 ms | Completed tasks | History events | Extra attempts |
+|---|---:|---:|---:|---:|---:|---:|
+| off1 | 25.5839 | 36880.632 | 37399.660 | 4000 | 21000 | 0 |
+| on1 | 25.4262 | 37697.457 | 38413.634 | 4000 | 21000 | 0 |
+| on2 | 25.9959 | 36631.736 | 37290.154 | 4000 | 21000 | 0 |
+| off2 | 25.6116 | 36771.927 | 37380.652 | 4000 | 21000 | 0 |
+
+| Metric | OFF mean | ON mean | Change | OFF drift |
+|---|---:|---:|---:|---:|
+| throughput WF/s | 25.598 | 25.711 | +0.44% | +0.11% |
+| p95 ms | 36826.279 | 37164.597 | +0.92% | -0.29% |
+| p99 ms | 37390.156 | 37851.894 | +1.23% | -0.05% |
+| cluster WAL B/WF | 31713.267 | 31444.698 | -0.85% | +0.14% |
+| completion WAL B/WF | 2232.010 | 2216.035 | -0.72% | +0.43% |
+| admission WAL B/WF | 3533.138 | 3538.782 | +0.16% | +0.10% |
+| SQL calls/WF | 110.803 | 103.718 | -6.39% | -0.43% |
+| PG CPU ms/WF | 37.812 | 35.660 | -5.69% | -2.16% |
+| Hub CPU ms/WF | 39.479 | 38.840 | -1.62% | +3.06% |
+| receipt bytes/task | 168 | 168 | 0% | 0% |
+| subscription DELETE calls/WF | 5 | 1 | -80% | 0% |
+| event match calls/WF | 3 | 0 | -100% | 0% |
+| targeted calls/WF | 8 | 1 | -87.5% | 0% |
+
+All eight predeclared gates passed: controls stable, targeted SQL reduction,
+total SQL reduction, WAL non-regression, fixed compact receipt, latency and
+throughput non-regression, identical durable work counts. All 4000 workflows
+completed, exactly one terminal event per workflow; receipt format verified.
+Verdict: candidate-for-further-validation. No meaningful throughput gain
+established; shared runner and no subscriptions in measured workload.
+Event delivery correctness tested separately, no routed activities or failover.
+Evidence from CI logs, artifact metadata verified (raw ZIP not inspected).
+Production flags remain unchanged.
