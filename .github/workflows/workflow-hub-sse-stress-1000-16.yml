@@ -33,6 +33,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Validate write amplification reporter
+        run: python3 -m unittest discover -s .github/scripts -p 'test_profile_postgres_write_amplification.py'
+
       - name: Record runner capacity and validate Compose overlays
         run: |
           set -euo pipefail
