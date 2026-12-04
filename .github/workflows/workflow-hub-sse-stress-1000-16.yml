@@ -82,6 +82,12 @@ jobs:
             /tmp/stress-hub-a.json /tmp/stress-hub-b.json
           echo 'PASS: 16 registered sessions with candidate matching and owner-fenced SSE push'
 
+      - name: Capture PostgreSQL write amplification baseline
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/profile_postgres_write_amplification.py snapshot \
+            --output scaling/observability/results/sse-stress-1000-16/write-before.json
+
       - name: Run 1,000-workflow k6 stress while sampling PostgreSQL and CPU
         run: |
           set -euo pipefail
@@ -107,6 +113,10 @@ jobs:
           trap - EXIT
           cp scaling/observability/results/k6-offboarding-summary.json "$out/k6-summary.json"
           test -s "$out/pressure.json"
+          # Give PostgreSQL cumulative statistics a consistent flush opportunity.
+          sleep 2
+          python3 .github/scripts/profile_postgres_write_amplification.py snapshot \
+            --output "$out/write-after.json"
 
       - name: Verify 1,000 durable completions and output performance metrics
         run: |
@@ -145,6 +155,16 @@ jobs:
           (root/"report.json").write_text(json.dumps(report,indent=2)+"\n")
           print(json.dumps(report,indent=2))
           PY
+
+      - name: Attribute PostgreSQL WAL and SQL calls per verified workflow
+        run: |
+          set -euo pipefail
+          out=scaling/observability/results/sse-stress-1000-16
+          completed="$(jq -er '.completed' "$out/report.json")"
+          python3 .github/scripts/profile_postgres_write_amplification.py compare \
+            --before "$out/write-before.json" --after "$out/write-after.json" \
+            --completed "$completed" --output "$out/write-amplification.json"
+          jq '{perWorkflow, families}' "$out/write-amplification.json"
 
       - name: Upload stress logs and PostgreSQL evidence
         if: always()
