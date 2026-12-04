@@ -128,7 +128,7 @@ tune acceptance thresholds after observing the result.
 |---|---|---|
 | P0.1 | Compact completion receipt | Benchmark accepted for further validation |
 | P0.2 | Skip empty subscription SQL | Benchmark accepted for further validation (run 47377412331) |
-| P0.3 | Reduce admission transaction overhead | Pending; inspect current fenced claim path and existing experiments before selecting single change |
+| P0.3 | Reduce admission transaction overhead | Cross-worker candidate admission ABBA prepared; CI pending |
 | P0.4 | Reduce native snapshot persistence cost | Pending; identify redundant serialization or writes while preserving authoritative snapshot and revision |
 | P0.5 | Improve durable execution history write efficiency | Pending; inspect existing bulk history implementation and test bounded alternatives preserving order and replay |
 
@@ -196,3 +196,34 @@ established; shared runner and no subscriptions in measured workload.
 Event delivery correctness tested separately, no routed activities or failover.
 Evidence from CI logs, artifact metadata verified (raw ZIP not inspected).
 Production flags remain unchanged.
+
+### P0.3: cross-worker candidate admission batching
+
+The existing selected-ID admission SQL has already been optimized (see
+[investigation](investigations/postgres-4k-post-integration-benchmark-luna.md)).
+Do not repeat that rewrite. Instead isolate WFC_HUB_CANDIDATE_CROSS_WORKER_BATCH,
+default false in direct Compose, previously enabled in the golden lab preset
+but not isolated by the P0.1/P0.2 runs. HubCandidateAcquisition groups picked
+reservations from multiple workers by matching owner and calls the existing
+fenced ClaimCandidateBatchAsync transaction with per-item worker, capabilities,
+pins and observed epoch. Preserve the owner generation, lease attempt/history,
+ambiguous commit reconciliation and durable ACK before SSE.
+Prior implementation report notes combined multi-session crash/lost-response
+and takeover validation remains incomplete.
+
+Fixed flags: compact receipts and skip-empty-subscription SQL ON; B/C OFF;
+cross-worker batching OFF/ON/ON/OFF only. Same direct Compose topology as P0.2
+(2 Hubs, 4 shards, 16 processors, 200 VUs, 40 warmup/1000 measured per arm,
+fresh DB). Keep candidate backpressure explicitly OFF in both arms to match
+direct Compose baseline. Do not change admission concurrency or lease semantics.
+Real PostgreSQL native and candidate admission integration suite in both modes
+before benchmarking; preserve existing durability audits.
+
+Predeclared gates: >=10% fewer admission statement calls/workflow, >=3% fewer
+database commits/workflow, <=5% throughput/p95/p99/WAL regression, <=20%
+OFF drift, same durable work counts, zero extra attempts and duplicate terminal
+events. Database commits include background activity; admission rows/call is
+a proxy for batch fill. Report admission execution time, CPU, WAL and latency
+as secondary metrics. No proof of combined crash/lost-response failover or
+routed activity performance; qualify separately before promotion.
+Runtime defaults unchanged. Negative or inconclusive outcome is valid.
