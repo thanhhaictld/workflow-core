@@ -25,7 +25,7 @@ public sealed class HubNativeTypedHistoryTests
         var history=Enumerable.Range(0,520).Select(i=>new HubNativeHistory(
             "P0History", "pointer-"+i, i, i%2==0?null:"parent",
             i%2==0?[]:["scope","unicode-雪"], i%3,
-            i%4 switch { 0=>null, 1=>JsonSerializer.SerializeToElement<object?>(null),
+            (i%4) switch { 0=>null, 1=>JsonSerializer.SerializeToElement<object?>(null),
                 2=>JsonSerializer.SerializeToElement(new{index=i,text="quote \" and 雪"}),
                 _=>JsonSerializer.SerializeToElement(new[]{i,i+1}) },
             i%2==0?null:"activity")).ToArray();
