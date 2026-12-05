@@ -59,3 +59,15 @@ queue latency measured from task eligibility to durable claim journal timestamp
 guaranteed per-partition starvation bound. Further hot/cold skew, simultaneous
 takeover and ambiguous commit, SSE disconnect/recovery, pool wait, owner renewal
 and sparse workload experiments needed. No production qualification.
+
+## CI attempt 1 — compilation failure
+
+[Run 47482049844](https://github.com/thanhhaictld/workflow-core/actions/runs/47482049844),
+commit c46ab048490645c5efbd5c612de43df795092d27, failed before tests at
+HubMatchingPartitionLeaseStore.cs:70 (CS8999, raw string closing delimiter
+indentation). Benchmark skipped; no performance evidence.
+Syntax-only fix 5eff656a5c19e1249c3c8a3c0ed5ff43cbc7452a.
+Expanded branch-scoped trigger paths to relevant experiment source/tests.
+Replacement [run 47484566058](https://github.com/thanhhaictld/workflow-core/actions/runs/47484566058),
+commit 8ddd1d71538d761419ebd19b81447ca0e776a3a9, queued at verification.
+No correctness or acceptance gates relaxed.
