@@ -77,7 +77,7 @@ public sealed class HubMatchingPartitionLeaseStore(HubTaskStore tasks)
                     JOIN wfc_scale.hub_matching_partition_config c ON c.hub_id=o.hub_id
                     WHERE c.partition_count=@count AND o.owner_id=@owner
                     ORDER BY o.matching_partition
-                    """ + (takeLocks ? " FOR SHARE OF o " : "") + """
+                """ + (takeLocks ? " FOR SHARE OF o " : "") + """
                 )
                 SELECT matching_partition FROM locked_owner WHERE lease_until>clock_timestamp()
                 """,db,tx);
