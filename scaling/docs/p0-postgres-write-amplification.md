@@ -130,7 +130,7 @@ tune acceptance thresholds after observing the result.
 | P0.2 | Skip empty subscription SQL | Benchmark accepted for further validation (run 47377412331) |
 | P0.3 | Reduce admission transaction overhead | Benchmark accepted for further validation (run 47380860329) |
 | P0.4 | Reduce native snapshot persistence cost | Benchmark accepted for further validation (run 47468501332) |
-| P0.5 | Improve durable execution history write efficiency | Pending; inspect existing bulk history implementation and test bounded alternatives preserving order and replay |
+| P0.5 | Improve durable execution history write efficiency | Typed parameter array INSERT vs JSONB envelope; isolated ABBA |
 
 P0.1 completed result (run 47374629223, commit 7e0702e05812eadea8792292968d9a8ddd4fd9f3):
 OFF/ON means, 1000 workflows per arm, 4 arms, 16 processors, 2 Hubs, 4 shards:
@@ -434,3 +434,28 @@ no end-to-end or small snapshot qualification. Evidence from job logs and artifa
 metadata, raw ZIP not inspected. No migration or production default changes.
 P0.5 will keep PGLZ fixed for a clean history-only comparison (P0.4 is not yet
 qualified for end-to-end workloads).
+
+### P0.5: typed native history arrays (predeclared)
+
+Existing history batching uses a JSON envelope and jsonb_array_elements WITH ORDINALITY,
+256 rows per chunk. Earlier golden-native-commit-prep-ab workflow explored moving
+serialization before transaction; do not repeat that experiment. Compare the existing
+batch path against typed integer/text arrays and multi-array UNNEST WITH ORDINALITY,
+keeping identical column values, SQL NULL vs JSON null behavior, sequence, chunk size,
+transaction, fence, snapshot revision and receipt ACK. Individual scope and payload
+remain JSONB, no journal pruning. New WFC_HUB_NATIVE_TYPED_HISTORY_ARRAYS defaults OFF.
+Fixed batch history ON, prepare-history-before-transaction OFF, compact receipt,
+skip-empty-subscription SQL and cross-worker ON, B/C OFF, PGLZ fixed (LZ4 remains
+a separate candidate, not yet qualified across workload types).
+Use native CommitAsync microbenchmark D with deterministic 320 history events per
+commit (crosses chunk boundary), small snapshots, 256 measured commits per arm,
+eight concurrent callers, OFF/ON/ON/OFF with separate fresh schema-cloned databases.
+Every commit must have exact ordered pointer/payload history, correct snapshot and revision,
+and expected receipt/task counts. Dedicated integration test checks all history fields,
+SQL/JSON null semantics, three chunks, rollback when later chunk fails, exact replay
+and stale epoch rejection; run native runtime, event lane, inbox and receipt tests
+in both modes. Predeclare >=10% lower PG CPU/commit OR >=10% higher throughput;
+no >5% regression in PG CPU, throughput, p95, p99 or WAL; <=20% OFF drift on those
+metrics. All durable audits required. CI success is not benchmark acceptance.
+This isolates history-heavy persistence, not end-to-end or external activity delivery
+performance. No runtime default change or master merge.
