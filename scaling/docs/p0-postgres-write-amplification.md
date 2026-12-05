@@ -129,7 +129,7 @@ tune acceptance thresholds after observing the result.
 | P0.1 | Compact completion receipt | Benchmark accepted for further validation |
 | P0.2 | Skip empty subscription SQL | Benchmark accepted for further validation (run 47377412331) |
 | P0.3 | Reduce admission transaction overhead | Benchmark accepted for further validation (run 47380860329) |
-| P0.4 | Reduce native snapshot persistence cost | Pending; identify redundant serialization or writes while preserving authoritative snapshot and revision |
+| P0.4 | Reduce native snapshot persistence cost | PGLZ vs LZ4 on native_snapshot; isolated commit benchmark |
 | P0.5 | Improve durable execution history write efficiency | Pending; inspect existing bulk history implementation and test bounded alternatives preserving order and replay |
 
 P0.1 completed result (run 47374629223, commit 7e0702e05812eadea8792292968d9a8ddd4fd9f3):
@@ -354,3 +354,33 @@ long-duration retention or production readiness claim. Shared runner;
 SQL families heuristic, admission rows/call proxy, commits include background
 traffic; CPU and WAL measurement windows differ. Production defaults unchanged.
 P0.4 and P0.5 remain separate pending experiments.
+
+### P0.4: native snapshot column compression (predeclared)
+
+Snapshot codec metadata reuse is already benchmarked (snapshot-contract-reuse-throughput.md);
+do not repeat it. The authoritative snapshot update is in HubNativeWorkflowStore.CommitAsync,
+with revision, receipt, history and fenced task ACK in the same transaction. Test only
+PostgreSQL JSONB column compression: explicit PGLZ (OFF) vs LZ4 (ON) for
+wfc_scale.hub_workflow.native_snapshot in disposable benchmark databases.
+No migration, default changes, runtime source changes, serialization format changes
+or suppressed writes. Historical phase D used a low-compression snapshot to isolate
+receipt storage, not this compression comparison.
+
+Use existing real native CommitAsync benchmark phase D with opt-in deterministic mixed
+structured metadata and opaque payload, 64 history events per commit, 512 independent
+commits per arm, eight parallel callers, fresh schema-cloned database per arm,
+OFF/ON/ON/OFF. Fixed compact receipts, skip-empty-subscriptions and cross-worker flag ON;
+B/C OFF, batch history ON, prepare-history-before-transaction OFF, event lane subscriptions.
+Matching is outside this persistence benchmark. Run native runtime, compact receipt
+and inbox batch integration tests with both compression policies on separate fresh DBs.
+Verify every stored snapshot equals the original JSONB, revision 1 and expected status,
+every snapshot uses the specified compressor, all expected history and completed task
+counts; keep exact replay/fencing and event delivery tests. Report throughput, commit
+p95/p99, PostgreSQL CPU, WAL, logical and stored snapshot bytes and control drift.
+Acceptance: >=10% reduction in PG CPU/commit OR >=10% reduction in snapshot storage;
+no >5% regression in throughput, p95, p99, WAL or the other cost metric; <=20%
+OFF drift across those metrics. Negative/inconclusive outcome valid. This synthetic
+large snapshot persistence probe does not establish end-to-end throughput or benefit
+for small/uncompressible snapshots; before rollout validate a representative mixed
+workload, storage compatibility and operational migration/rollback. P0.5 follows
+only after documenting this result. P0.4 does not alter production defaults.
