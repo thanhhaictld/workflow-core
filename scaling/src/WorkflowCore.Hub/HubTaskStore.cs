@@ -39,11 +39,13 @@ internal sealed record HubCandidateClaim(Guid TaskId, long ObservedEpoch,
     IReadOnlyList<HubCapability> Capabilities, IReadOnlyList<HubWorkflowCapability>? Workflows,
     HubMatchingPartitionLease Owner, TimeSpan Lease);
 internal sealed record HubCandidateBatchItem(Guid TaskId, long ObservedEpoch, string? WorkerId = null,
-    IReadOnlyList<HubCapability>? Capabilities = null, IReadOnlyList<HubWorkflowCapability>? Workflows = null);
+    IReadOnlyList<HubCapability>? Capabilities = null, IReadOnlyList<HubWorkflowCapability>? Workflows = null, int? Partition = null);
 internal sealed record HubCandidateBatchClaim(IReadOnlyList<HubCandidateBatchItem> Items, string WorkerId,
     string HubId, int Partition, int PartitionCount, IReadOnlyList<HubCapability> Capabilities,
-    IReadOnlyList<HubWorkflowCapability>? Workflows, HubMatchingPartitionLease Owner, TimeSpan Lease);
-internal sealed record HubCandidateBatchResult(HubCandidateClaimStatus Status, IReadOnlyList<HubLeasedTask> Leases);
+    IReadOnlyList<HubWorkflowCapability>? Workflows, HubMatchingPartitionLease Owner, TimeSpan Lease,
+    IReadOnlyList<HubMatchingPartitionLease>? Owners = null);
+internal sealed record HubCandidateBatchResult(HubCandidateClaimStatus Status, IReadOnlyList<HubLeasedTask> Leases,
+    IReadOnlyList<int>? LostPartitions = null);
 public sealed record HubEnqueueRequest(string HubId, string TaskType, int Version,
     JsonElement Payload, Guid? WorkflowId = null, string? IdempotencyKey = null);
 public sealed record HubTaskResultRequest(string WorkerId, long Epoch,
@@ -575,6 +577,15 @@ public sealed class HubTaskStore : IAsyncDisposable
             request.Capabilities.Count is < 1 or > 128 || request.Workflows?.Count > 128 ||
             request.Lease < TimeSpan.FromSeconds(10) || request.Lease > TimeSpan.FromMinutes(5))
             throw new ArgumentException("Invalid candidate batch claim parameters");
+        var owners=request.Owners ?? [request.Owner];
+        var merged=request.Owners is not null;
+        if (owners.Count is < 1 or > 4 || owners.Any(o=>o.HubId!=request.HubId ||
+            o.OwnerId!=request.Owner.OwnerId || o.Epoch<1 || o.Partition<0 || o.Partition>=request.PartitionCount) ||
+            owners.Select(o=>o.Partition).Distinct().Count()!=owners.Count ||
+            !owners.Any(o=>o.Partition==request.Partition && o.Epoch==request.Owner.Epoch) ||
+            request.Items.Any(x=>!owners.Any(o=>o.Partition==(x.Partition??request.Partition))) ||
+            owners.Any(o=>!request.Items.Any(x=>(x.Partition??request.Partition)==o.Partition)))
+            throw new ArgumentException("Invalid participating owner fences");
         var strategyTag = new KeyValuePair<string, object?>("claim_strategy", "candidate");
         if (!await _claimGate.WaitAsync(0, ct))
         {
@@ -588,13 +599,28 @@ public sealed class HubTaskStore : IAsyncDisposable
         {
             await using var db = await _dataSource.OpenConnectionAsync(ct);
             await using var tx = await db.BeginTransactionAsync(ct);
-            if (!await HubMatchingPartitionLeaseStore.LockOwnerForAdmissionAsync(db,tx,request.Owner,request.PartitionCount,ct))
+            if (merged)
+            {
+                // Short lock wait protects renewal and completion capacity; timeout
+                // is a pre-commit failure, never interpreted as a successful lease.
+                await using(var limits=new NpgsqlCommand("SET LOCAL lock_timeout='250ms'",db,tx))
+                    await limits.ExecuteNonQueryAsync(ct);
+                var invalid=await HubMatchingPartitionLeaseStore.InvalidOwnersForAdmissionAsync(db,tx,owners,request.PartitionCount,true,ct);
+                if(invalid.Length!=0)return Finish(HubCandidateClaimStatus.OwnerLost,"owner_lost",[],invalid);
+            }
+            else if (!await HubMatchingPartitionLeaseStore.LockOwnerForAdmissionAsync(db,tx,request.Owner,request.PartitionCount,ct))
                 return Finish(HubCandidateClaimStatus.OwnerLost, "owner_lost", []);
             var claimed = new List<(HubLeasedTask Lease, bool HasStep)>();
-            await using (var cmd = new NpgsqlCommand(CandidateBatchAdmissionSql,db,tx))
+            var sql=merged ? CandidateBatchAdmissionSql
+                .Replace("pins jsonb)","pins jsonb,partition integer)")
+                .Replace("s.pins,t.sequence","s.pins,s.partition,t.sequence")
+                .Replace("t.partition_id % @count=@partition","t.partition_id % @count=o.partition")
+                : CandidateBatchAdmissionSql;
+            await using (var cmd = new NpgsqlCommand(sql,db,tx))
             {
                 cmd.Parameters.Add("selected",NpgsqlDbType.Jsonb).Value = JsonSerializer.Serialize(request.Items.Select(x => new {
                     id=x.TaskId, epoch=x.ObservedEpoch, worker=x.WorkerId ?? request.WorkerId,
+                    partition=x.Partition??request.Partition,
                     capabilities=(x.Capabilities ?? request.Capabilities).Select(c => new { hub=c.HubId,task_type=c.TaskType,version=c.Version }),
                     pins=(x.Capabilities is null ? request.Workflows : x.Workflows)?.Select(w => new { hub=w.HubId,definition=w.DefinitionId,version=w.Version })
                 }));
@@ -636,14 +662,26 @@ public sealed class HubTaskStore : IAsyncDisposable
                 await journal.ExecuteNonQueryAsync(ct);
             }
             if (testHooks?.BeforeOwnerRecheck is not null) await testHooks.BeforeOwnerRecheck(ct);
-            try { await CheckClaimOwnerAsync(db,tx,request.HubId,request.Partition,new(request.Owner.OwnerId,request.Owner.Epoch),false,ct); }
-            catch (InvalidOperationException) { return Finish(HubCandidateClaimStatus.OwnerLost, "owner_lost", []); }
+            if (merged)
+            {
+                var invalid=await HubMatchingPartitionLeaseStore.InvalidOwnersForAdmissionAsync(db,tx,owners,request.PartitionCount,false,ct);
+                if(invalid.Length!=0)return Finish(HubCandidateClaimStatus.OwnerLost,"owner_lost",[],invalid);
+            }
+            else
+            {
+                try { await CheckClaimOwnerAsync(db,tx,request.HubId,request.Partition,new(request.Owner.OwnerId,request.Owner.Epoch),false,ct); }
+                catch (InvalidOperationException) { return Finish(HubCandidateClaimStatus.OwnerLost, "owner_lost", []); }
+            }
             var leases=claimed.Select(x=>x.Lease).ToArray();
             try { if (testHooks?.Commit is not null) await testHooks.Commit(tx,ct); else await tx.CommitAsync(ct); }
             catch (Exception) { return Finish(HubCandidateClaimStatus.CommitOutcomeUnknown, "commit_unknown", leases); }
             foreach (var lease in leases)
                 HubTelemetry.TasksClaimed.Add(1, HubTelemetry.HubTag(lease.HubId), HubTelemetry.ActivityTag(lease.TaskType));
             return Finish(HubCandidateClaimStatus.Leased, "claimed", leases);
+        }
+        catch(PostgresException ex) when(merged && ex.SqlState==PostgresErrorCodes.LockNotAvailable)
+        {
+            return Finish(HubCandidateClaimStatus.AdmissionDeferred,"deferred",[]);
         }
         finally
         {
@@ -654,10 +692,10 @@ public sealed class HubTaskStore : IAsyncDisposable
             HubTelemetry.ClaimDuration.Record(seconds, strategyTag, new KeyValuePair<string, object?>("outcome", outcome));
         }
 
-        HubCandidateBatchResult Finish(HubCandidateClaimStatus status, string measureOutcome, HubLeasedTask[] leases)
+        HubCandidateBatchResult Finish(HubCandidateClaimStatus status, string measureOutcome, HubLeasedTask[] leases, int[]? lostPartitions=null)
         {
             outcome = measureOutcome;
-            return new(status, leases);
+            return new(status, leases, lostPartitions);
         }
     }
 
