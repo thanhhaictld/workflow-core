@@ -292,3 +292,65 @@ is distinct from a negative benchmark verdict. Report all metrics and arms.
 No claim of remote activity, external side-effect, or failover qualification.
 Shared runner and synthetic workload limit generalization. Preserve artifacts
 and append result to this ledger; workflow `.github/workflows/p0-20k-regression.yml`.
+
+#### 20k regression result — completed 2026-12-05
+
+Run [47463542912](https://github.com/thanhhaictld/workflow-core/actions/runs/47463542912),
+exact commit `2215af64b63484e68c10e9fc45600f796d41db52`.
+Both correctness and benchmark jobs succeeded; 44/44 PostgreSQL integration
+tests in each mode (88 executions, zero failed/skipped).
+[Artifact 15909822461](https://github.com/thanhhaictld/workflow-core/actions/runs/47463542912/artifacts/15909822461).
+Evidence verified from job logs and artifact metadata; raw artifact ZIP not inspected.
+
+| Arm | Completed | Elapsed s | WF/s | P95 ms | P99 ms | Receipt bytes | Tasks | History | Extra attempts |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| off1 | 20000 | 577.8850 | 34.6090 | 533296.895 | 539866.839 | 139461433 | 80000 | 420000 | 0 |
+| on1 | 20000 | 404.4620 | 49.4484 | 340829.281 | 346223.781 | 13440000 | 80000 | 420000 | 0 |
+| on2 | 20000 | 406.4644 | 49.2048 | 343840.828 | 348970.289 | 13440000 | 80000 | 420000 | 0 |
+| off2 | 20000 | 586.4618 | 34.1028 | 539045.463 | 549534.014 | 139526546 | 80000 | 420000 | 0 |
+
+| Metric | OFF mean | ON mean | Change | OFF drift |
+|---|---:|---:|---:|---:|
+| throughputWorkflowsPerSec | 34.356 | 49.327 | +43.58% | -1.46% |
+| workflowP95Ms | 536,171.179 | 342,335.055 | -36.15% | +1.08% |
+| workflowP99Ms | 544,700.427 | 347,597.035 | -36.19% | +1.79% |
+| clusterWalBytesPerWorkflow | 46,936.635 | 35,330.653 | -24.73% | +2.15% |
+| completionWalBytesPerWorkflow | 9,124.349 | 2,223.375 | -75.63% | +0.02% |
+| admissionWalBytesPerWorkflow | 6,420.364 | 4,538.148 | -29.32% | +0.33% |
+| sqlCallsPerWorkflow | 109.401 | 79.754 | -27.10% | +0.00% |
+| pgCpuMsPerWorkflow | 39.593 | 24.492 | -38.14% | +1.44% |
+| hubCpuMsPerWorkflow | 32.397 | 21.066 | -34.97% | +1.70% |
+| storedReceiptBytesPerTask | 1,743.675 | 168.000 | -90.37% | +0.05% |
+| subscriptionDeleteCallsPerWorkflow | 5.000 | 1.000 | -80.00% | +0.00% |
+| subscriptionMatchCallsPerWorkflow | 3.000 | 0.000 | -100.00% | +0.00% |
+| subscriptionSqlCallsPerWorkflow | 8.000 | 1.000 | -87.50% | +0.00% |
+| admissionCallsPerWorkflow | 3.390 | 0.199 | -94.14% | +0.01% |
+| admissionRowsPerCall | 1.180 | 20.149 | +1607.50% | -0.01% |
+| dbCommitsPerWorkflow | 37.792 | 30.530 | -19.22% | +0.03% |
+| admissionExecMsPerWorkflow | 5.362 | 4.106 | -23.42% | +1.98% |
+| durableHistoryEvents | 420,000.000 | 420,000.000 | +0.00% | +0.00% |
+| completedTasks | 80,000.000 | 80,000.000 | +0.00% | +0.00% |
+
+All 12 predeclared/report gates passed: stable controls, admission calls
+reduction >=10%, commits reduction >=3%, WAL non-regression and reduction
+>=10%, receipt payload present, total SQL calls reduction >=5%, PG/Hub CPU
+non-regression, latency non-regression, throughput non-regression and equal
+durable work counts. All 80,000 measured workflows completed, 320,000 native
+tasks, 1,680,000 history events, zero failed workflows, extra attempts,
+duplicate terminal events, invalid snapshots or invalid task/history counts.
+Per-arm SQL audit and k6 checks succeeded; OFF legacy and ON compact receipts
+verified. ON throughput drift -0.49%, OFF -1.46%, WAL OFF drift +2.15%.
+Mean server-window elapsed 582.1734s OFF versus 405.4632s ON (-30.35%).
+
+Verdict: **candidate-for-further-validation**; no regression detected in the
+measured 20k-per-arm synthetic workload. The combined candidates produce
++43.58% throughput, -24.73% WAL/WF, -38.14% PostgreSQL CPU/WF, and -34.97%
+Hub CPU/WF. This is a matched comparison at one runtime commit with flags
+OFF versus ON, not an independent comparison against master or an attribution
+of each candidate's marginal benefit. P95/P99 are submission-to-completion
+under a burst backlog, not per-activity processing latency. No production
+SLO, routed activities, external side effects, crash/lost-response failover,
+long-duration retention or production readiness claim. Shared runner;
+SQL families heuristic, admission rows/call proxy, commits include background
+traffic; CPU and WAL measurement windows differ. Production defaults unchanged.
+P0.4 and P0.5 remain separate pending experiments.
