@@ -618,12 +618,17 @@ public sealed class HubTaskStore : IAsyncDisposable
                 : CandidateBatchAdmissionSql;
             await using (var cmd = new NpgsqlCommand(sql,db,tx))
             {
-                cmd.Parameters.Add("selected",NpgsqlDbType.Jsonb).Value = JsonSerializer.Serialize(request.Items.Select(x => new {
+                // Preserve the legacy envelope byte shape when merged admission is OFF.
+                var selected=request.Items.Select(x=>new {
                     id=x.TaskId, epoch=x.ObservedEpoch, worker=x.WorkerId ?? request.WorkerId,
-                    partition=x.Partition??request.Partition,
                     capabilities=(x.Capabilities ?? request.Capabilities).Select(c => new { hub=c.HubId,task_type=c.TaskType,version=c.Version }),
                     pins=(x.Capabilities is null ? request.Workflows : x.Workflows)?.Select(w => new { hub=w.HubId,definition=w.DefinitionId,version=w.Version })
-                }));
+                });
+                cmd.Parameters.Add("selected",NpgsqlDbType.Jsonb).Value = merged
+                    ? JsonSerializer.Serialize(selected.Select((x,i)=>new {
+                        x.id,x.epoch,x.worker,x.capabilities,x.pins,partition=request.Items[i].Partition??request.Partition
+                    }))
+                    : JsonSerializer.Serialize(selected);
                 cmd.Parameters.AddWithValue("hub",request.HubId); cmd.Parameters.AddWithValue("count",request.PartitionCount);
                 cmd.Parameters.AddWithValue("partition",request.Partition);
                 cmd.Parameters.Add("lease",NpgsqlDbType.Interval).Value=request.Lease;
