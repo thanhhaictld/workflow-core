@@ -26,6 +26,9 @@ SELECT json_build_object(
             -- Attribute the whole top-level statement, including any mixed CTE.
             -- Check write shapes before broad table references.
             WHEN query ~* 'UPDATE[[:space:]]+wfc_scale[.]hub_task([[:space:]]|$)'
+              AND query ~* 'epoch[[:space:]]*=[^,]*[+]'
+              AND query ILIKE '%o.partition%' AND query ILIKE '%lease_until%' THEN 'merged_task_admission'
+            WHEN query ~* 'UPDATE[[:space:]]+wfc_scale[.]hub_task([[:space:]]|$)'
               AND query ~* 'SET[[:space:]]+state[[:space:]]*=[[:space:]]*([$][0-9]+|[0-9]+)'
               AND query ILIKE '%result_json%' THEN 'task_completion'
             WHEN query ~* 'UPDATE[[:space:]]+wfc_scale[.]hub_task([[:space:]]|$)'
