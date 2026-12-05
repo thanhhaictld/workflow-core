@@ -130,7 +130,7 @@ tune acceptance thresholds after observing the result.
 | P0.2 | Skip empty subscription SQL | Benchmark accepted for further validation (run 47377412331) |
 | P0.3 | Reduce admission transaction overhead | Benchmark accepted for further validation (run 47380860329) |
 | P0.4 | Reduce native snapshot persistence cost | Benchmark accepted for further validation (run 47468501332) |
-| P0.5 | Improve durable execution history write efficiency | Typed parameter array INSERT vs JSONB envelope; isolated ABBA |
+| P0.5 | Improve durable execution history write efficiency | Rejected for promotion: P99 +30.56% (run 47469743873) |
 
 P0.1 completed result (run 47374629223, commit 7e0702e05812eadea8792292968d9a8ddd4fd9f3):
 OFF/ON means, 1000 workflows per arm, 4 arms, 16 processors, 2 Hubs, 4 shards:
@@ -459,3 +459,71 @@ no >5% regression in PG CPU, throughput, p95, p99 or WAL; <=20% OFF drift on tho
 metrics. All durable audits required. CI success is not benchmark acceptance.
 This isolates history-heavy persistence, not end-to-end or external activity delivery
 performance. No runtime default change or master merge.
+
+#### P0.5 completed result — 2026-12-05
+
+[Run 47469743873](https://github.com/thanhhaictld/workflow-core/actions/runs/47469743873), exact commit
+`5c059ac732d110ebf3c81892ab494c7127492390`.
+[Artifact 15910519933](https://github.com/thanhhaictld/workflow-core/actions/runs/47469743873/artifacts/15910519933).
+CI success, 17/17 integration tests in each mode (34 total), zero failed/skipped.
+All 1024 measured commits completed, 327680 history records; all 1024 ordered
+history pointer/payload sequences verified, correct snapshot and revision,
+168-byte receipts. Dedicated test verifies field and null semantics, multi-chunk
+ordering, rollback after a later-chunk constraint violation, replay and stale epoch.
+
+| Arm | Commits/s | p50 ms | p95 ms | p99 ms | PG CPU ms/commit | WAL B/commit | Verified histories | History rows |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| off1 | 122.073 | 60.228 | 87.09 | 195.686 | 14.165 | 340447.832 | 256 | 81920 |
+| on1 | 128.773 | 55.322 | 78.344 | 257.276 | 12.938 | 340051.938 | 256 | 81920 |
+| on2 | 129.234 | 54.192 | 77.936 | 259.175 | 12.626 | 340434.688 | 256 | 81920 |
+| off2 | 120.941 | 61.065 | 85.75 | 199.866 | 14.293 | 340324.398 | 256 | 81920 |
+
+| Metric | OFF | ON | Change | OFF drift |
+|---|---:|---:|---:|---:|
+| throughputPerSecond | 121.507 | 129.004 | +6.17% | -0.93% |
+| commitP50Ms | 60.647 | 54.757 | -9.71% | +1.39% |
+| commitP95Ms | 86.420 | 78.140 | -9.58% | -1.54% |
+| commitP99Ms | 197.776 | 258.226 | +30.56% | +2.14% |
+| pgCpuMsPerWorkflow | 14.229 | 12.782 | -10.17% | +0.90% |
+| walBytesPerWorkflow | 340,386.115 | 340,243.313 | -0.04% | -0.04% |
+| averageReceiptBytes | 168.000 | 168.000 | +0.00% | +0.00% |
+| pgObservedCommits | 516.000 | 516.000 | +0.00% | +0.00% |
+| pgBlockHits | 885,786.500 | 887,450.000 | +0.19% | -0.07% |
+| pgBlockReads | 0.000 | 1.000 | n/a | n/a |
+| pgIoReads | 134.000 | 17.500 | -86.94% | +13200.00% |
+| pgIoWrites | 4,555.000 | 8,923.000 | +95.89% | n/a |
+| pgIoFsync | 0.000 | 0.000 | n/a | n/a |
+| pgDiskReadBytes | 0.000 | 2,048.000 | n/a | n/a |
+| pgDiskWriteBytes | 177,840,128.000 | 182,136,832.000 | +2.42% | +5.21% |
+
+Five of six acceptance gates passed: stable controls, target cost reduction,
+throughput non-regression, cost non-regression, durable audit.
+Tail latency non-regression failed: P99 +30.56% exceeds maximum +5%.
+CPU fell 10.17%, throughput rose 6.17%, P95 fell 9.58%, WAL virtually unchanged.
+OFF throughput drift -0.93%, P99 +2.14%, CPU +0.90%, WAL -0.04%.
+Both ON arms show higher P99 than both OFF arms; do not treat CI success
+as performance acceptance. **Verdict: do-not-promote.** Keep typed array flag OFF.
+Root cause of P99 increase not established. Short 256-commit arms, synthetic
+320-event requests, same shared runner/instance with separate schema-cloned
+databases; sparse tail samples and asynchronous IO counters limit inference.
+PG IO writes rose 95.89%, physical disk write bytes +2.42%; background
+flushing/checkpoints confound attribution. No end-to-end or production claim.
+Evidence from job logs and artifact metadata, raw ZIP not inspected.
+No master changes or production default changes.
+
+## P0 roadmap closure
+
+All five planned experiments completed and documented. P0.1–P0.3 are accepted
+candidates and jointly passed the 20k-per-arm ABBA (run 47463542912): +43.58%
+end-to-end throughput, -24.73% WAL/workflow, -38.14% PG CPU/workflow,
+-34.97% Hub CPU/workflow; all 12 gates and 88 integration executions passed.
+P0.4 accepted as a large-snapshot persistence-only candidate: +15.23% commit
+throughput, -20.44% PG CPU/commit, -7.98% snapshot storage. P0.5 rejected for
+promotion due to tail latency. Do not add microbenchmark gains to end-to-end
+throughput or change the current runtime defaults. The performance golden
+candidate for further qualification is P0.1/P0.2/P0.3 ON with P0.4 (LZ4)
+evaluated separately and P0.5 OFF. Remaining work is separate from the
+completed P0 roadmap: representative large/small snapshot mix, routed activities,
+combined failover/ambiguous commits, sustained soak and storage growth.
+Preserve all experiment branches, evidence and negative results. Scheduled P0
+follow-through may be disabled because all five phases are documented.
