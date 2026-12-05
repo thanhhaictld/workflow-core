@@ -71,3 +71,14 @@ Expanded branch-scoped trigger paths to relevant experiment source/tests.
 Replacement [run 47484566058](https://github.com/thanhhaictld/workflow-core/actions/runs/47484566058),
 commit 8ddd1d71538d761419ebd19b81447ca0e776a3a9, queued at verification.
 No correctness or acceptance gates relaxed.
+
+## CI attempt 2 — test fixture validation failure
+
+[Run 47484566058](https://github.com/thanhhaictld/workflow-core/actions/runs/47484566058),
+commit 8ddd1d71538d761419ebd19b81447ca0e776a3a9: build passed; 44 of 45
+integration tests passed, new merged test failed before admission at
+AcquireOrReadAsync. Fixture used a two-minute owner lease; existing Validate
+requires duration >0 and <=60 seconds. Corrected both fixtures to 60 seconds
+in b778e6ea8f9a8a7503d4ef32f5de0f60e6b8c201; no runtime validation or gates changed.
+Replacement [run 47489517229](https://github.com/thanhhaictld/workflow-core/actions/runs/47489517229)
+confirmed in progress. No performance evidence from attempts 1 or 2.
