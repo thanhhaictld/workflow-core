@@ -267,3 +267,28 @@ Shared runner; database commits include background traffic, rows/call proxy
 for batch fill. No combined crash/lost-response failover or routed workload
 qualification. Evidence from CI logs and artifact metadata, not raw ZIP.
 No production default changes.
+
+### Combined P0.1–P0.3 20k regression qualification (requested 2026-12-05)
+
+This is a separate scale regression experiment, not a replacement for P0.4/P0.5.
+Compare original P0 flags OFF against all three accepted candidates ON.
+Four matched cohorts OFF/ON/ON/OFF, **20,000 measured workflows per cohort**
+(80,000 measured total), 40 warmup per arm, fresh disposable PostgreSQL volumes,
+same runner, 2 hubs, 4 matching shards, 16 processors, 200 VUs, same runtime
+commit. Other flags remain fixed as P0.3 (B/C OFF, backpressure OFF). Increase
+k6 submit duration to 30m and drain deadline to 3600s; job timeout 180m.
+No changes to runtime defaults or master. Correctness suite in both modes
+before load. Audit every completed native snapshot for all three business
+step flags, exactly 4 completed tasks and 21 history events per workflow,
+exactly one terminal event per workflow, no extra attempts or noncompleted
+tasks, and expected receipt format.
+
+Predeclared gates: at least 10% lower cluster WAL and admission SQL calls,
+at least 5% lower total SQL calls, at least 3% lower database commits per
+completed workflow, no more than 5% regression in throughput, p95/p99,
+PostgreSQL or Hub CPU per workflow; OFF drift <=20% on throughput, latency,
+SQL calls, commits and WAL. Exact durable work counts required. CI failure
+is distinct from a negative benchmark verdict. Report all metrics and arms.
+No claim of remote activity, external side-effect, or failover qualification.
+Shared runner and synthetic workload limit generalization. Preserve artifacts
+and append result to this ledger; workflow `.github/workflows/p0-20k-regression.yml`.
