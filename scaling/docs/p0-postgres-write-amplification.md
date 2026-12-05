@@ -129,7 +129,7 @@ tune acceptance thresholds after observing the result.
 | P0.1 | Compact completion receipt | Benchmark accepted for further validation |
 | P0.2 | Skip empty subscription SQL | Benchmark accepted for further validation (run 47377412331) |
 | P0.3 | Reduce admission transaction overhead | Benchmark accepted for further validation (run 47380860329) |
-| P0.4 | Reduce native snapshot persistence cost | PGLZ vs LZ4 on native_snapshot; isolated commit benchmark |
+| P0.4 | Reduce native snapshot persistence cost | Benchmark accepted for further validation (run 47468501332) |
 | P0.5 | Improve durable execution history write efficiency | Pending; inspect existing bulk history implementation and test bounded alternatives preserving order and replay |
 
 P0.1 completed result (run 47374629223, commit 7e0702e05812eadea8792292968d9a8ddd4fd9f3):
@@ -384,3 +384,53 @@ large snapshot persistence probe does not establish end-to-end throughput or ben
 for small/uncompressible snapshots; before rollout validate a representative mixed
 workload, storage compatibility and operational migration/rollback. P0.5 follows
 only after documenting this result. P0.4 does not alter production defaults.
+
+#### P0.4 completed result — 2026-12-05
+
+[Run 47468501332](https://github.com/thanhhaictld/workflow-core/actions/runs/47468501332), exact commit
+`64b5a62b4f65e1520455a923218e322c042b301e`.
+[Artifact 15910841673](https://github.com/thanhhaictld/workflow-core/actions/runs/47468501332/artifacts/15910841673).
+CI success, 13/13 native integration tests in each compressor mode, no failures or skips.
+All 2048 measured commits completed; 131072 expected history rows; every stored
+snapshot equals original JSONB and has revision 1 and the expected compressor/status.
+All receipts 168 bytes. Per-arm logs:
+
+| Arm | Commits/s | p50 ms | p95 ms | p99 ms | PG CPU ms/commit | WAL B/commit | Stored B | History rows |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| off1 | 181.641 | 40.635 | 58.427 | 120.057 | 9.566 | 137920.506 | 65203 | 32768 |
+| on1 | 210.148 | 34.912 | 48.869 | 113.833 | 7.818 | 132544.963 | 59998 | 32768 |
+| on2 | 207.825 | 35.62 | 48.438 | 110.184 | 7.59 | 132516.041 | 59998 | 32768 |
+| off2 | 181.102 | 40.923 | 57.729 | 117.69 | 9.8 | 138034.035 | 65203 | 32768 |
+
+| Metric | OFF | ON | Change | OFF drift |
+|---|---:|---:|---:|---:|
+| throughputPerSecond | 181.371 | 208.986 | +15.23% | -0.30% |
+| commitP50Ms | 40.779 | 35.266 | -13.52% | +0.71% |
+| commitP95Ms | 58.078 | 48.654 | -16.23% | -1.19% |
+| commitP99Ms | 118.874 | 112.008 | -5.78% | -1.97% |
+| pgCpuMsPerWorkflow | 9.683 | 7.704 | -20.44% | +2.45% |
+| walBytesPerWorkflow | 137,977.270 | 132,530.502 | -3.95% | +0.08% |
+| snapshotStoredBytes | 65,203.000 | 59,998.000 | -7.98% | +0.00% |
+| snapshotLogicalBytes | 128,451.000 | 128,451.000 | +0.00% | +0.00% |
+| averageReceiptBytes | 168.000 | 168.000 | +0.00% | +0.00% |
+| pgObservedCommits | 1,028.000 | 1,028.000 | +0.00% | +0.00% |
+| pgBlockHits | 489,866.000 | 486,851.500 | -0.62% | -0.09% |
+| pgBlockReads | 0.000 | 3.500 | n/a | n/a |
+| pgIoReads | 95.500 | 8.000 | -91.62% | n/a |
+| pgIoWrites | 3,544.500 | 6,457.500 | +82.18% | n/a |
+| pgIoFsync | 0.000 | 0.000 | n/a | n/a |
+| pgDiskReadBytes | 4,096.000 | 0.000 | -100.00% | n/a |
+| pgDiskWriteBytes | 152,096,768.000 | 147,963,904.000 | -2.72% | +14.38% |
+
+All six gates passed (stable controls, target cost reduction, throughput and tail
+non-regression, cost non-regression, durable audit). Verdict **candidate-for-further-validation**.
+LZ4 improves PG CPU/commit by 20.44%, snapshot storage by 7.98%, throughput by
+15.23%; WAL by 3.95%. OFF throughput drift -0.30%, CPU +2.45%, WAL +0.08%.
+PG I/O counters are cluster-wide and affected by asynchronous flushing/checkpoints;
+PG IO writes rose 82.18%, while cgroup disk bytes written fell 2.72%; do not
+infer reliable I/O savings. Single runner, fresh schema-cloned DBs on same instance,
+deterministic shared synthetic 128451-byte snapshot, persistence-only workload,
+no end-to-end or small snapshot qualification. Evidence from job logs and artifact
+metadata, raw ZIP not inspected. No migration or production default changes.
+P0.5 will keep PGLZ fixed for a clean history-only comparison (P0.4 is not yet
+qualified for end-to-end workloads).
