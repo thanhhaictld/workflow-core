@@ -14,8 +14,8 @@ public sealed class HubMergedPartitionAdmissionTests
         var hub="merged-"+Guid.NewGuid().ToString("N");
         await using var store=new HubTaskStore(database);
         var ownerStore=new HubMatchingPartitionLeaseStore(store);
-        var a=await ownerStore.AcquireOrReadAsync(hub,0,4,"owner","http://localhost:5100",TimeSpan.FromMinutes(2),default);
-        var b=await ownerStore.AcquireOrReadAsync(hub,1,4,"owner","http://localhost:5100",TimeSpan.FromMinutes(2),default);
+        var a=await ownerStore.AcquireOrReadAsync(hub,0,4,"owner","http://localhost:5100",TimeSpan.FromSeconds(60),default);
+        var b=await ownerStore.AcquireOrReadAsync(hub,1,4,"owner","http://localhost:5100",TimeSpan.FromSeconds(60),default);
         var ids=Enumerable.Range(0,4).Select(_=>Guid.NewGuid()).ToArray();
         await using var db=new NpgsqlConnection(database);
         await db.OpenAsync();
