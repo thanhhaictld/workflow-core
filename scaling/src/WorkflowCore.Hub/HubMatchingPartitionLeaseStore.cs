@@ -57,6 +57,47 @@ public sealed class HubMatchingPartitionLeaseStore(HubTaskStore tasks)
         }
     }
 
+    // Each matching generation is independent. Lock in partition order and
+    // validate expiry only after obtaining all locks; no unlocked takeover gap.
+    internal static async Task<int[]> InvalidOwnersForAdmissionAsync(NpgsqlConnection db,
+        NpgsqlTransaction tx, IReadOnlyList<HubMatchingPartitionLease> owners,
+        int partitionCount, bool takeLocks, CancellationToken ct)
+    {
+        var started=System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            await using var cmd=new NpgsqlCommand("""
+                WITH captured AS MATERIALIZED (
+                    SELECT * FROM unnest(@partitions::integer[],@epochs::bigint[]) AS x(partition,epoch)
+                ), locked_owner AS MATERIALIZED (
+                    SELECT o.matching_partition,o.lease_until
+                    FROM captured x
+                    JOIN wfc_scale.hub_matching_partition_owner o
+                      ON o.hub_id=@hub AND o.matching_partition=x.partition AND o.epoch=x.epoch
+                    JOIN wfc_scale.hub_matching_partition_config c ON c.hub_id=o.hub_id
+                    WHERE c.partition_count=@count AND o.owner_id=@owner
+                    ORDER BY o.matching_partition
+                    """ + (takeLocks ? " FOR SHARE OF o " : "") + """
+                )
+                SELECT matching_partition FROM locked_owner WHERE lease_until>clock_timestamp()
+                """,db,tx);
+            cmd.Parameters.AddWithValue("hub",owners[0].HubId);
+            cmd.Parameters.AddWithValue("owner",owners[0].OwnerId);
+            cmd.Parameters.AddWithValue("count",partitionCount);
+            cmd.Parameters.AddWithValue("partitions",owners.Select(o=>o.Partition).ToArray());
+            cmd.Parameters.AddWithValue("epochs",owners.Select(o=>o.Epoch).ToArray());
+            var valid=new HashSet<int>();
+            await using var reader=await cmd.ExecuteReaderAsync(ct);
+            while(await reader.ReadAsync(ct))valid.Add(reader.GetInt32(0));
+            return owners.Where(o=>!valid.Contains(o.Partition)).Select(o=>o.Partition).ToArray();
+        }
+        finally
+        {
+            HubTelemetry.CandidateOwnerFenceWait.Record(
+                System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds);
+        }
+    }
+
     public async Task EnsureConfigAsync(string hub, int count, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(hub) || hub.Length > 80 ||
