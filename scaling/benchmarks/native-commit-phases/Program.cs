@@ -18,7 +18,7 @@ var concurrency = int.TryParse(Environment.GetEnvironmentVariable("BENCH_CONCURR
 var target = Environment.GetEnvironmentVariable("BENCH_REPORT") ?? "results/native-commit-result.json";
 var container = Environment.GetEnvironmentVariable("BENCH_PG_CONTAINER");
 if(phase is not ("A" or "B" or "C" or "D") || mode is not ("on" or "off") ||
-   count is <16 or >2000 || concurrency is <1 or >64)
+   count <16 || count > (phase=="A" && Environment.GetEnvironmentVariable("BENCH_STATE_OWNERSHIP") is ("control" or "owned") ? 16000 : 2000) || concurrency is <1 or >64)
     throw new ArgumentException("Invalid benchmark inputs");
 var prefix="native-opt-"+phase.ToLowerInvariant()+"-"+Guid.NewGuid().ToString("N")+"-";
 const int SubscriptionCount=12, InboxCount=8, ActivityCount=16, HistoryCount=64;

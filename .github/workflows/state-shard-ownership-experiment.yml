@@ -27,7 +27,7 @@ jobs:
       PGPASSWORD: workflow_dev_only
       BENCH_PHASE: A
       BENCH_MODE: off
-      BENCH_COUNT: '1000'
+      BENCH_COUNT: '16000'
       BENCH_CONCURRENCY: '16'
     steps:
       - uses: actions/checkout@v4
@@ -90,16 +90,20 @@ jobs:
           python3 - <<'PY'
           import json,glob,statistics,os
           rows=[json.load(open(p)) for p in sorted(glob.glob('results/*.json'))]
-          assert len(rows)==4 and all(r['completed']==1000 for r in rows)
+          count=int(os.environ['BENCH_COUNT'])
+          assert len(rows)==4 and all(r['count']==count and r['completed']==count and r['verified']['completed']==count for r in rows)
           assert [r['ownershipMode'] for r in rows]==['control','owned','owned','control']
           a=[r for r in rows if r['ownershipMode']=='control']
           b=[r for r in rows if r['ownershipMode']=='owned']
-          lines=['# Native state ownership A/B (ABBA)','', '64 logical state shards; two simulated owner identities; 1000 real native snapshot commits per arm; 16 concurrent callers; shared hub.','', '| Metric | Control | Owned | Change |','|---|---:|---:|---:|']
+          lines=['# Native state ownership A/B (ABBA)','', f'64 logical state shards; two simulated owner identities; {count:,} real native snapshot commits per arm; 16 concurrent callers; shared hub.','', '| Metric | Control | Owned | Change |','|---|---:|---:|---:|']
           for key in ['throughputPerSecond','commitP50Ms','commitP95Ms','commitP99Ms','pgCpuMsPerWorkflow','walBytesPerWorkflow','pgObservedCommits','pgBlockHits','pgBlockReads']:
               if any(r.get(key) is None for r in rows): continue
               x=statistics.mean(r[key] for r in a); y=statistics.mean(r[key] for r in b)
               change=f'{(y/x-1)*100:+.1f}%' if x else 'n/a'
               lines.append(f'| {key} | {x:.3f} | {y:.3f} | {change} |')
+          throughput_change=statistics.mean(r['throughputPerSecond'] for r in b)/statistics.mean(r['throughputPerSecond'] for r in a)-1
+          p95_change=statistics.mean(r['commitP95Ms'] for r in b)/statistics.mean(r['commitP95Ms'] for r in a)-1
+          lines.extend(['',f'Throughput gate (-5%): {"PASS" if throughput_change>=-.05 else "INVESTIGATE"}',f'P95 gate (+10%): {"PASS" if p95_change<=.10 else "INVESTIGATE"}'])
           lines.extend(['','Correctness checks: live exclusion, wrong shard/epoch rejection, expiry, takeover, exact replay.','Scope: persistence microbenchmark only; no network routing, separate processes, timer ownership, or end-to-end throughput claim.'])
           result='\n'.join(lines)+'\n'
           open('results/summary.md','w').write(result)
