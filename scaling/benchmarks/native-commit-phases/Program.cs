@@ -19,16 +19,20 @@ var target = Environment.GetEnvironmentVariable("BENCH_REPORT") ?? "results/nati
 var container = Environment.GetEnvironmentVariable("BENCH_PG_CONTAINER");
 var compression = Environment.GetEnvironmentVariable("BENCH_SNAPSHOT_COMPRESSION");
 var snapshotExperiment = compression is "pglz" or "lz4";
+var historyExperiment = Environment.GetEnvironmentVariable("BENCH_HISTORY_PROBE")=="true";
+if(historyExperiment && (phase!="D" || snapshotExperiment))throw new ArgumentException("History probe requires phase D without snapshot probe");
+var typedHistoryArrays = Environment.GetEnvironmentVariable("WFC_HUB_NATIVE_TYPED_HISTORY_ARRAYS")=="true";
 if(snapshotExperiment && phase!="D")throw new ArgumentException("Snapshot compression probe requires phase D");
 if(phase is not ("A" or "B" or "C" or "D") || mode is not ("on" or "off") ||
    count is <16 or >2000 || concurrency is <1 or >64)
     throw new ArgumentException("Invalid benchmark inputs");
 var prefix="native-opt-"+phase.ToLowerInvariant()+"-"+Guid.NewGuid().ToString("N")+"-";
-const int SubscriptionCount=12, InboxCount=8, ActivityCount=16, HistoryCount=64;
+const int SubscriptionCount=12, InboxCount=8, ActivityCount=16;
+var HistoryCount=historyExperiment?320:64;
 // Repeatable length but low compression: otherwise TOAST makes the full
 // request receipt look artificially cheap when payloads are repetitive.
 var rng=new Random(41004);
-byte[] PayloadBytes(int size) { if(!snapshotExperiment)return RandomNumberGenerator.GetBytes(size); var bytes=new byte[size]; rng.NextBytes(bytes); return bytes; }
+byte[] PayloadBytes(int size) { if(!snapshotExperiment && !historyExperiment)return RandomNumberGenerator.GetBytes(size); var bytes=new byte[size]; rng.NextBytes(bytes); return bytes; }
 var historyPayloads=Enumerable.Range(0,HistoryCount)
     .Select(_=>JsonSerializer.SerializeToElement(new {
         sample=Convert.ToBase64String(PayloadBytes(512))}))
@@ -72,7 +76,7 @@ await using(var tasks=new HubTaskStore(connection,Math.Max(20,concurrency+4)))
                         new HubNativeHistory("StepCompleted","history-"+i,0,null,[],1,historyPayloads[i])).ToArray()
                     :[];
                 var request=new HubNativeCommit(1,"bench-worker",1,0,item.Task,
-                    phase=="D"?(snapshotExperiment?mixedSnapshot:bigSnapshot):smallSnapshot,"Runnable",false,null,item.Inbox,
+                    phase=="D"&&!historyExperiment?(snapshotExperiment?mixedSnapshot:bigSnapshot):smallSnapshot,"Runnable",false,null,item.Inbox,
                     subscriptions,activities,history);
                 var started=Stopwatch.GetTimestamp();
                 var result=await native.CommitAsync(item.Workflow,request,ct);
@@ -90,6 +94,7 @@ var after=await PgStats();
 var verified=await Verify();
 var averageReceiptBytes=await ReceiptStorageBytes();
 var snapshotStats=snapshotExperiment?await SnapshotStorage():null;
+var verifiedHistory=historyExperiment?await VerifyHistoryContents():0L;
 if(errors.TryPeek(out var first))throw new InvalidOperationException("Native commit error: "+first);
 if(success!=count||verified.Completed!=count||verified.Scheduled!=(phase=="C"?count*ActivityCount:0)
     ||verified.ScheduledEvents!=(phase=="C"?count*ActivityCount:0)
@@ -101,7 +106,7 @@ var ordered=durations.Order().ToArray();
 var cpuUsec=cpuBefore.HasValue && cpuAfter.HasValue?cpuAfter.Value.CpuUsec-cpuBefore.Value.CpuUsec:(long?)null;
 var walBytes=after.WalBytes-before.WalBytes;
 var report=new {
-    phase,mode,count,concurrency,compression,snapshotStats,
+    phase,mode,count,concurrency,compression,snapshotStats,historyExperiment,typedHistoryArrays,verifiedHistory,
     completed=success,
     throughputPerSecond=Math.Round(success/watch.Elapsed.TotalSeconds,3),
     commitP50Ms=Percentile(ordered,.50),
@@ -257,6 +262,33 @@ async Task<(long Completed,long Scheduled,long ScheduledEvents,long History,long
     if(!await r.ReadAsync())throw new InvalidOperationException("Missing counts");
     return(r.GetInt64(0),r.GetInt64(1),r.GetInt64(2),r.GetInt64(3),
         r.GetInt64(4),r.GetInt64(5));
+}
+
+async Task<long> VerifyHistoryContents()
+{
+    await using var db=new NpgsqlConnection(unpooled);
+    await db.OpenAsync();
+    var expected=JsonSerializer.Serialize(Enumerable.Range(0,HistoryCount)
+        .Select(i=>new { pointer="history-"+i,payload=historyPayloads[i] }));
+    await using var cmd=new NpgsqlCommand("""
+        SELECT count(*) FROM (
+            SELECT w.id
+            FROM wfc_scale.hub_workflow w
+            JOIN wfc_scale.hub_workflow_event e ON e.workflow_id=w.id
+            WHERE w.hub_id LIKE @pattern AND e.event_type='StepCompleted'
+            GROUP BY w.id,w.revision,w.native_status,w.native_snapshot
+            HAVING count(*)=@history AND w.revision=1 AND w.native_status='Runnable'
+              AND w.native_snapshot=@snapshot::jsonb
+              AND jsonb_agg(jsonb_build_object('pointer',e.execution_pointer_id,'payload',e.payload) ORDER BY e.id)=@expected::jsonb
+        ) verified
+        """,db);
+    cmd.Parameters.AddWithValue("pattern",prefix+"%");
+    cmd.Parameters.AddWithValue("history",HistoryCount);
+    cmd.Parameters.AddWithValue("snapshot",smallSnapshot.GetRawText());
+    cmd.Parameters.AddWithValue("expected",expected);
+    var countVerified=(long)(await cmd.ExecuteScalarAsync() ?? 0L);
+    if(countVerified!=count)throw new InvalidOperationException("History content/order or snapshot revision mismatch");
+    return countVerified;
 }
 
 async Task<object> SnapshotStorage()
