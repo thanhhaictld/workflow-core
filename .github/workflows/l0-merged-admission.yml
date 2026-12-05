@@ -3,7 +3,15 @@ on:
   workflow_dispatch:
   push:
     branches: ['perf/l0-owner-merged-admission']
-    paths: ['.github/workflows/l0-merged-admission.yml']
+    paths:
+      - '.github/workflows/l0-merged-admission.yml'
+      - 'scaling/src/WorkflowCore.Hub/HubMatchingPartitionLeaseStore.cs'
+      - 'scaling/src/WorkflowCore.Hub/HubTaskStore.cs'
+      - 'scaling/src/WorkflowCore.Hub.Gateway/HubCandidateAcquisition.cs'
+      - 'scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/HubMergedPartitionAdmissionTests.cs'
+      - '.github/scripts/summarize_l0_merged_admission.py'
+      - '.github/scripts/profile_postgres_write_amplification.py'
+      - 'scaling/observability/compose.matching-shards.yaml'
 permissions:
   contents: read
 jobs:
