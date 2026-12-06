@@ -9,3 +9,39 @@ The experimental method is disabled by default and is not wired into Gateway, SS
 ABBA on one PostgreSQL 17 runner, 1000 workflows per arm by default (manual input up to 16000), 16 callers. Each workflow has one seeded leased activity. Both paths complete activity, acquire a continuation, load durable runtime, and commit terminal snapshot. Control uses existing DB claim (synthetic unique hub per workflow to select the exact wake; no SSE). Direct uses fused completion and lease insert. Both use same state read and commit. Two small warmups, timing excludes fixtures and correctness probes. Report same-run throughput, latency, PG CPU, WAL, transactions, buffer hits, and direct hit rate. Synthetic workload and all-eligible direct arm are optimistic; not end-to-end throughput.
 
 Correctness probes: stale activity epoch, replay without second grant, forced expiry and ordinary reclaim, stale continuation commit, no capacity, wrong definition version, parallel completions preserving both inbox messages, and suspension. All benchmark commits checked for workflow terminal state, task state, inbox consumption, activity attempt and both journal events. Crash is simulated by forced expiry, not process failure. Cancellation/termination and actual credit races need coverage before live integration.
+
+## Local Make commands
+
+From the repository root, with Docker running (Linux containers), GNU Make,
+PowerShell 7 (pwsh) and the .NET 10 SDK installed:
+
+```sh
+make fast-path-test-light
+make fast-path-test
+make fast-path-test-16k
+make fast-path-test FAST_PATH_COUNT=4000 FAST_PATH_CONCURRENCY=16
+```
+
+The light target uses 32 workflows per arm, the default 1000, and the 16k
+target 16000. All targets run both correctness probes and the four ABBA arms;
+the count is per arm, not concurrent callers. Override FAST_PATH_CONCURRENCY
+(1–64) or FAST_PATH_RESULTS as needed. The benchmark sets its experimental
+flag internally. No need to run ups-16 or change your observability .env.
+
+The runner builds the project, starts a unique disposable PostgreSQL 17
+container with an automatically assigned loopback port, applies the same
+35 migrations as CI, runs the benchmark, and removes only that container
+and its anonymous volumes in finally. Each run writes a unique directory
+under artifacts/native-direct-continuation/ with benchmark.log,
+direct-continuation.json and summary.md. PostgreSQL CPU metrics require
+cgroup v2 files inside the Docker Linux container, as in CI.
+
+Equivalent PowerShell invocation without Make:
+
+```powershell
+pwsh -NoProfile -File scripts/native-direct-continuation.ps1 -Count 16000 -Concurrency 16
+```
+
+This still tests the persistence prototype only, not real processors,
+matching-owner fencing, live SSE, or Grafana. No change to the runtime
+feature flag or existing golden Make targets.

@@ -17,6 +17,9 @@ K6_POLICY_MODE ?= unordered
 K6_POLICY_COUNT ?= 300
 K6_POLICY_VUS ?= 60
 K6_POLICY_TIMEOUT_SECONDS ?= 600
+FAST_PATH_COUNT ?= 1000
+FAST_PATH_CONCURRENCY ?= 16
+FAST_PATH_RESULTS ?= artifacts/native-direct-continuation
 
 GOLDEN_TARGETS := ups-16 obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light
 .PHONY: help ups-16 obs-setup obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light obs-matcher-failover
@@ -71,7 +74,7 @@ obs-test-light: K6_POLICY_COUNT := 100
 obs-test-light: K6_POLICY_VUS := 10
 
 help:
-	@$(PWSH) -NoProfile -Command "Write-Output 'Targets: help ups-16 obs-setup obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light obs-matcher-failover'; Write-Output 'obs-test-light runs 100 workflows with 10 VUs.'; Write-Output 'obs-clean removes the ups-16 Compose stack and its volumes.'; Write-Output 'Use pwsh -NoProfile -File scripts/dev.ps1 help for the development stack.'"
+	@$(PWSH) -NoProfile -Command "Write-Output 'Targets: help ups-16 obs-setup obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light obs-matcher-failover'; Write-Output 'Fast path: fast-path-test fast-path-test-light fast-path-test-16k (isolated PostgreSQL ABBA benchmark).'; Write-Output 'obs-test-light runs 100 workflows with 10 VUs.'; Write-Output 'obs-clean removes the ups-16 Compose stack and its volumes.'; Write-Output 'Use pwsh -NoProfile -File scripts/dev.ps1 help for the development stack.'"
 
 obs-setup:
 	@$(PWSH) -NoProfile -Command "if (Test-Path -LiteralPath '$(OBS_ENV_FILE)') { Write-Host 'Keeping existing $(OBS_ENV_FILE)' } else { Copy-Item -LiteralPath 'scaling/observability/.env.example' -Destination '$(OBS_ENV_FILE)'; Write-Host 'Created $(OBS_ENV_FILE); edit its token and password before starting.' }"
@@ -95,3 +98,11 @@ obs-matcher-failover:
 
 obs-test obs-test-light:
 	@$(PWSH) -NoProfile -File scripts/owner-recovery.ps1 stress-test -ComposeFile "$(OBS_COMPOSE_FILE)" -EnvFile "$(OBS_ENV_FILE)" -Project "$(OWNER_PROJECT)" -PortBase $(OWNER_PORT_BASE) -Processors 16 -Results "$(OWNER_RESULTS)" -Python "$(OWNER_PYTHON)" -Filter "$(OWNER_TEST_FILTER)" -Victim "$(OWNER_FAULT_VICTIM)" -Mode "$(OWNER_FAULT_MODE)" -Repeat $(OWNER_FAULT_REPEAT) -StressMode "$(K6_POLICY_MODE)" -Count $(K6_POLICY_COUNT) -Vus $(K6_POLICY_VUS) -TimeoutSeconds $(K6_POLICY_TIMEOUT_SECONDS)
+
+# Isolated native continuation benchmark, not the golden SSE/observability stack.
+.PHONY: fast-path-test fast-path-test-light fast-path-test-16k
+fast-path-test-light: FAST_PATH_COUNT := 32
+fast-path-test-16k: FAST_PATH_COUNT := 16000
+
+fast-path-test fast-path-test-light fast-path-test-16k:
+	@$(PWSH) -NoProfile -File scripts/native-direct-continuation.ps1 -Count $(FAST_PATH_COUNT) -Concurrency $(FAST_PATH_CONCURRENCY) -Results "$(FAST_PATH_RESULTS)"

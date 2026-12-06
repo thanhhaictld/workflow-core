@@ -110,3 +110,18 @@ jobs:
         with:
           name: direct-continuation-ab
           path: results/
+  local-make-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify local Make runner with disposable PostgreSQL
+        run: make fast-path-test-light
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: direct-continuation-make-smoke
+          path: artifacts/native-direct-continuation/
