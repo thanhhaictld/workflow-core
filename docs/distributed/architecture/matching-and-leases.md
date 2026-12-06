@@ -1,31 +1,31 @@
 # Matching, task leases and distributed gRPC
 
-## One execution cycle
+[![Fast-path waterfall: matching, activity completion, direct continuation and fallback](../../assets/architecture/fast-path-waterfall.png)](../../assets/architecture/fast-path-waterfall.png)
 
-[![Fast-path workflow runtime waterfall: start, matching-owner claim, execution, atomic activity completion, direct continuation or normal fallback](../../assets/architecture/fast-path-waterfall.png)](../../assets/architecture/fast-path-waterfall.png)
+## Normal admission
 
-*Click to open the full-resolution PNG. The matching owner claims tasks; the processor executes only committed leases.*
+1. A start, native commit, timer or event creates a ready task transactionally.
+2. Matching owners discover eligible task metadata in bounded indexed pages. Notifications/outbox reduce discovery delay; reconciliation covers missed hints and expired leases.
+3. Processors advertise free workflow/activity credits on their control RPC. The gateway routes grants using opaque logical-owner sessions and owner epochs.
+4. The owner selects compatible candidates, batches eligible IDs and performs fenced claim transactions. Definition/version and task eligibility are checked in PostgreSQL.
+5. Only committed leases return to the gateway and processor. The processor executes under the granted task epoch and its local slot ledger.
+6. Completion/commit uses the execution RPC. A result may grant a next workflow lease through [direct continuation](fast-path.md); otherwise matching handles the next ready task.
 
-Both streams share a processor session and capacity ledger. Heartbeats and
-recovery still use the same public endpoint over restricted HTTPS. All
-durable leases and mutations remain fenced in PostgreSQL.
+## Ownership and execution capacity
 
-### Partition ownership does not mean strict FIFO
+A matching partition is `task.partition_id % matching_partition_count`. Four matching partitions route work across the two Hubs. Partition ownership is not business FIFO. Independent activity and workflow budgets are shared across every logical owner. Credits are one-shot; uncertain delivery keeps the relevant reservation until retirement is proven.
 
-`partition_id % matching_partition_count` determines **which Hub owner** coordinates a task's matching. It does not impose business ordering across all tasks in that partition. Worker capacity and application-specific dependencies can be satisfied independently. Use appropriate persisted resource policies if strict business constraints are required by your application.
+The matching-owner epoch protects admission; the task lease owner/epoch protects heartbeat and durable results; workflow revision fences snapshot commits. A grant sequence and logical owner session identify recovery even after connectivity Hub replacement.
 
-### What happens after failures?
+## Failures
 
-| Failure | Recovery rule |
+| Failure | Durable response |
 | --- | --- |
-| Hub owner disappears before claim | Next owner reloads committed candidates and fresh worker credits |
-| Hub crashes after PostgreSQL COMMIT, before delivery | Lease still exists; it is recovered through expiry/fencing |
-| Processor disconnects | Existing committed leases remain authoritative; uncertain delivery is reconciled |
-| Completion response is lost | Exact, fenced replay acknowledges the already-committed result |
-| PostgreSQL becomes unavailable | No in-memory-only admission or completion is allowed |
+| Lost notification | Bounded indexed reconciliation |
+| Owner lost before commit | New owner discovers work; stale owner cannot admit |
+| Committed lease lost before delivery | Expiry and fenced reclaim |
+| Worker disconnect | Reconnect, preserve running capacity, reconcile uncertain grants |
+| Completion ACK lost | Exact frozen-result retry or durable retirement proof |
+| Database unavailable | No in-memory-only durable admission or commit |
 
-### What to measure
-
-Monitor candidate admission latency, SQL claim duration, Npgsql pool waits, worker demand-to-assignment, schedule-to-start p95/p99, completion ACK p95/p99, expired leases and workflow completion p95/p99. Large batches may reduce database work per task while increasing the tail latency of individual assignments.
-
-**Source of truth:** [Current runtime details](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/docs/current-runtime.md) · [Claim-flow diagrams](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/hub-matching-claim-flow.md).
+See [lifecycle recovery](../operations/failover.md) for verified scenarios. Heartbeats, registration, failure reporting and retirement use restricted HTTPS at the same worker ingress.

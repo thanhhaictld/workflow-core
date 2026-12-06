@@ -1,34 +1,38 @@
 # Workflow Core documentation
 
-Welcome to the **Workflow Core** documentation site. This repository includes the original embeddable workflow engine **and** a separately hosted **Distributed Workflow Hub** runtime. Choose the runtime you want to build.
+Build durable .NET workflows with the Distributed Workflow Hub or the original embedded Workflow Core engine.
+
+## Distributed Hub — golden runtime
+
+**Distributed gRPC + fast-path direct continuation** is the selected development and benchmarking architecture. Two active-active Hubs coordinate partition-owned matching; PostgreSQL owns every durable lease and commit. Remote processors connect to a single mTLS endpoint and do not require database credentials or private Hub networking.
+
+[Start the golden lab](distributed/tutorials/day-1-first-workflow.md){ .md-button .md-button--primary }
+[Explore the architecture](distributed/architecture/index.md){ .md-button }
+
+!!! important "Run the golden branch"
+    The Pages site is published from `master`; the validated runtime and launcher live on `experiment/distributed-connectivity`. Check out that branch before running these commands. The documentation publication does not promote runtime code to master.
+
+
+[![Golden topology](assets/architecture/golden-topology.png)](assets/architecture/golden-topology.png)
+
+[Latest verified runtime CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47668157066) (9/9 jobs passed), including the [corrected direct-SIGKILL suite](https://github.com/thanhhaictld/workflow-core/actions/runs/47667045451).
+
+## Choose the correct runtime
 
 | | Distributed Workflow Hub | Original Workflow Core |
 | --- | --- | --- |
-| Best for | Durable distributed workflow execution, distributed gRPC processors, Hub scale-out and PostgreSQL-authoritative matching | Embeddable workflow execution within a .NET application |
-| Where code lives | `scaling/` | `src/`, `test/` |
-| How it starts | Hub Gateway plus separate native Provisioner / processors | `AddWorkflow`, `IWorkflowHost` |
-| First tutorial | [Day 1: first durable workflow](distributed/tutorials/day-1-first-workflow.md) | [Original getting started](getting-started.md) |
-| Scale-out tutorial | [Day 2: two Hub replicas](distributed/tutorials/day-2-multi-hub.md) | [Multi-node clusters](multi-node-clusters.md) |
+| Execution | Remote code-first .NET processors | Embedded workflow host |
+| Durability | PostgreSQL task leases, revisions, inbox and history | Configurable persistence providers |
+| Start | [Golden lab](distributed/operations/deployment.md) | [Getting started](getting-started.md) |
+| Scale | [Two Hubs and remote processors](distributed/tutorials/day-2-multi-hub.md) | [Multi-node clusters](multi-node-clusters.md) |
 
-## Learn Distributed Workflow Hub
+The original engine tutorials remain unchanged; do not combine their host registration with the Hub-native processor.
 
-[Start with the two-day learning path](distributed/learning-path.md){ .md-button .md-button--primary }
-[Explore Hub architecture](distributed/architecture/index.md){ .md-button }
+## Learn and operate
 
-```mermaid
-flowchart LR
-    A["Day 1: Hub + PostgreSQL + .NET app"] --> B["Day 2: two Hubs + processors"]
-    B --> C["Throughput / latency A-B benchmark"]
-    C --> D["PostgreSQL HA and scaling choices"]
-```
-
-!!! important "Different runtimes, different instructions"
-    The Hub-native processors do not connect to PostgreSQL and should not start the original `IWorkflowHost` poller. The original Workflow Core docs remain available in the **Original Workflow Core** navigation section. Historical `scaling/docs/` investigations remain in the [engineering archive](distributed/reference/engineering-archive.md).
-
-## Useful paths
-
-- [Distributed Hub overview](distributed/index.md)
-- [Reference configuration](distributed/reference/configuration.md)
-- [Run locally and monitor](distributed/operations/deployment.md)
-- [Publish with GitHub Pages](distributed/operations/github-pages.md)
-- [Source repository](https://github.com/thanhhaictld/workflow-core)
+- [Learning path](distributed/learning-path.md)
+- [Fast-path continuation](distributed/architecture/fast-path.md)
+- [Distributed connectivity and security](distributed/architecture/connectivity.md)
+- [Recovery and failover](distributed/operations/failover.md)
+- [Configuration](distributed/reference/configuration.md)
+- [Performance tuning](distributed/operations/performance-tuning.md)

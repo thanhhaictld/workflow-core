@@ -1,31 +1,23 @@
-# Learn distributed workflows in two days
+# Learn the golden distributed runtime in two days
 
-A practical route from the first durable workflow to a measured two-Hub deployment. All commands are scoped to the [Hub-native runtime](index.md) in this fork.
+Follow the golden branch throughout. The legacy SSE/owner-directed labs are comparison controls, not prerequisites.
 
-## Day 1: A working application
+## Day 1 — Run and understand a real workflow
 
-1. **[First durable workflow](tutorials/day-1-first-workflow.md)** — install PostgreSQL migrations, start one Hub, run the existing .NET Provisioner, register a native fluent workflow, and submit it through REST.
-2. Change a workflow step or add a new definition in the sample application. Keep the definition ID/version and the registration contract consistent.
-3. Inspect the workflow status, durable snapshot, events and history. Restart the application host to see that state survives.
+1. [Start the four-processor golden lab](tutorials/day-1-first-workflow.md). Submit the registered routed-activity policy workflow through the private management API.
+2. Inspect the durable workflow snapshot, completion summary, history and Grafana. Understand the difference between an accepted start, a committed task lease and a completed workflow.
+3. Read [the execution cycle](architecture/matching-and-leases.md) and [fast-path continuation](architecture/fast-path.md). Follow an activity result through the atomic completion and optional next lease.
 
-**Checkpoint:** A single Hub and a single application host can resume and complete a real workflow.
+Checkpoint: 100/100 workflows complete with the durable audit, and the gRPC/direct continuation metrics show real execution.
 
-## Day 2: Distributed execution and measurement
+## Day 2 — Scale, recover and measure
 
-1. **[Scale to two Hubs](tutorials/day-2-multi-hub.md)** — add load balancing, owner URLs, four matching partitions, two processor replicas, then increase to 16.
-2. **[Batch claims and latency](tutorials/day-2-batching.md)** — run the same durable workload with different candidate batch caps and admission limits. Compare throughput and p95/p99, not only task-claim query time.
-3. **[PostgreSQL topologies](tutorials/day-2-postgresql.md)** — understand a shared writable primary, a primary+standby HA setup, and why two writable shards need a new ownership/routing design.
-4. **[Benchmark worksheet](tutorials/benchmark-worksheet.md)** — record control flags, counts, PostgreSQL CPU/WAL, schedule-to-start p95/p99 and durable completions.
+1. [Two Hubs and remote processors](tutorials/day-2-multi-hub.md): compare four and sixteen replicas with unchanged tuning.
+2. [Connectivity and mTLS](architecture/connectivity.md): understand the public worker endpoint and the separate private peer transport.
+3. [Lifecycle failover](operations/failover.md): distinguish SIGKILL and SIGTERM; explain why task lease expiry can dominate recovery.
+4. [Batching](tutorials/day-2-batching.md) and [benchmark worksheet](tutorials/benchmark-worksheet.md): run matched workloads, including fast path on/off and owner-directed controls.
+5. [PostgreSQL topology](tutorials/day-2-postgresql.md): distinguish Hub HA from database HA and independent database sharding.
 
-**Checkpoint:** You can explain how Hub scale-out and PostgreSQL lease authority interact, reproduce a 1,000-workflow benchmark and recognize a throughput/latency trade-off.
+Checkpoint: explain durable fencing, reproduce the golden benchmark and use evidence to decide whether a change is an improvement.
 
-## After Day 2
-
-- [Architecture and ownership](architecture/index.md)
-- [Operations and monitoring](operations/deployment.md)
-- [Performance tuning strategy](operations/performance-tuning.md)
-- [Configuration flags](reference/configuration.md)
-- [Troubleshooting](reference/troubleshooting.md)
-
-!!! note "Do not confuse the two batch optimizations"
-    **Claim batching** groups lease admissions for selected tasks. **Completion batching** groups already-finished results into a database transaction. They affect different latency distributions and have different implementation status. The independent completion-batch microbenchmark has **not** been wired into the production Gateway REST completion path.
+Next: [deployment](operations/deployment.md), [configuration](reference/configuration.md), [troubleshooting](reference/troubleshooting.md) and the [engineering archive](reference/engineering-archive.md).

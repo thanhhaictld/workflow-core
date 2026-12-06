@@ -61,6 +61,19 @@ for path in [DOCS / "index.md", *sorted((DOCS / "distributed").rglob("*.md"))]:
             if not target.is_relative_to(DOCS.resolve()) or not target.exists():
                 errors.append(f"{path.relative_to(ROOT)}:{lineno} -> {url}")
 
+# The maintained Distributed Hub track must not accidentally point back to
+# the superseded owner-directed tutorial branch or teach its setup as default.
+for path in sorted((DOCS / "distributed").rglob("*.md")):
+    text = path.read_text(encoding="utf-8")
+    if "thanhhaictld/hub-memory-candidates-luna" in text:
+        errors.append(f"{path.relative_to(ROOT)}: obsolete primary-runtime source branch")
+for name in ("tutorials/day-1-first-workflow.md", "operations/deployment.md"):
+    path = DOCS / "distributed" / name
+    text = path.read_text(encoding="utf-8")
+    for required in ("git switch experiment/distributed-connectivity", "make ups-4", "make obs-test-light"):
+        if required not in text:
+            errors.append(f"{name}: missing golden startup instruction {required}")
+
 if errors:
     print("Documentation validation failed:")
     for error in errors:
