@@ -6,8 +6,8 @@ A **code-first .NET 10 workflow runtime** with distributed gRPC application host
 
 `make obs-setup` then `make ups-4` starts the validated distributed gRPC lab;
 `make ups-16` uses the same settings with sixteen processors.
-All nine jobs in [golden CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47653601267)
-passed, including network isolation, mTLS and six lifecycle failures.
+All nine jobs in [golden CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47667045451)
+passed, including network isolation, mTLS and six lifecycle failures. The golden code lives on `experiment/distributed-connectivity`; publishing this documentation does not merge the runtime into master.
 [Golden-state record](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/docs/golden-state.md).
 
 ## Choose a starting point
@@ -26,19 +26,9 @@ passed, including network isolation, mTLS and six lifecycle failures.
 
 ## Runtime at a glance
 
-```mermaid
-flowchart LR
-  U["API clients"] --> LB["Hub REST Gateway / LB"]
-  LB --> A["Hub A (owner shards)"]
-  LB --> B["Hub B (owner shards)"]
-  P[".NET workflow/activities"] <-->|"Dual gRPC + HTTPS, mTLS"| WLB["L4 worker ingress"]
-  WLB --> A
-  WLB --> B
-  A <-->|"Shared peer gRPC, mTLS"| B
-  A --> PG[("PostgreSQL primary")]
-  B --> PG
-  S["Embedded scheduler"] --> PG
-```
+[![Golden distributed gRPC architecture: remote processors, TLS passthrough, two active-active Hubs, PostgreSQL and observability](../assets/architecture/golden-topology.png)](../assets/architecture/golden-topology.png)
+
+*Click the diagram to open the full-resolution PNG.*
 
 PostgreSQL is the **single lease and commit authority**. Matching buffers candidate metadata in Hub memory but cannot grant durable work without a PostgreSQL-fenced transaction. Business workflow code executes in a separate application/processor host with no PostgreSQL connection string.
 

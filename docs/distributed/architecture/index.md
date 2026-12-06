@@ -2,20 +2,15 @@
 
 The current distributed runtime uses **partition-owned, in-memory candidate matching**, committed PostgreSQL task leases, distributed dual-stream gRPC assignment/execution and atomic direct continuation.
 
-```mermaid
-flowchart TB
-    Client["Client / application API"] --> Hub["Hub REST Gateway"]
-    Worker["Workflow & activity processor"] <-->|"Credits and assignments; mTLS"| Conn["L4 ingress + connectivity gateway"]
-    Conn -->|"Local dispatch or private gRPC"| Match["Matching owner (Hub replica)"]
-    PG[("PostgreSQL primary: tasks, epochs, history, revisions")] -->|"eligible candidates"| Match
-    Match -->|"select compatible candidate"| Admit["Claim admission"]
-    Admit -->|"atomic lease + epoch + attempts"| PG
-    Admit -->|"committed assignment"| Conn
-    Worker -->|"fenced gRPC completion"| Conn
-    Conn --> Hub
-    Hub --> PG
-    Timer["Hub timer scheduler"] --> PG
-```
+[![Golden distributed gRPC architecture: remote processors, TLS passthrough, two active-active Hubs, PostgreSQL and observability](../../assets/architecture/golden-topology.png)](../../assets/architecture/golden-topology.png)
+
+*Click the diagram to open the full-resolution PNG.*
+
+## End-to-end fast-path waterfall
+
+[![Fast-path workflow runtime waterfall: start, matching-owner claim, execution, atomic activity completion, direct continuation or normal fallback](../../assets/architecture/fast-path-waterfall.png)](../../assets/architecture/fast-path-waterfall.png)
+
+*Click to open the full-resolution PNG. The matching owner claims tasks; the processor executes only committed leases.*
 
 ## Who owns what?
 
@@ -113,13 +108,13 @@ In the checked-in sample, the first turn initializes the execution pointer, and 
 
 - Every claimed task is fenced by the PostgreSQL lease owner and epoch.
 - Matching ownership is fenced separately by partition-owner generation.
-- Only **committed leases** are delivered over SSE.
+- Only **committed leases** are delivered; gRPC is the golden transport, SSE is a comparison control.
 - Lost notifications trigger bounded PostgreSQL reconciliation; they do not lose authoritative work.
 - Workflow-native snapshot commits, dispatch history and inbox transitions remain atomic.
 - External effects are **at least once**; use dispatch identity / downstream idempotency.
 
 ## Architecture versus historical experiments
 
-The repository also retains investigations of earlier matching paths, FIFO/resource policies and direct-PostgreSQL workers. Those are useful research evidence, but the current primary path is described in [the canonical runtime document](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/current-runtime.md), not older benchmark proposals.
+The repository also retains investigations of earlier matching paths, FIFO/resource policies and direct-PostgreSQL workers. Those are useful research evidence, but the current primary path is described in [the canonical runtime document](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/docs/current-runtime.md), not older benchmark proposals.
 
 Continue with [matching and leases](matching-and-leases.md) or [two-Hub deployment](../tutorials/day-2-multi-hub.md).

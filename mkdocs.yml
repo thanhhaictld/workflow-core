@@ -62,7 +62,7 @@ nav:
           - Benchmark worksheet: distributed/tutorials/benchmark-worksheet.md
       - Architecture:
           - Runtime overview: distributed/architecture/index.md
-          - Matching, leasing and SSE: distributed/architecture/matching-and-leases.md
+          - Matching, leasing and gRPC: distributed/architecture/matching-and-leases.md
       - Operations:
           - Deploy and observe: distributed/operations/deployment.md
           - Throughput tuning: distributed/operations/performance-tuning.md
