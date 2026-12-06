@@ -69,8 +69,11 @@ internal sealed class HubGrpcSession : IAsyncDisposable
     {
         try
         {
-            while(await _control.ResponseStream.MoveNext(_stop.Token))
+            while(!_stop.IsCancellationRequested)
             {
+                using var idle=CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+                idle.CancelAfter(TimeSpan.FromSeconds(12));
+                if(!await _control.ResponseStream.MoveNext(idle.Token))break;
                 var frame=_control.ResponseStream.Current;
                 if(frame.Kind=="assignment")receive(WorkerWire.Read<HubPushGrantResult>(frame));
                 else if(frame.Kind!="pulse")throw new IOException("Invalid control response");

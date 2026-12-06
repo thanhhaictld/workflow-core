@@ -46,7 +46,7 @@ jobs:
           port=$(docker port "$collector" 9464/tcp | head -1 | cut -d: -f2)
           for i in {1..30}; do
             curl -fsS "http://127.0.0.1:$port/metrics" > artifacts/grpc-runtime/transport.prom
-            if [ "$WFC_HUB_TRANSPORT" = sse ] || grep -q '^workflow_hub_grpc_worker_operations_total{' artifacts/grpc-runtime/transport.prom; then break; fi
+            if [ "$WFC_HUB_TRANSPORT" = sse ] || grep -q '^workflow_hub_grpc_worker_direct_grants_total{' artifacts/grpc-runtime/transport.prom; then break; fi
             sleep 2
           done
           if [ "$WFC_HUB_TRANSPORT" = grpc ]; then
@@ -54,10 +54,15 @@ jobs:
           from pathlib import Path
           lines=Path("artifacts/grpc-runtime/transport.prom").read_text().splitlines()
           for operation in ["runtime","complete","commit"]:
-              vals=[float(s.split()[-1]) for s in lines if s.startswith("workflow_hub_grpc_worker_operations_total{") and f'operation="{operation}"' in s]
+              vals=[float(s.split()[-1]) for s in lines if s.startswith("workflow_hub_grpc_worker_operations_total{") and f'operation="{operation}"' in s and 'outcome="success"' in s]
               assert sum(vals)>0,(operation,vals)
           vals=[float(s.split()[-1]) for s in lines if s.startswith("workflow_hub_grpc_worker_assignments_total{")]
           assert sum(vals)>0,vals
+          vals=[float(s.split()[-1]) for s in lines if s.startswith("workflow_hub_grpc_worker_direct_grants_total{")]
+          assert sum(vals)>0,("no direct continuation returned by gRPC",vals)
+          for lane in ("control","execution"):
+              vals=[float(s.split()[-1]) for s in lines if s.startswith("workflow_hub_grpc_worker_streams{") and f'lane="{lane}"' in s]
+              assert sum(vals)>0,(lane,vals)
           PY
           fi
       - uses: actions/upload-artifact@v4
@@ -65,6 +70,43 @@ jobs:
         with:
           name: dual-stream-${{ matrix.transport }}
           path: artifacts/grpc-runtime/
+      - name: Logs
+        if: failure()
+        run: make obs-logs
+      - name: Cleanup
+        if: always()
+        run: make obs-clean
+
+  failover:
+    needs: compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        window: [hub-before-ack, processor-after-ack]
+    env:
+      WFC_HUB_TRANSPORT: grpc
+      WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION: 'true'
+      WFC_HUB_DIRECT_TEST_FAULT_WINDOW: ${{ matrix.window }}
+      OWNER_PROJECT: wfc-direct-fault-${{ github.run_id }}
+      OBS_ENV_FILE: scaling/observability/.env.example
+      OWNER_PYTHON: python3
+      OWNER_RESULTS: artifacts/grpc-failover
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start golden gRPC stack
+        run: make ups-16 WFC_HUB_TRANSPORT=grpc WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true
+      - name: Verify durable continuation survives exact gRPC crash window
+        run: |
+          python3 scaling/observability/benchmark/direct_continuation_failover.py \
+            --project "$OWNER_PROJECT" --window "$WFC_HUB_DIRECT_TEST_FAULT_WINDOW" --transport grpc \
+            --env-file "$OBS_ENV_FILE" --output "artifacts/grpc-failover/$WFC_HUB_DIRECT_TEST_FAULT_WINDOW"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: grpc-failover-${{ matrix.window }}
+          path: artifacts/grpc-failover/
       - name: Logs
         if: failure()
         run: make obs-logs

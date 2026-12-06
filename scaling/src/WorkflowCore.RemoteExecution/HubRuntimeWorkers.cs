@@ -213,7 +213,16 @@ internal abstract class HubRuntimeWorker(HubRestClient client, ILogger logger, H
                     if(direct is not null && response.StatusCode!=HttpStatusCode.NoContent)
                     {
                         var ack=await response.Content.ReadFromJsonAsync<HubDirectCompletionAck>(execution.Token);
-                        if(ack is not null)direct.Accept(ack);
+                        if(ack is not null)
+                        {
+                            if(grpc is not null && attempt==0 && ack.Continuation is { } continuation)
+                            {
+                                HubTelemetry.GrpcWorkerDirectGrants.Add(1);
+                                if(Environment.GetEnvironmentVariable("WFC_HUB_DIRECT_TEST_FAULT_WINDOW")=="processor-after-ack")
+                                    Console.WriteLine($"GRPC_FAULT_ACK {continuation.Id:D} {task.Id:D}");
+                            }
+                            direct.Accept(ack);
+                        }
                     }
                     outcome="success";return true;
                 }

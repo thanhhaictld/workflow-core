@@ -36,3 +36,10 @@ gRPC assignments/operations with the existing durable workflow audit.
 The standard runtime Grafana dashboard includes gRPC streams, assignments,
 operations and REST fallbacks. No throughput claims until CI and repeated
 16k measurements are available.
+
+The transport smoke requires successful runtime, complete and commit messages,
+active control and execution streams, assignments, and at least one direct
+continuation returned over gRPC. The two existing direct continuation crash
+scenarios run in gRPC mode and require a matching transport-specific witness
+for the target task. Normal fault hooks are disabled. Control receive idle
+timeout is 12 s and stream writes are bounded to 5 s.

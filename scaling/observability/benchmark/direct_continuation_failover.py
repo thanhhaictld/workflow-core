@@ -20,6 +20,7 @@ p.add_argument("--window", choices=["hub-before-ack", "processor-after-ack"], re
 p.add_argument("--url", default="http://127.0.0.1:5110")
 p.add_argument("--env-file", required=True)
 p.add_argument("--output", required=True)
+p.add_argument("--transport", choices=["sse","grpc"],default="sse")
 a = p.parse_args()
 assert re.fullmatch(r"wfc-direct-fault-[a-z0-9-]+", a.project), "Dedicated CI lab required"
 out = Path(a.output)
@@ -119,13 +120,21 @@ for cid in hubs + workers:
     config = inspect(cid)["Config"]
     assert "WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true" in config["Env"]
     assert f"WFC_HUB_DIRECT_TEST_FAULT_WINDOW={a.window}" in config["Env"]
+    if a.transport=="grpc":
+        assert "WFC_HUB_TRANSPORT=grpc" in config["Env"]
 marker = re.compile(r"DIRECT_FAULT_WINDOW " + a.window + r" ([0-9a-f-]{36}) ([0-9a-f-]{36})")
 def find_window():
     for cid in victims:
         # Console.WriteLine writes to stdout. The exact target is identified by
         # the marker and confirmed against the authoritative PostgreSQL row.
-        for match in marker.finditer(docker("logs", cid, timeout=15)):
+        logs=docker("logs", cid, timeout=15)
+        for match in marker.finditer(logs):
             task, activity = map(lambda x: str(uuid.UUID(x)), match.groups())
+            if a.transport=="grpc":
+                witness=(f"GRPC_FAULT_COMPLETION {activity} {task}" if a.window=="hub-before-ack"
+                         else f"GRPC_FAULT_ACK {task} {activity}")
+                if witness not in logs:
+                    continue
             try:
                 before = state(task, activity)
             except json.JSONDecodeError:
@@ -152,7 +161,7 @@ try:
             break
     assert found, "No committed direct continuation reached fault window"
     victim, task, activity, before = found
-    evidence.update(victim=victim, task=task, activity=activity, before=before)
+    evidence.update(victim=victim, task=task, activity=activity, before=before, transport=a.transport)
     save()
     # Abrupt stop, not graceful drain. The victim stays down until recovery.
     fault_start = time.monotonic()

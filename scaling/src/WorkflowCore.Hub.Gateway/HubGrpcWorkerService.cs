@@ -30,6 +30,12 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
         if(!await input.MoveNext(ct)||input.Current.Kind!=kind)throw Reject("Invalid stream handshake");
         return input.Current;
     }
+    private static async Task WriteWithDeadline(IServerStreamWriter<Frame> output,Frame frame,CancellationToken ct)
+    {
+        using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        await output.WriteAsync(frame,deadline.Token);
+    }
     public override async Task Control(IAsyncStreamReader<Frame> input,IServerStreamWriter<Frame> output,ServerCallContext context)
     {
         Authenticate(context);
@@ -44,7 +50,7 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
             HubTelemetry.GrpcWorkerStreams.Add(1,new KeyValuePair<string,object?>("lane","control"));
             try
             {
-                await output.WriteAsync(WorkerWire.Pack("ready",session.Identity),stop.Token);
+                await WriteWithDeadline(output,WorkerWire.Pack("ready",session.Identity),stop.Token);
                 var reader=ReadGrants();
                 var writer=WriteAssignments();
                 await Task.WhenAny(reader,writer);
@@ -73,8 +79,8 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
                 HubPushGrantResult frame;
                 try {frame=await session.Results.Reader.ReadAsync(pulse.Token);}
                 catch(OperationCanceledException) when(!stop.IsCancellationRequested)
-                {await output.WriteAsync(WorkerWire.Pack("pulse"),stop.Token);continue;}
-                await Push.SendAsync(frame,(result,ct)=>output.WriteAsync(WorkerWire.Pack("assignment",result),ct),stop.Token);
+                {await WriteWithDeadline(output,WorkerWire.Pack("pulse"),stop.Token);continue;}
+                await Push.SendAsync(frame,(result,ct)=>WriteWithDeadline(output,WorkerWire.Pack("assignment",result),ct),stop.Token);
                 HubTelemetry.GrpcWorkerAssignments.Add(frame.Tasks.Length);
             }
         }
@@ -90,7 +96,7 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
         HubTelemetry.GrpcWorkerStreams.Add(1,new KeyValuePair<string,object?>("lane","execution"));
         try
         {
-            await output.WriteAsync(WorkerWire.Pack("ready",identity),stop.Token);
+            await WriteWithDeadline(output,WorkerWire.Pack("ready",identity),stop.Token);
             var reader=Read();
             var writer=Write();
             // A bounded pool per session permits independent durable operations;
@@ -119,7 +125,7 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
         async Task Write()
         {
             await foreach(var frame in results.Reader.ReadAllAsync(stop.Token))
-                await output.WriteAsync(frame,stop.Token);
+                await WriteWithDeadline(output,frame,stop.Token);
         }
         async Task Execute()
         {
@@ -129,7 +135,9 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
                 try {answer=await Dispatch(frame,stop.Token);}
                 catch(OperationCanceledException) when(stop.IsCancellationRequested){throw;}
                 catch(Exception) {answer=WorkerWire.Pack("reply",null,frame.Correlation,status:503);}
-                HubTelemetry.GrpcWorkerOperations.Add(1,new KeyValuePair<string,object?>("operation",frame.Kind is "runtime" or "complete" or "commit"?frame.Kind:"invalid"));
+                HubTelemetry.GrpcWorkerOperations.Add(1,
+                    new KeyValuePair<string,object?>("operation",frame.Kind is "runtime" or "complete" or "commit"?frame.Kind:"invalid"),
+                    new KeyValuePair<string,object?>("outcome",answer.Status is >=200 and <300?"success":answer.Status>=500?"unavailable":"rejected"));
                 await results.Writer.WriteAsync(answer,stop.Token);
             }
         }
@@ -147,7 +155,11 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
                 result=runtime is null?Results.NotFound():Results.Ok(runtime);
                 break;
             case "complete":
-                result=await HubGatewayEndpoints.CompleteTaskAsync(id,WorkerWire.Read<HubTaskResultRequest>(frame),
+                var request=WorkerWire.Read<HubTaskResultRequest>(frame);
+                if(request.DirectContinuation is not null &&
+                    Environment.GetEnvironmentVariable("WFC_HUB_DIRECT_TEST_FAULT_WINDOW")=="hub-before-ack")
+                    Console.WriteLine($"GRPC_FAULT_COMPLETION {id:D} {request.DirectContinuation.ReservationId:D}");
+                result=await HubGatewayEndpoints.CompleteTaskAsync(id,request,
                     Get<HubTaskStore>(),Get<HubWorkflowStore>(),Get<HubRemoteWorkflowStore>(),native,
                     Get<HubReadinessBroadcaster>(),Get<HubCandidateAcquisition>(),Push,ct);
                 break;
