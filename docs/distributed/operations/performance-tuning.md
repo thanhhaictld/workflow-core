@@ -12,7 +12,7 @@ Complete [Day 2: batching and latency](../tutorials/day-2-batching.md) first.
 | Unconstrained SQL claims | `WFC_HUB_BATCH_UNCONSTRAINED_CLAIMS` | PostgreSQL statement time and lock wait; differs from candidate batching |
 | Native workflow commit | `WFC_HUB_NATIVE_SKIP_EMPTY_SUBS_SQL`; `WFC_HUB_NATIVE_BULK_EVENT_SQL`; `WFC_HUB_NATIVE_BULK_ACTIVITIES`; `WFC_HUB_NATIVE_COMPACT_RECEIPT` | WAL per workflow, p95/p99 completion, exact replay correctness |
 
-The repo's `make ups-16` golden preset enables cross-worker candidate batching with a cap of 32 and demand-aware admission, but leaves the unconstrained SQL batch path disabled. A larger cap is an upper bound, **not a fixed waiting period**; actual fill, backlog and fairness determine whether it helps.
+The repo's `make ups-4` and `make ups-16` shared golden profile enables cross-worker candidate batching with a cap of 32 and demand-aware admission, but leaves the unconstrained SQL batch path disabled. A larger cap is an upper bound, **not a fixed waiting period**; actual fill, backlog and fairness determine whether it helps.
 
 ## The commit batching caveat
 

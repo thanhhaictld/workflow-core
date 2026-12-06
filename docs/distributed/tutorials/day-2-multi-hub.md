@@ -2,6 +2,8 @@
 
 # Day 2 — Two Hub replicas and one PostgreSQL primary
 
+**Current golden lab:** `make obs-setup` then `make ups-4` (or `make ups-16`). The rest of this tutorial is the explicit owner-directed SSE comparison lab; it intentionally uses raw Compose without the connectivity overlay. See [deployment](../operations/deployment.md) for the selected dual-gRPC state.
+
 ## Deployment topology
 
 ```mermaid

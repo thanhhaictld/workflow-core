@@ -1,16 +1,18 @@
 # Architecture: Hub-native execution
 
-The current distributed runtime uses **partition-owned, in-memory candidate matching**, committed PostgreSQL task leases, and SSE assignment delivery.
+The current distributed runtime uses **partition-owned, in-memory candidate matching**, committed PostgreSQL task leases, distributed dual-stream gRPC assignment/execution and atomic direct continuation.
 
 ```mermaid
 flowchart TB
     Client["Client / application API"] --> Hub["Hub REST Gateway"]
-    Worker["Workflow & activity processor"] -->|"advertise capacity"| Match["Matching owner (Hub replica)"]
+    Worker["Workflow & activity processor"] <-->|"Credits and assignments; mTLS"| Conn["L4 ingress + connectivity gateway"]
+    Conn -->|"Local dispatch or private gRPC"| Match["Matching owner (Hub replica)"]
     PG[("PostgreSQL primary: tasks, epochs, history, revisions")] -->|"eligible candidates"| Match
     Match -->|"select compatible candidate"| Admit["Claim admission"]
     Admit -->|"atomic lease + epoch + attempts"| PG
-    Admit -->|"commit then SSE assignment"| Worker
-    Worker -->|"fenced REST completion"| Hub
+    Admit -->|"committed assignment"| Conn
+    Worker -->|"fenced gRPC completion"| Conn
+    Conn --> Hub
     Hub --> PG
     Timer["Hub timer scheduler"] --> PG
 ```
@@ -25,7 +27,9 @@ flowchart TB
 | Native Provisioner / processor | Versioned workflow definitions, step bodies, routed activity code, downstream idempotency | No database credentials |
 | Embedded scheduler | Durable timers, retries and readiness | Not the worker matching authority |
 
-## Distributed offboarding trace
+## Distributed offboarding trace (historical SSE comparison)
+
+The trace below intentionally preserves the owner-directed SSE protocol as a comparison control. The golden path routes equivalent grants and commits through one public connectivity endpoint, uses two duplex RPCs and can return a direct continuation in an activity completion ACK. See [matching and leases](matching-and-leases.md) for the current flow.
 
 The start and assignment phases use the repository's `offboarding/tenant-offboarding-fast` v1 sample with candidate matching and multiplexed SSE enabled. Two tenant runs, `W-A` and `W-B`, land in the same bucket. The processor offers two free workflow slots to a recently active shard in one grant. An idle shard starts with a one-credit probe.
 

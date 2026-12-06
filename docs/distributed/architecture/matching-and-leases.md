@@ -1,4 +1,4 @@
-# Matching, task leases and SSE
+# Matching, task leases and distributed gRPC
 
 ## One execution cycle
 
@@ -6,19 +6,31 @@
 sequenceDiagram
     participant App as Workflow API
     participant PG as PostgreSQL
-    participant Hub as Partition owner
-    participant W as Processor
+    participant G as Connectivity gateway
+    participant Hub as Matching owner
+    participant W as Remote processor
     App->>PG: Commit ready workflow/task
     PG-->>Hub: Notification (advisory)
-    W->>Hub: Advertise workflow/activity credits
-    Hub->>Hub: Match eligible candidate + credit
+    W->>G: Control stream, credits + opaque owner session
+    G->>Hub: Local dispatch or batched peer RPC
     Hub->>PG: Atomic claim of selected IDs
     PG-->>Hub: Committed lease + new epoch
-    Hub-->>W: SSE task.assigned
+    Hub-->>G: Grant result
+    G-->>W: Control stream assignment
     W->>W: Execute business step
-    W->>Hub: REST commit (worker, epoch, revision)
-    Hub->>PG: Fenced snapshot / inbox / history commit
+    W->>G: Execution stream, fenced result
+    G->>Hub: Forward direct-continuation offer if remote
+    Hub->>PG: Atomic activity result + optional continuation lease
+    PG-->>Hub: Commit
+    Hub-->>G: Completion ACK
+    G-->>W: ACK + optional next workflow lease
+    W->>G: Fenced workflow snapshot commit
+    G->>PG: Commit snapshot / inbox / history
 ```
+
+Both streams share a processor session and capacity ledger. Heartbeats and
+recovery still use the same public endpoint over restricted HTTPS. All
+durable leases and mutations remain fenced in PostgreSQL.
 
 ### Partition ownership does not mean strict FIFO
 
@@ -29,7 +41,7 @@ sequenceDiagram
 | Failure | Recovery rule |
 | --- | --- |
 | Hub owner disappears before claim | Next owner reloads committed candidates and fresh worker credits |
-| Hub crashes after PostgreSQL COMMIT, before SSE | Lease still exists; it is recovered through expiry/fencing |
+| Hub crashes after PostgreSQL COMMIT, before delivery | Lease still exists; it is recovered through expiry/fencing |
 | Processor disconnects | Existing committed leases remain authoritative; uncertain delivery is reconciled |
 | Completion response is lost | Exact, fenced replay acknowledges the already-committed result |
 | PostgreSQL becomes unavailable | No in-memory-only admission or completion is allowed |

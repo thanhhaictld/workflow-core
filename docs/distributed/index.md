@@ -1,6 +1,14 @@
 # Distributed Workflow Core Hub
 
-A **code-first .NET 10 workflow runtime** with REST/SSE application hosts, PostgreSQL-authoritative task leasing and workflow history, and partition-owned matching. This is the distributed **Hub-native** path in this fork, not the original embedded `IWorkflowHost` runtime.
+A **code-first .NET 10 workflow runtime** with distributed gRPC application hosts, PostgreSQL-authoritative task leasing and workflow history, and partition-owned matching. This is the distributed **Hub-native** path in this fork, not the original embedded `IWorkflowHost` runtime.
+
+## Golden development state
+
+`make obs-setup` then `make ups-4` starts the validated distributed gRPC lab;
+`make ups-16` uses the same settings with sixteen processors.
+All nine jobs in [golden CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47653601267)
+passed, including network isolation, mTLS and six lifecycle failures.
+[Golden-state record](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/docs/golden-state.md).
 
 ## Choose a starting point
 
@@ -23,8 +31,10 @@ flowchart LR
   U["API clients"] --> LB["Hub REST Gateway / LB"]
   LB --> A["Hub A (owner shards)"]
   LB --> B["Hub B (owner shards)"]
-  P[".NET workflow/activities"] <-->|"SSE grants + REST commits"| A
-  P <-->|"SSE grants"| B
+  P[".NET workflow/activities"] <-->|"Dual gRPC + HTTPS, mTLS"| WLB["L4 worker ingress"]
+  WLB --> A
+  WLB --> B
+  A <-->|"Shared peer gRPC, mTLS"| B
   A --> PG[("PostgreSQL primary")]
   B --> PG
   S["Embedded scheduler"] --> PG
@@ -37,6 +47,6 @@ PostgreSQL is the **single lease and commit authority**. Matching buffers candid
 
 ## Original Workflow Core versus this fork
 
-The [Original Workflow Core](../getting-started.md) pages describe the embedded engine and providers. The Distributed Hub pages describe the REST/SSE Hub runtime under `scaling/`. The two runtimes have different registration, execution and database boundaries; follow the appropriate documentation rather than mixing setup steps.
+The [Original Workflow Core](../getting-started.md) pages describe the embedded engine and providers. The Distributed Hub pages describe the distributed gRPC Hub runtime under `scaling/`. The two runtimes have different registration, execution and database boundaries; follow the appropriate documentation rather than mixing setup steps.
 
 See also the [repository's engineering documentation](reference/engineering-archive.md) for investigations and CI evidence.
