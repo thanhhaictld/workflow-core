@@ -11,6 +11,11 @@ namespace WorkflowCore.Hub;
 /// <summary>A native activity result to persist with its authoritative task fencing epoch.</summary>
 public sealed record HubNativeCompletion(Guid TaskId, string WorkerId, long Epoch, JsonElement Result);
 
+// Benchmark-only contract. Never expose this through a production HTTP endpoint:
+// a caller must already reserve a compatible slot. The live SSE-credit and
+// matching-owner integration is deliberately outside this experiment.
+public sealed record HubExperimentalContinuationOffer(HubWorkflowCapability Capability, bool ReservedSlot);
+public sealed record HubExperimentalContinuationResult(bool Accepted, HubLeasedTask? Continuation);
 public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStore definitions)
 {
     private NpgsqlDataSource Source => tasks.DataSource;
@@ -757,6 +762,74 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
         return true;
     }
 
+    private sealed class ExperimentalContinuation(HubExperimentalContinuationOffer offer)
+    {
+        public HubExperimentalContinuationOffer Offer { get; } = offer;
+        public HubLeasedTask? Lease { get; set; }
+    }
+
+    /// <summary>Persistence-only prototype. Not used by Gateway or worker.</summary>
+    public async Task<HubExperimentalContinuationResult> CompleteActivityWithExperimentalContinuationAsync(
+        Guid task,string worker,long epoch,JsonElement result,HubExperimentalContinuationOffer offer,CancellationToken ct)
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION"),"true",StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Direct continuation experiment is disabled");
+        ArgumentNullException.ThrowIfNull(offer);
+        ArgumentNullException.ThrowIfNull(offer.Capability);
+        if(result.GetRawText().Length>65536 || string.IsNullOrWhiteSpace(worker) || worker.Length>128 || epoch<1)
+            throw new ArgumentException("Invalid experimental completion");
+        var continuation=new ExperimentalContinuation(offer);
+        await using var db=await Source.OpenConnectionAsync(ct);
+        await using var tx=await db.BeginTransactionAsync(ct);
+        var outcome=await CompleteActivityInTransactionAsync(db,tx,task,worker,epoch,result,ct,null,continuation);
+        if(!outcome.Accepted)return new(false,null);
+        // An exact completion retry does not re-issue a lease that may already
+        // be executing or reclaimed. Lost response recovers via normal expiry.
+        if(!outcome.NewlyCommitted)return new(true,null);
+        await tx.CommitAsync(ct);
+        RecordActivityCompleted(outcome.Hub!);
+        return new(true,continuation.Lease);
+    }
+
+    // Caller already holds workflow row lock. Insert only a NEW unconstrained
+    // native workflow task; never steal a ready/leased task from matching.
+    // The partial unique index prevents two live continuations per workflow.
+    private static async Task<HubLeasedTask?> TryInsertExperimentalContinuationAsync(
+        NpgsqlConnection db,NpgsqlTransaction tx,Guid id,string hub,int partition,
+        string worker,HubExperimentalContinuationOffer offer,CancellationToken ct)
+    {
+        if(!offer.ReservedSlot || offer.Capability.HubId!=hub)return null;
+        var task=Guid.NewGuid();
+        DateTime until;
+        await using(var cmd=Command(db,tx,"""
+            INSERT INTO wfc_scale.hub_task
+              (id,hub_id,partition_id,task_type,task_version,workflow_id,payload,admission,
+               state,owner,last_owner,epoch,attempts,lease_until)
+            SELECT @task,@hub,@partition,'__native_workflow__',1,@id,'{}'::jsonb,1,
+               1,@worker,@worker,1,1,clock_timestamp()+interval '60 seconds'
+            FROM wfc_scale.hub_workflow
+            WHERE id=@id AND execution_mode='native' AND native_status='Runnable'
+              AND definition_id=@definition AND definition_version=@version
+            ON CONFLICT DO NOTHING
+            RETURNING lease_until
+            """,("task",task),("hub",hub),("partition",partition),("id",id),
+            ("worker",worker),("definition",offer.Capability.DefinitionId),("version",offer.Capability.Version)))
+        {
+            if(await cmd.ExecuteScalarAsync(ct) is not DateTime leaseUntil)return null;
+            until=leaseUntil;
+        }
+        // Match normal native workflow claim journal semantics. Native wake
+        // tasks have no workflow_step/native_step_id, hence no attempt row.
+        await Execute(db,tx,"""
+            INSERT INTO wfc_scale.hub_workflow_event
+                (workflow_id,step_index,task_id,activity_type,event_type,payload)
+            SELECT id,next_step,@task,'__native_workflow__','WorkflowTaskClaimed',
+                jsonb_build_object('worker',@worker,'epoch',1::bigint)
+            FROM wfc_scale.hub_workflow WHERE id=@id
+            """,ct,("id",id),("task",task),("worker",worker));
+        return new(task,hub,partition,"__native_workflow__",1,id,Json("{}"),1,1,until);
+    }
+
     /// <summary>
     /// Optional bounded experiment: complete independent native activities in one
     /// PostgreSQL transaction. No background queue or speculative ACK. All items
@@ -823,7 +896,8 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
     // differs. Returning Accepted=true/NewlyCommitted=false is an exact replay.
     private static async Task<(bool Accepted,bool NewlyCommitted,string? Hub)> CompleteActivityInTransactionAsync(
         NpgsqlConnection db,NpgsqlTransaction tx,Guid task,string worker,long epoch,
-        JsonElement result,CancellationToken ct,System.Diagnostics.Activity? span)
+        JsonElement result,CancellationToken ct,System.Diagnostics.Activity? span,
+        ExperimentalContinuation? continuation=null)
     {
         var lockStarted=System.Diagnostics.Stopwatch.GetTimestamp();
         Guid id;string hub,status,pointer,dispatch;int partition,step;
@@ -861,7 +935,10 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
             """,ct,("id",id),("pointer",pointer),("dispatch",dispatch),("result",result.GetRawText()));
         await HubRemoteWorkflowStore.JournalAsync(db,tx,id,step,task,"__native_activity__","ActivityResultReceived",
             JsonSerializer.Serialize(new{executionPointerId=pointer,dispatchKey=dispatch}),ct);
-        await WakeAsync(db,tx,id,hub,partition,ct);
+        if(continuation is not null)
+            continuation.Lease=await TryInsertExperimentalContinuationAsync(db,tx,id,hub,partition,worker,continuation.Offer,ct);
+        if(continuation?.Lease is null)
+            await WakeAsync(db,tx,id,hub,partition,ct);
         return (true,true,hub);
     }
 
