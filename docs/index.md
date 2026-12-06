@@ -4,7 +4,7 @@ Welcome to the **Workflow Core** documentation site. This repository includes th
 
 | | Distributed Workflow Hub | Original Workflow Core |
 | --- | --- | --- |
-| Best for | Durable distributed workflow execution, REST/SSE processors, Hub scale-out and PostgreSQL-authoritative matching | Embeddable workflow execution within a .NET application |
+| Best for | Durable distributed workflow execution, distributed gRPC processors, Hub scale-out and PostgreSQL-authoritative matching | Embeddable workflow execution within a .NET application |
 | Where code lives | `scaling/` | `src/`, `test/` |
 | How it starts | Hub Gateway plus separate native Provisioner / processors | `AddWorkflow`, `IWorkflowHost` |
 | First tutorial | [Day 1: first durable workflow](distributed/tutorials/day-1-first-workflow.md) | [Original getting started](getting-started.md) |

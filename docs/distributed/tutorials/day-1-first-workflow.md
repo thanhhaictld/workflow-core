@@ -1,6 +1,8 @@
 > [Distributed Hub learning path](../learning-path.md) · [Source code](https://github.com/thanhhaictld/workflow-core/tree/thanhhaictld/hub-memory-candidates-luna/scaling) · Development lab, not a production runbook.
 
-# Day 1 — First durable workflow
+# Day 1 — First durable workflow (owner-directed compatibility lab)
+
+For the current golden distributed connectivity stack, use [deploy and observe](../operations/deployment.md). This manual single-Hub tutorial retains the older REST/SSE transport to focus on workflow authoring.
 
 ## 1. The mental model
 

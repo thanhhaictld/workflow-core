@@ -23,6 +23,10 @@ scaling/docs/                      # Engineering evidence: NOT moved or deleted
 
 The `scaling/docs/` files are retained in place to preserve their relative links and extensive dated evidence; the website's reference section links to them. Do not copy generated MkDocs output (`site/`) into Git.
 
+## Static architecture images
+
+The golden topology and waterfall are versioned SVG sources under `docs/assets/architecture/`. The Pages build renders them to PNG before MkDocs runs. The site uses clickable full-resolution PNGs, not client-side Mermaid for the golden diagrams. CairoSVG is a documentation-only dependency (local platforms may need Cairo installed). The build checks the PNG signature, dimensions and HTML references. Historical Mermaid diagrams remain supported.
+
 ## Build and preview locally
 
 Requires Python 3.12+ and a shell; from repository root:
@@ -31,12 +35,14 @@ Requires Python 3.12+ and a shell; from repository root:
 python -m venv .venv
 # Activate .venv for your platform, then:
 python -m pip install -r docs/requirements.txt
+python scripts/render_architecture_png.py
 mkdocs serve
 ```
 
 Open `http://127.0.0.1:8000/`. Build without starting a server:
 
 ```bash
+python scripts/render_architecture_png.py
 python scripts/check_docs_site.py
 mkdocs build --clean
 python scripts/check_mermaid_output.py
@@ -56,7 +62,7 @@ The correct publishing pipeline is the custom **Documentation (GitHub Pages)** G
 2. Change **Source** from **Deploy from a branch** to **GitHub Actions**.
 3. Merge the documentation PR into `master`. The workflow `.github/workflows/docs-pages.yml` intentionally does **not** publish unmerged PR content.
 4. In **Actions → Documentation (GitHub Pages)**, confirm both jobs passed. The new Mermaid smoke test must pass in the **build** job.
-5. Reload the site. Under **Distributed Hub → Overview** or **Architecture → Runtime overview**, the flowchart should appear as an interactive SVG, not a fenced code block.
+5. Reload the site. Under **Distributed Hub → Overview** or **Architecture → Runtime overview**, the golden architecture appears as a static PNG; the historical SSE comparison still uses Mermaid.
 
 If the job is still named **pages build and deployment** and its logs say `Jekyll`, GitHub Pages is continuing to publish from the branch/Jekyll source instead of the MkDocs Actions artifact.
 
