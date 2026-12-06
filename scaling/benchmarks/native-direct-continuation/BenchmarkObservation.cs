@@ -39,11 +39,12 @@ internal sealed class BenchmarkObservation : IDisposable
             o.Protocol=OtlpExportProtocol.HttpProtobuf;
             o.Endpoint=new Uri(endpoint.TrimEnd('/')+"/v1/"+signal);
         }
+        Environment.SetEnvironmentVariable("OTEL_METRIC_EXPORT_INTERVAL","1000");
         metrics=Sdk.CreateMeterProviderBuilder().SetResourceBuilder(Resource())
             .AddMeter("WorkflowCore.FastPath.Benchmark","Npgsql")
             .AddRuntimeInstrumentation()
             .AddView("fast_path_latency_ms",new ExplicitBucketHistogramConfiguration{Boundaries=[1,2,5,10,20,30,40,50,75,100,150,250,500,1000,5000]})
-            .AddOtlpExporter(o=>Export(o,"metrics"), reader=>reader.PeriodicExportingMetricReaderOptions.ExportIntervalMilliseconds=1000)
+            .AddOtlpExporter(o=>Export(o,"metrics"))
             .Build();
         traces=Sdk.CreateTracerProviderBuilder().SetResourceBuilder(Resource())
             .AddSource("WorkflowCore.FastPath.Benchmark","WorkflowCore.Hub","Npgsql")
