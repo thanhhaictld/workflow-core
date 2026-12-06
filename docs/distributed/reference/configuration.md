@@ -1,6 +1,6 @@
 # Configuration reference (Hub-native)
 
-Settings below are relevant to the **Hub-native REST/SSE runtime**, not the original embedded `IWorkflowHost`. Values represent the current repository development presets, **not necessarily library defaults**.
+Settings below are relevant to the **Hub-native distributed gRPC runtime**, not the original embedded `IWorkflowHost`. Values represent the current repository development presets, **not necessarily library defaults**.
 
 ## Hub and PostgreSQL
 
@@ -8,10 +8,14 @@ Settings below are relevant to the **Hub-native REST/SSE runtime**, not the orig
 | --- | --- |
 | `WFC_PG` | PostgreSQL connection string on Hub only; never on processors |
 | `WFC_HUB_AUTH_TOKEN` | Bearer token for the local Hub REST APIs |
-| `WFC_HUB_URL` | Processor/Provisioner REST base address |
+| `WFC_HUB_URL` | Single worker HTTPS endpoint (lab `https://worker-lb:443`) |
+| `WFC_HUB_TRANSPORT` | `grpc` |
+| `WFC_HUB_CONNECTIVITY_MODE` | `distributed` |
+| `WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION` | `true` |
+| `WORKFLOW_WORKERS` / `ACTIVITY_WORKERS` | `8` / `8` per processor |
 | `WFC_HUB_DB_POOL` | Npgsql pool cap per Hub; typical Compose preset `12` |
 | `HUB_SCHEDULER_ENABLED` | Enables embedded Hub timer scheduler |
-| `WFC_HUB_PUSH_ENABLED` | Enables fenced SSE assignment delivery |
+| `WFC_HUB_PUSH_ENABLED` | Enables fenced assignment delivery |
 
 ## Matching and claim tuning
 
@@ -40,6 +44,6 @@ Settings below are relevant to the **Hub-native REST/SSE runtime**, not the orig
 
 For the lab, `scaling/observability/compose.native-commit-abcd.yaml` opts in to A–D on **both** Hub replicas. Ordinary application defaults outside that overlay remain unchanged. Before compact v2 writes can be enabled on a rolling deployment, **all Hub instances must support reading both v1 and v2 receipts**.
 
-Inspect effective Compose settings with `make obs-config` (golden lab) or `pwsh -NoProfile -File scaling/observability/compose.ps1 @compose config` (manual lab). The Make preset exports flags and may override local `.env` values.
+Inspect effective Compose settings with `make obs-config` (golden lab) or `pwsh -NoProfile -File scaling/observability/compose.ps1 @compose config` (manual lab). Make and PowerShell share `scaling/observability/golden.mk` and may override local `.env` values.
 
 Full authority: [Current runtime settings](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/current-runtime.md) and [actual Makefile](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/Makefile).

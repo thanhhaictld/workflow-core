@@ -1,19 +1,16 @@
 # Architecture: Hub-native execution
 
-The current distributed runtime uses **partition-owned, in-memory candidate matching**, committed PostgreSQL task leases, and SSE assignment delivery.
+The current distributed runtime uses **partition-owned, in-memory candidate matching**, committed PostgreSQL task leases, distributed dual-stream gRPC assignment/execution and atomic direct continuation.
 
-```mermaid
-flowchart TB
-    Client["Client / application API"] --> Hub["Hub REST Gateway"]
-    Worker["Workflow & activity processor"] -->|"advertise capacity"| Match["Matching owner (Hub replica)"]
-    PG[("PostgreSQL primary: tasks, epochs, history, revisions")] -->|"eligible candidates"| Match
-    Match -->|"select compatible candidate"| Admit["Claim admission"]
-    Admit -->|"atomic lease + epoch + attempts"| PG
-    Admit -->|"commit then SSE assignment"| Worker
-    Worker -->|"fenced REST completion"| Hub
-    Hub --> PG
-    Timer["Hub timer scheduler"] --> PG
-```
+[![Golden distributed gRPC architecture: remote processors, TLS passthrough, two active-active Hubs, PostgreSQL and observability](../../assets/architecture/golden-topology.png)](../../assets/architecture/golden-topology.png)
+
+*Click the diagram to open the full-resolution PNG.*
+
+## End-to-end fast-path waterfall
+
+[![Fast-path workflow runtime waterfall: start, matching-owner claim, execution, atomic activity completion, direct continuation or normal fallback](../../assets/architecture/fast-path-waterfall.png)](../../assets/architecture/fast-path-waterfall.png)
+
+*Click to open the full-resolution PNG. The matching owner claims tasks; the processor executes only committed leases.*
 
 ## Who owns what?
 
@@ -25,7 +22,9 @@ flowchart TB
 | Native Provisioner / processor | Versioned workflow definitions, step bodies, routed activity code, downstream idempotency | No database credentials |
 | Embedded scheduler | Durable timers, retries and readiness | Not the worker matching authority |
 
-## Distributed offboarding trace
+## Distributed offboarding trace (historical SSE comparison)
+
+The trace below intentionally preserves the owner-directed SSE protocol as a comparison control. The golden path routes equivalent grants and commits through one public connectivity endpoint, uses two duplex RPCs and can return a direct continuation in an activity completion ACK. See [matching and leases](matching-and-leases.md) for the current flow.
 
 The start and assignment phases use the repository's `offboarding/tenant-offboarding-fast` v1 sample with candidate matching and multiplexed SSE enabled. Two tenant runs, `W-A` and `W-B`, land in the same bucket. The processor offers two free workflow slots to a recently active shard in one grant. An idle shard starts with a one-credit probe.
 
@@ -109,13 +108,13 @@ In the checked-in sample, the first turn initializes the execution pointer, and 
 
 - Every claimed task is fenced by the PostgreSQL lease owner and epoch.
 - Matching ownership is fenced separately by partition-owner generation.
-- Only **committed leases** are delivered over SSE.
+- Only **committed leases** are delivered; gRPC is the golden transport, SSE is a comparison control.
 - Lost notifications trigger bounded PostgreSQL reconciliation; they do not lose authoritative work.
 - Workflow-native snapshot commits, dispatch history and inbox transitions remain atomic.
 - External effects are **at least once**; use dispatch identity / downstream idempotency.
 
 ## Architecture versus historical experiments
 
-The repository also retains investigations of earlier matching paths, FIFO/resource policies and direct-PostgreSQL workers. Those are useful research evidence, but the current primary path is described in [the canonical runtime document](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/current-runtime.md), not older benchmark proposals.
+The repository also retains investigations of earlier matching paths, FIFO/resource policies and direct-PostgreSQL workers. Those are useful research evidence, but the current primary path is described in [the canonical runtime document](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/docs/current-runtime.md), not older benchmark proposals.
 
 Continue with [matching and leases](matching-and-leases.md) or [two-Hub deployment](../tutorials/day-2-multi-hub.md).

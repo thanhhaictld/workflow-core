@@ -1,3 +1,6 @@
 # Documentation-only dependencies; application build does not require Python.
 mkdocs>=1.6,<2
 mkdocs-material>=9.6,<10
+
+# Render static architecture PNGs from checked-in SVG sources.
+CairoSVG>=2.7,<3
