@@ -45,6 +45,7 @@ public static class HubTelemetry
         Meter.CreateHistogram<double>("workflow_hub_timer_batch_duration_seconds", "s");
     public static readonly Counter<long> TimerSchedulerErrors =
         Meter.CreateCounter<long>("workflow_hub_timer_scheduler_errors", "{error}");
+    public static readonly Counter<long> ConnectivityDispatch=Meter.CreateCounter<long>("workflow_hub_connectivity_dispatch");
     public static readonly UpDownCounter<long> GrpcWorkerStreams=Meter.CreateUpDownCounter<long>("workflow_hub_grpc_worker_streams");
     public static readonly Counter<long> GrpcWorkerDirectGrants=Meter.CreateCounter<long>("workflow_hub_grpc_worker_direct_grants");
     public static readonly Counter<long> GrpcWorkerAssignments=Meter.CreateCounter<long>("workflow_hub_grpc_worker_assignments");

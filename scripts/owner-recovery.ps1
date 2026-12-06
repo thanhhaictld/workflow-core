@@ -80,6 +80,13 @@ if ($PortBase) {
 $files = @('-f',$baseFile,'-f','scaling/observability/compose.matching-ha.yaml',
     '-f','scaling/observability/compose.matching-shards.yaml','-f','scaling/observability/compose.owner-recovery.yaml',
     '--env-file',$EnvFile,'--profile','offboarding-load','--profile','policy-k6','--profile','owner-tests')
+if ($env:WFC_HUB_CONNECTIVITY_MODE -eq 'distributed') {
+    if ($env:WFC_HUB_TRANSPORT -ne 'grpc') { throw 'Distributed connectivity requires WFC_HUB_TRANSPORT=grpc' }
+    $env:WFC_CONNECTIVITY_CERT_DIR = (Join-Path $root "artifacts/connectivity-certs/$Project").Replace('\','/')
+    & $Python scaling/observability/benchmark/connectivity_certs.py $env:WFC_CONNECTIVITY_CERT_DIR
+    if ($LASTEXITCODE) { throw 'Failed to prepare isolated lab certificates (openssl required)' }
+    $files = @($files[0..7]) + @('-f','scaling/observability/compose.connectivity.yaml') + @($files[8..($files.Count-1)])
+}
 $composeArgs = @('compose','--project-name',$Project) + $files
 $testComposeArgs = @('compose','--project-name',$testProject) + $files
 function Invoke-Compose {
@@ -148,6 +155,7 @@ function Start-Lab {
     Invoke-Compose run --rm --no-deps migrate
     Invoke-Compose up -d --no-deps --force-recreate --wait hub hub-2
     Invoke-Compose up -d --no-deps --wait hub-lb monitor
+    if ($env:WFC_HUB_CONNECTIVITY_MODE -eq 'distributed') { Invoke-Compose up -d --no-deps --force-recreate --wait worker-lb }
     Invoke-Compose up -d --no-deps --force-recreate --wait --scale "processor=$Processors" processor
     Wait-LabReady
     Write-Host "Hub: http://127.0.0.1:$lbPort; Grafana: http://127.0.0.1:$grafanaPort; Prometheus: http://127.0.0.1:$prometheusPort"

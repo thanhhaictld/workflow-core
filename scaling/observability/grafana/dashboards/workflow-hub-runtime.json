@@ -11,7 +11,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 41,
-  "version": 5,
+  "version": 6,
   "editable": false,
   "refresh": "5s",
   "time": {
@@ -2184,6 +2184,34 @@
           "refId": "A",
           "expr": "sum by (operation) (rate(workflow_hub_grpc_worker_fallbacks_total[1m]))",
           "legendFormat": "{{operation}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 53,
+      "type": "timeseries",
+      "title": "Connectivity local / remote dispatch",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 225,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (path,operation) (rate(workflow_hub_connectivity_dispatch_total[1m]))",
+          "legendFormat": "{{path}} {{operation}}"
         }
       ],
       "fieldConfig": {

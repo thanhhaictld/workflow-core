@@ -22,6 +22,9 @@ internal sealed class HubMultiplexedPush(
         public long Sequence { get; set; }
         public bool Connected { get; set; }
         public bool ExecutionAttached { get; set; }
+        public bool Distributed { get; set; }
+        public bool Logical { get; set; }
+        public bool LogicalBusy { get; set; }
         public bool Closing { get; set; }
     }
 
@@ -100,13 +103,71 @@ internal sealed class HubMultiplexedPush(
         }
     }
 
+    // An internal logical owner session uses the exact same sequence, candidate
+    // demand and lease identity as the direct transport. No physical worker
+    // connection or new DB transaction is needed.
+    internal HubPushOwnerSession OpenLogical(HubPushProcessorRegistration registration)
+    {
+        var s=Register(registration with {ProcessorId=Guid.NewGuid()})??throw new InvalidOperationException("Logical owner session capacity exhausted");
+        lock(_gate)s.Logical=true;
+        if(Connect(s.Identity.SessionId) is null)throw new InvalidOperationException("Logical owner session expired");
+        return s.Identity;
+    }
+
+    internal bool TouchLogical(HubPushOwnerSession identity)
+    {
+        lock(_gate)
+            if(!_sessions.TryGetValue(identity.SessionId,out var s)||s.Identity!=identity||!s.Logical)return false;
+        return Offer(identity.SessionId,[]);
+    }
+
+    internal void CloseLogical(HubPushOwnerSession identity)
+    {
+        lock(_gate)
+            if(!_sessions.TryGetValue(identity.SessionId,out var s)||s.Identity!=identity||!s.Logical)return;
+        Close(identity.SessionId,streamEnded:true);
+    }
+
+    internal void PruneLogical()
+    {
+        HubPushOwnerSession[] expired;
+        lock(_gate)expired=_sessions.Values.Where(s=>s.Logical&&s.Expires<=DateTime.UtcNow&&!s.Closing)
+            .Select(s=>s.Identity).ToArray();
+        foreach(var identity in expired)CloseLogical(identity);
+    }
+
+    internal async Task<HubPushGrantResult[]> AdmitLogicalAsync(HubLogicalGrantBatch batch,CancellationToken ct)
+    {
+        Session s;
+        lock(_gate)
+        {
+            if(!_sessions.TryGetValue(batch.Session.SessionId,out s!)||s.Identity!=batch.Session||!s.Logical||s.LogicalBusy||
+                s.Closing||batch.Grants.Length==0)throw new InvalidOperationException("Logical owner session unavailable");
+            s.LogicalBusy=true;
+        }
+        try
+        {
+            if(!Offer(s.Identity.SessionId,batch.Grants))throw new InvalidOperationException("Invalid logical grant batch");
+            using var stop=CancellationTokenSource.CreateLinkedTokenSource(ct,s.Stop.Token);
+            var results=new HubPushGrantResult[batch.Grants.Length];
+            for(var i=0;i<results.Length;i++)results[i]=await s.Results.Reader.ReadAsync(stop.Token);
+            // One batch at a time, exact sequence coverage. On ambiguous outcomes
+            // close the session; never re-admit the same grant.
+            if(!results.Select(f=>f.Grant.Sequence).Order().SequenceEqual(batch.Grants.Select(g=>g.Sequence).Order()))
+                throw new InvalidOperationException("Logical grant result mismatch");
+            return results;
+        }
+        catch{CloseLogical(s.Identity);throw;}
+        finally{lock(_gate)s.LogicalBusy=false;}
+    }
+
     internal Session? AttachExecution(HubPushOwnerSession identity)
     {
         lock (_gate)
         {
             if (!_sessions.TryGetValue(identity.SessionId,out var session) ||
                 session.Identity!=identity || !session.Connected || session.Closing ||
-                session.ExecutionAttached || session.Expires<=DateTime.UtcNow) return null;
+                session.ExecutionAttached || session.Logical || session.Expires<=DateTime.UtcNow) return null;
             session.ExecutionAttached=true;
             return session;
         }

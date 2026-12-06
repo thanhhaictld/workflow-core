@@ -27,7 +27,7 @@ public sealed class HubRestClient : IDisposable
             !(endpoint.Scheme==Uri.UriSchemeHttps || endpoint.Scheme==Uri.UriSchemeHttp &&
                 (endpoint.IsLoopback || allowInsecureHttp)))
             throw new InvalidOperationException("Remote Hub requires HTTPS outside local development");
-        Http=new HttpClient(new HttpClientHandler { AllowAutoRedirect = allowRedirects })
+        Http=new HttpClient(HubWorkerTls.CreateRestHandler(allowRedirects))
             {BaseAddress=new Uri(url.TrimEnd('/')+"/"),
             Timeout=TimeSpan.FromSeconds(30)};
         Http.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);

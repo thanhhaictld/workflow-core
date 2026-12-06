@@ -5,6 +5,10 @@ service WorkerTransport {
   rpc Control(stream Frame) returns (stream Frame);
   rpc Execution(stream Frame) returns (stream Frame);
 }
+// Shared unary peer channels, not a stream or connection per worker.
+service MatchingPeer {
+  rpc Invoke(Frame) returns (Frame);
+}
 // Preserve the existing JSON contracts inside the Protobuf envelope for this
 // A/B experiment. This isolates streaming transport from serialization changes.
 message Frame {

@@ -46,10 +46,10 @@ internal static class HubMultiplexedPushEndpoints
             push.Close(id);
             return Results.Accepted();
         });
-        routes.MapPost("/retired", async (HubPushGrantRecovery recovery, HubMultiplexedPush push, CancellationToken ct) =>
+        routes.MapPost("/retired", async (HubPushGrantRecovery recovery, HubMultiplexedPush push, HubConnectivityRouter router, CancellationToken ct) =>
         {
             if (!push.Enabled) return Results.NotFound();
-            try { return Results.Ok(await push.IsRetiredAsync(recovery, ct)); }
+            try { return Results.Ok(await (HubConnectivityRouter.Enabled?router.RetiredAsync(recovery,ct):push.IsRetiredAsync(recovery, ct))); }
             catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
         });
         routes.MapGet("/sessions/{id:guid}/events", StreamAsync);

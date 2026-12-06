@@ -1,0 +1,44 @@
+# Lab only: network isolated workers, L4 TLS passthrough, separate credentials.
+# Generate certificates with the owner-recovery launcher. Do not use the lab
+# CA or tokens in production. The private peer listener remains h2c.
+x-connectivity-env: &connectivity-env
+  WFC_HUB_CONNECTIVITY_MODE: distributed
+  WFC_HUB_WORKER_TOKEN: "lab-worker-only-token-not-for-production-01"
+  WFC_HUB_PEER_TOKEN: "lab-peer-only-token-not-for-production-02"
+  WFC_HUB_PUBLIC_CERT: /connectivity/server.pfx
+  WFC_HUB_PUBLIC_CERT_PASSWORD: "workflow-lab"
+  WFC_HUB_PUBLIC_CLIENT_CA: /connectivity/ca.crt
+services:
+  hub:
+    environment: *connectivity-env
+    volumes:
+      - ${WFC_CONNECTIVITY_CERT_DIR:?Run owner-recovery launcher}/server:/connectivity:ro
+  hub-2:
+    environment: *connectivity-env
+    volumes:
+      - ${WFC_CONNECTIVITY_CERT_DIR:?Run owner-recovery launcher}/server:/connectivity:ro
+  processor:
+    environment:
+      WFC_HUB_CONNECTIVITY_MODE: distributed
+      WFC_HUB_URL: https://worker-lb:443
+      WFC_HUB_AUTH_TOKEN: "lab-worker-only-token-not-for-production-01"
+      WFC_HUB_ALLOW_INSECURE_HTTP: "false"
+      WFC_HUB_PUSH_TRUSTED_OWNERS: ""
+      WFC_HUB_WORKER_CA: /connectivity/ca.crt
+      WFC_HUB_WORKER_CERT: /connectivity/client.pfx
+      WFC_HUB_WORKER_CERT_PASSWORD: "workflow-lab"
+    volumes:
+      - ${WFC_CONNECTIVITY_CERT_DIR:?Run owner-recovery launcher}/client:/connectivity:ro
+    networks: [workers]
+  otel-collector:
+    networks: [default,workers]
+  worker-lb:
+    image: haproxy:3.0-alpine
+    volumes:
+      - ./haproxy.connectivity.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    ports:
+      - "127.0.0.1:${WFC_WORKER_PUBLIC_PORT:-5443}:443"
+    networks: [default,workers]
+    restart: unless-stopped
+networks:
+  workers: {}

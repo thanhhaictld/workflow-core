@@ -21,6 +21,7 @@ internal sealed class HubPushProcessor(
         public int Partition { get; } = partition;
         public HubMatchingPartitionLease? Owner { get; set; }
         public Uri? Target { get; set; }
+        public HubPushOwnerSession? LogicalSession { get; set; }
         public int Pending { get; set; }
         public long LastOffered { get; set; }
         public DateTime NextProbe { get; set; }
@@ -62,6 +63,7 @@ internal sealed class HubPushProcessor(
     private readonly Dictionary<(Guid Task, long Epoch), Task> _executions = new();
     private long _offerOrder;
     private readonly bool _grpcEnabled=Environment.GetEnvironmentVariable("WFC_HUB_TRANSPORT")=="grpc";
+    private readonly bool _distributed=Environment.GetEnvironmentVariable("WFC_HUB_CONNECTIVITY_MODE")=="distributed";
     private readonly bool _directEnabled=string.Equals(Environment.GetEnvironmentVariable("WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION"),"true",StringComparison.OrdinalIgnoreCase);
     private sealed class DirectReservation(HubDirectContinuationRetirement retirement)
     {
@@ -86,7 +88,8 @@ internal sealed class HubPushProcessor(
             options.ActivityConcurrency, options.WorkflowConcurrency, capabilities);
         var routes = capabilities.SelectMany(c => Enumerable.Range(0, options.MatchingPartitions)
             .Select(partition => new Route(c, partition))).ToArray();
-        var discover = RefreshTopologyAsync(routes.GroupBy(r => r.Capabilities.HubId).ToArray(), stop.Token);
+        if(_distributed&&!_grpcEnabled)throw new InvalidOperationException("Distributed connectivity requires gRPC");
+        var discover = _distributed?Task.CompletedTask:RefreshTopologyAsync(routes.GroupBy(r => r.Capabilities.HubId).ToArray(), stop.Token);
         var recover = ReconcileAsync(stop.Token);
         try
         {
@@ -194,6 +197,20 @@ internal sealed class HubPushProcessor(
 
     private void RefreshConnections(Route[] routes, HubPushProcessorRegistration registration, CancellationToken ct)
     {
+        if(_distributed)
+        {
+            var target=client.Http.BaseAddress!;
+            if(_connections.TryGetValue(target,out var current))
+            {
+                if(!current.Run.IsCompleted)return;
+                _connections.Remove(target);current.Dispose();
+            }
+            foreach(var route in routes){route.Owner=null;route.Target=null;route.LogicalSession=null;route.HotUntil=default;}
+            var connection=new Connection(target,"",ct);
+            _connections.Add(target,connection);
+            connection.Run=RunConnectionAsync(connection,registration,ct,routes);
+            return;
+        }
         var now = DateTime.UtcNow;
         var owners = routes.Where(r => r.Target is not null && r.Owner!.LeaseUntil > now)
             .Select(r => (Target: r.Target!, Owner: r.Owner!.OwnerId)).Distinct().ToLookup(r => r.Target);
@@ -216,7 +233,7 @@ internal sealed class HubPushProcessor(
         }
     }
 
-    private async Task RunConnectionAsync(Connection connection, HubPushProcessorRegistration registration, CancellationToken shutdown)
+    private async Task RunConnectionAsync(Connection connection, HubPushProcessorRegistration registration, CancellationToken shutdown,Route[]? distributedRoutes=null)
     {
         var ct = connection.Stop.Token;
         HubPushOwnerSession? session = null;
@@ -226,10 +243,11 @@ internal sealed class HubPushProcessor(
             if(_grpcEnabled)
             {
                 grpc=await HubGrpcSession.ConnectAsync(connection.Target,connection.Owner,registration,
-                    client.Http.DefaultRequestHeaders.Authorization!.ToString(),ct);
+                    client.Http.DefaultRequestHeaders.Authorization!.ToString(),ct,_distributed);
                 session=grpc.Identity;
                 lock(_gate){connection.Grpc=grpc;connection.Session=session;}
-                await grpc.RunControlAsync(frame=>Receive(session,frame,shutdown));
+                await grpc.RunControlAsync(frame=>Receive(_distributed?null:session,frame,shutdown),
+                    topology=>ApplyTopology(connection,distributedRoutes!,topology));
                 return;
             }
             using var timeout = Deadline(ct);
@@ -276,7 +294,7 @@ internal sealed class HubPushProcessor(
             await connection.Stop.CancelAsync();
             if (submission is not null) await submission;
             if(grpc is not null)await grpc.DisposeAsync();
-            if (session is not null) await CloseAsync(connection.Target, session);
+            if (!_distributed && session is not null) await CloseAsync(connection.Target, session);
             if (!shutdown.IsCancellationRequested)
             {
                 HubTelemetry.SseTaskReconnects.Add(1);
@@ -285,10 +303,28 @@ internal sealed class HubPushProcessor(
         }
     }
 
+    private void ApplyTopology(Connection connection,Route[] routes,HubConnectivityRoute[] topology)
+    {
+        if(!_distributed)return;
+        lock(_gate)
+        {
+            foreach(var route in routes)
+            {
+                var found=topology.FirstOrDefault(t=>t.HubId==route.Capabilities.HubId&&t.Partition==route.Partition);
+                if(found is null||found.LeaseUntil<=DateTime.UtcNow)
+                {route.Owner=null;route.Target=null;route.LogicalSession=null;continue;}
+                if(route.LogicalSession!=found.Session||route.Owner?.Epoch!=found.OwnerEpoch)
+                {route.HotUntil=default;route.NextProbe=default;}
+                route.Owner=new(found.HubId,found.Partition,found.Session.OwnerId,connection.Target.AbsoluteUri,found.OwnerEpoch,found.LeaseUntil);
+                route.LogicalSession=found.Session;route.Target=connection.Target;
+            }
+        }
+    }
+
     private void OfferCredits(Route[] routes)
     {
         var now = DateTime.UtcNow;
-        var batches = new Dictionary<Connection, List<HubPushGrant>>();
+        var batches = new Dictionary<Connection, List<HubPushGrantRecovery>>();
         Fill(HubPushTaskKind.Activity, options.ActivityConcurrency);
         Fill(HubPushTaskKind.Workflow, options.WorkflowConcurrency);
          foreach (var connection in _connections.Values)
@@ -312,7 +348,7 @@ internal sealed class HubPushProcessor(
             var eligible = routes.Where(r => r.Capabilities.Kind == kind && r.Target is not null &&
                     r.Owner!.LeaseUntil > now && r.NextProbe <= now)
                 .Select(r => (Route: r, Connection: _connections.GetValueOrDefault(r.Target!)))
-                .Where(x => x.Connection is { Session: not null } conn && conn.Owner == x.Route.Owner!.OwnerId &&
+                .Where(x => x.Connection is { Session: not null } conn && (_distributed?x.Route.LogicalSession is not null:conn.Owner == x.Route.Owner!.OwnerId) &&
                     !conn.Stop.IsCancellationRequested && conn.Submission is not { IsCompleted: false }).ToArray();
             while (free > 0)
             {
@@ -322,12 +358,12 @@ internal sealed class HubPushProcessor(
                 var credits = route.HotUntil > now ? Math.Min(4, free) : 1;
                 var grant = new HubPushGrant(++connection.Sequence, route.Capabilities.HubId,
                     route.Partition, route.Owner!.Epoch, kind, credits);
-                var recovery = new HubPushGrantRecovery(connection.Session!, grant);
+                var recovery = new HubPushGrantRecovery(_distributed?route.LogicalSession!:connection.Session!, grant);
                 var state = new GrantState(new Offer(connection.Target.AbsoluteUri, recovery),
                     route, connection);
                 _grants.Add(Key(recovery), state);
                 if (!batches.TryGetValue(connection, out var batch)) batches.Add(connection, batch = []);
-                batch.Add(grant);
+                batch.Add(recovery);
                 route.Pending++;
                 route.LastOffered = ++_offerOrder;
                 free -= credits;
@@ -335,15 +371,17 @@ internal sealed class HubPushProcessor(
         }
     }
 
-    private async Task SubmitAsync(Connection connection, HubPushOwnerSession session, HubPushGrant[] grants)
+    private async Task SubmitAsync(Connection connection, HubPushOwnerSession session, HubPushGrantRecovery[] grants)
     {
         try
         {
             using var timeout = Deadline(connection.Stop.Token);
-            if(connection.Grpc is { } grpc){await grpc.GrantsAsync(grants,timeout.Token);return;}
+            if(connection.Grpc is { } grpc)
+            {if(_distributed)await grpc.DistributedGrantsAsync(grants,timeout.Token);
+             else await grpc.GrantsAsync(grants.Select(g=>g.Grant).ToArray(),timeout.Token);return;}
             if(_grpcEnabled)throw new IOException("gRPC control session closed");
             using var response = await client.Http.PutAsJsonAsync(SessionUrl(connection.Target, session, "/grants"),
-                grants, timeout.Token);
+                grants.Select(g=>g.Grant).ToArray(), timeout.Token);
             response.EnsureSuccessStatusCode();
         }
         catch (Exception ex)
@@ -353,12 +391,12 @@ internal sealed class HubPushProcessor(
         }
     }
 
-    private void Receive(HubPushOwnerSession session, HubPushGrantResult frame, CancellationToken shutdown)
+    private void Receive(HubPushOwnerSession? session, HubPushGrantResult frame, CancellationToken shutdown)
     {
-        if (frame.SessionId != session.SessionId || frame.Grant is null) return;
+        if ((session is not null&&frame.SessionId!=session.SessionId) || frame.Grant is null) return;
         lock (_gate)
         {
-            var key = (session.SessionId, frame.Grant.Sequence);
+            var key = (frame.SessionId, frame.Grant.Sequence);
             if (!_grants.TryGetValue(key, out var state) || state.Received || state.Route is not { } route ||
                 frame.Grant != state.Offer.Recovery.Grant) return;
             var now = DateTime.UtcNow;

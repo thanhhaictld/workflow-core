@@ -33,15 +33,15 @@ internal sealed class HubGrpcSession : IAsyncDisposable
         _write=WriteAsync();_read=ReadAsync();
     }
     public static async Task<HubGrpcSession> ConnectAsync(Uri owner,string ownerId,HubPushProcessorRegistration registration,
-        string bearer,CancellationToken ct)
+        string bearer,CancellationToken ct,bool distributed=false)
     {
         // The experiment uses port 5101 on the trusted owner host. HTTPS owners
         // retain TLS verification; the golden Compose lab deliberately uses h2c.
-        var address=new UriBuilder(owner){Port=5101}.Uri;
+        var address=distributed?owner:new UriBuilder(owner){Port=5101}.Uri;
         var stop=CancellationTokenSource.CreateLinkedTokenSource(ct);
         var channel=GrpcChannel.ForAddress(address,new GrpcChannelOptions {
             MaxReceiveMessageSize=8*1024*1024,MaxSendMessageSize=8*1024*1024,
-            HttpHandler=new SocketsHttpHandler{EnableMultipleHttp2Connections=false}});
+            HttpHandler=WorkflowCore.Hub.Client.HubWorkerTls.CreateGrpcHandler()});
         AsyncDuplexStreamingCall<Frame,Frame>? control=null,execution=null;
         try
         {
@@ -51,11 +51,11 @@ internal sealed class HubGrpcSession : IAsyncDisposable
             handshake.CancelAfter(TimeSpan.FromSeconds(5));
             using var registrationCancel=handshake.Token.Register(()=>stop.Cancel());
             control=stub.Control(metadata,cancellationToken:stop.Token);
-            await control.RequestStream.WriteAsync(WorkerWire.Pack("register",registration),stop.Token);
+            await control.RequestStream.WriteAsync(WorkerWire.Pack(distributed?"register-distributed":"register",registration),stop.Token);
             if(!await control.ResponseStream.MoveNext(stop.Token)||control.ResponseStream.Current.Kind!="ready")
                 throw new IOException("gRPC control handshake failed");
             var identity=WorkerWire.Read<HubPushOwnerSession>(control.ResponseStream.Current);
-            if(identity.OwnerId!=ownerId||identity.SessionId==Guid.Empty||identity.InstanceId==Guid.Empty)throw new IOException("Wrong matching owner");
+            if((!distributed&&identity.OwnerId!=ownerId)||identity.SessionId==Guid.Empty||identity.InstanceId==Guid.Empty)throw new IOException("Wrong matching owner");
             execution=stub.Execution(metadata,cancellationToken:stop.Token);
             await execution.RequestStream.WriteAsync(WorkerWire.Pack("attach",identity),stop.Token);
             if(!await execution.ResponseStream.MoveNext(stop.Token)||execution.ResponseStream.Current.Kind!="ready"||
@@ -65,7 +65,7 @@ internal sealed class HubGrpcSession : IAsyncDisposable
         }
         catch{stop.Cancel();control?.Dispose();execution?.Dispose();channel.Dispose();stop.Dispose();throw;}
     }
-    public async Task RunControlAsync(Action<HubPushGrantResult> receive)
+    public async Task RunControlAsync(Action<HubPushGrantResult> receive,Action<HubConnectivityRoute[]>? topology=null)
     {
         try
         {
@@ -76,6 +76,7 @@ internal sealed class HubGrpcSession : IAsyncDisposable
                 if(!await _control.ResponseStream.MoveNext(idle.Token))break;
                 var frame=_control.ResponseStream.Current;
                 if(frame.Kind=="assignment")receive(WorkerWire.Read<HubPushGrantResult>(frame));
+                else if(frame.Kind=="topology"&&topology is not null)topology(WorkerWire.Read<HubConnectivityRoute[]>(frame));
                 else if(frame.Kind!="pulse")throw new IOException("Invalid control response");
             }
         }
@@ -85,6 +86,12 @@ internal sealed class HubGrpcSession : IAsyncDisposable
     {
         await _controlWrite.WaitAsync(ct);
         try {await _control.RequestStream.WriteAsync(WorkerWire.Pack("grants",grants),ct);}
+        finally{_controlWrite.Release();}
+    }
+    public async Task DistributedGrantsAsync(HubPushGrantRecovery[] grants,CancellationToken ct)
+    {
+        await _controlWrite.WaitAsync(ct);
+        try{await _control.RequestStream.WriteAsync(WorkerWire.Pack("distributed-grants",grants),ct);}
         finally{_controlWrite.Release();}
     }
     public async Task<HttpResponseMessage> CallAsync(string kind,Guid id,object? payload,CancellationToken ct)

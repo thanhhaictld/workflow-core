@@ -16,10 +16,14 @@ namespace WorkflowCore.Hub.Gateway;
 public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTransport.WorkerTransportBase
 {
     private HubMultiplexedPush Push => services.GetRequiredService<HubMultiplexedPush>();
+    private HubConnectivityRouter Router => Get<HubConnectivityRouter>();
     private T Get<T>() where T:notnull => services.GetRequiredService<T>();
     private static void Authenticate(ServerCallContext context)
     {
-        var expected=Encoding.UTF8.GetBytes("Bearer "+Environment.GetEnvironmentVariable("WFC_HUB_AUTH_TOKEN"));
+        var token=context.GetHttpContext().Connection.LocalPort==5102
+            ?Environment.GetEnvironmentVariable("WFC_HUB_WORKER_TOKEN"):Environment.GetEnvironmentVariable("WFC_HUB_AUTH_TOKEN");
+        if(string.IsNullOrEmpty(token)||token.Length<24)throw new RpcException(new Status(StatusCode.Unauthenticated,"Worker token unavailable"));
+        var expected=Encoding.UTF8.GetBytes("Bearer "+token);
         var actual=Encoding.UTF8.GetBytes(context.RequestHeaders.GetValue("authorization")??"");
         if(!CryptographicOperations.FixedTimeEquals(expected,actual))
             throw new RpcException(new Status(StatusCode.Unauthenticated,"Invalid Hub token"));
@@ -39,18 +43,29 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
     public override async Task Control(IAsyncStreamReader<Frame> input,IServerStreamWriter<Frame> output,ServerCallContext context)
     {
         Authenticate(context);
-        var registration=WorkerWire.Read<HubPushProcessorRegistration>(await First(input,"register",context.CancellationToken));
+        if(!await input.MoveNext(context.CancellationToken))throw Reject("Missing registration");
+        var first=input.Current;
+        var distributed=first.Kind=="register-distributed";
+        if(first.Kind!="register"&&!distributed || distributed!= (context.GetHttpContext().Connection.LocalPort==5102) ||
+            distributed&&!HubConnectivityRouter.Enabled)throw Reject("Invalid connectivity mode");
+        var registration=WorkerWire.Read<HubPushProcessorRegistration>(first);
         var session=Push.Enabled?Push.Register(registration):null;
         if(session is null)throw Reject("Cannot register matching session");
         var id=session.Identity.SessionId;
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken,session.Stop.Token);
         try
         {
+            session.Distributed=distributed;
             if(Push.Connect(id) is null)throw Reject("Cannot connect session");
             HubTelemetry.GrpcWorkerStreams.Add(1,new KeyValuePair<string,object?>("lane","control"));
             try
             {
                 await WriteWithDeadline(output,WorkerWire.Pack("ready",session.Identity),stop.Token);
+                if(distributed)
+                {
+                    await Router.RunControlAsync(session,input,output,stop.Token);
+                    return;
+                }
                 var reader=ReadGrants();
                 var writer=WriteAssignments();
                 await Task.WhenAny(reader,writer);
@@ -90,6 +105,8 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
         Authenticate(context);
         var identity=WorkerWire.Read<HubPushOwnerSession>(await First(input,"attach",context.CancellationToken));
         var session=Push.AttachExecution(identity)??throw Reject("Execution stream must attach to live control session");
+        if(session.Distributed!=(context.GetHttpContext().Connection.LocalPort==5102))
+        {Push.Close(identity.SessionId);throw Reject("Session listener mismatch");}
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken,session.Stop.Token);
         var queue=Channel.CreateBounded<Frame>(16);
         var results=Channel.CreateBounded<Frame>(16);
@@ -132,7 +149,7 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
             await foreach(var frame in queue.Reader.ReadAllAsync(stop.Token))
             {
                 Frame answer;
-                try {answer=await Dispatch(frame,stop.Token);}
+                try {answer=await Dispatch(frame,session.Distributed,stop.Token);}
                 catch(OperationCanceledException) when(stop.IsCancellationRequested){throw;}
                 catch(Exception) {answer=WorkerWire.Pack("reply",null,frame.Correlation,status:503);}
                 HubTelemetry.GrpcWorkerOperations.Add(1,
@@ -143,7 +160,7 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
         }
     }
 
-    private async Task<Frame> Dispatch(Frame frame,CancellationToken ct)
+    private async Task<Frame> Dispatch(Frame frame,bool distributed,CancellationToken ct)
     {
         var id=Guid.Parse(frame.ResourceId);
         var native=Get<HubNativeWorkflowStore>();
@@ -156,6 +173,7 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
                 break;
             case "complete":
                 var request=WorkerWire.Read<HubTaskResultRequest>(frame);
+                if(distributed)return await Router.CompleteAsync(frame,request,ct);
                 if(request.DirectContinuation is not null &&
                     Environment.GetEnvironmentVariable("WFC_HUB_DIRECT_TEST_FAULT_WINDOW")=="hub-before-ack")
                     Console.WriteLine($"GRPC_FAULT_COMPLETION {id:D} {request.DirectContinuation.ReservationId:D}");

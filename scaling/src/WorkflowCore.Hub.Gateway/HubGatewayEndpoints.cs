@@ -34,6 +34,9 @@ public static class HubGatewayEndpoints
         services.AddSingleton<HubTaskMatcher>();
         services.AddSingleton<HubPushSessions>();
         services.AddSingleton<HubMultiplexedPush>();
+        services.AddSingleton<HubConnectivityRouter>();
+        if(HubConnectivityRouter.Enabled)
+            services.AddHostedService(sp=>sp.GetRequiredService<HubConnectivityRouter>());
         // Generic infrastructure only: all business metadata is published
         // by independent processor/provisioner hosts through authenticated REST.
         // The empty in-memory registries retain the pre-existing inline-chain
@@ -77,9 +80,11 @@ public static class HubGatewayEndpoints
             var authorization = context.HttpContext.Request.Headers.Authorization.ToString();
             var candidate = authorization.StartsWith("Bearer ", StringComparison.Ordinal)
                 ? authorization["Bearer ".Length..] : "";
-            var expectedBytes = Encoding.UTF8.GetBytes(token);
+            var expectedToken=context.HttpContext.Connection.LocalPort==5102
+                ? Environment.GetEnvironmentVariable("WFC_HUB_WORKER_TOKEN")??"" : token;
+            var expectedBytes = Encoding.UTF8.GetBytes(expectedToken);
             var actualBytes = Encoding.UTF8.GetBytes(candidate);
-            if (actualBytes.Length != expectedBytes.Length ||
+            if (expectedBytes.Length<24 || actualBytes.Length != expectedBytes.Length ||
                 !CryptographicOperations.FixedTimeEquals(actualBytes, expectedBytes))
                 return Results.Unauthorized();
             return await next(context);
