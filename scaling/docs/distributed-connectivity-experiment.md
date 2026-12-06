@@ -85,8 +85,13 @@ Hub graceful shutdown, processor crash and processor graceful shutdown at the
 direct-continuation boundary, plus connectivity gateway crash and graceful
 shutdown after a remote owner's admission commits but before task delivery.
 
-Crash uses zero-grace Docker stop and requires exit 137. Graceful uses SIGTERM
-with 45 seconds of grace and requires exit 0 (forced termination fails).
+Crash uses `docker kill --signal SIGKILL` and requires exit 137 without
+graceful cleanup. Graceful uses `docker stop --signal SIGTERM --time 45`
+and requires exit 0 (forced termination fails). Zero-grace Docker stop is
+not a reliable crash injection: CI 47665191375 exposed a race where the
+SIGTERM handler completed before the forced kill. The fault scripts now
+record the actual requested signal and scope shutdown witnesses to the
+victim's current process incarnation. All recovery assertions remain intact.
 The Hub streaming and peer handlers observe ApplicationStopping. Matching
 partition release is logged only after the existing SQL release succeeds.
 Processor graceful stop cancels cooperative execution and waits for its

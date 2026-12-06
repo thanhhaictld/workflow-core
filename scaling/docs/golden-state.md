@@ -115,8 +115,11 @@ Earlier CI 47648013119 measured one recovery per fault scenario:
 Hub crash 60.66s, Hub graceful 67.76s, worker crash 59.86s, worker graceful
 60.63s, gateway crash 51.48s, gateway graceful 53.35s. These are task recovery
 times including lease expiry, not connection reconnect latency or an SLO.
-Graceful workers cancel cooperatively; bounded drain and explicit safe task
-handoff are future work. At-least-once external business effects require
+The historical measurements used zero-grace Docker stop for crash injection.
+CI 47665191375 exposed a SIGTERM/forced-kill race, so the lifecycle tests
+now use direct SIGKILL for abrupt crashes; rerun before treating the new
+harness as verified. Graceful workers cancel cooperatively; bounded drain
+and explicit safe task handoff are future work. At-least-once external business effects require
 downstream idempotency. Sustained 16k throughput, database HA, production
 authorization and certificate rotation remain separate validation work.
 

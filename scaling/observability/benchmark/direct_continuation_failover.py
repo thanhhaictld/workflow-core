@@ -167,11 +167,17 @@ try:
     victim, task, activity, before = found
     evidence.update(victim=victim, task=task, activity=activity, before=before, transport=a.transport)
     save()
-    # SIGKILL bypasses cleanup. SIGTERM allows the actual .NET host
-    # shutdown handlers to run; a fallback SIGKILL is a test failure.
+    # docker stop --time 0 may deliver SIGTERM before SIGKILL. A fast
+    # shutdown handler can run in that interval, even with exit code 137.
+    # Inject SIGKILL directly so crash and graceful scenarios are distinct.
+    incarnation=inspect(victim)["State"]
+    assert incarnation["Running"], "Victim stopped before fault injection"
+    evidence["victimStartedAt"]=incarnation["StartedAt"]
+    evidence["injectedSignal"]="SIGKILL" if a.stop_mode=="crash" else "SIGTERM"
+    save()
     fault_start = time.monotonic()
     if a.stop_mode == "crash":
-        docker("stop", "--time", "0", victim)
+        docker("kill", "--signal", "SIGKILL", victim)
     else:
         docker("stop", "--signal", "SIGTERM", "--time", "45", victim, timeout=55)
     stopped=inspect(victim)["State"]
@@ -180,7 +186,15 @@ try:
     evidence["stopSeconds"] = round(time.monotonic()-fault_start,3)
     evidence["stoppedAt"] = stopped["FinishedAt"]
     assert evidence["victimExitCode"] == (137 if a.stop_mode=="crash" else 0), evidence
-    logs=docker("logs",victim)
+    # Scope cleanup witnesses to this process incarnation, not retained
+    # Docker logs from an earlier restart of the same container.
+    logs=docker("logs","--since",incarnation["StartedAt"],victim)
+    evidence["shutdownLogObserved"]="Application is shutting down..." in logs
+    evidence["gracefulCleanupObserved"]=("MATCHING_GRACEFUL_RELEASE" in logs if a.window=="hub-before-ack"
+        else "PROCESSOR_GRACEFUL_STOPPED" in logs)
+    save()
+    if a.stop_mode=="crash":
+        assert not evidence["shutdownLogObserved"], "SIGKILL victim unexpectedly entered shutdown"
     if a.window=="hub-before-ack":
         witness=f"MATCHING_GRACEFUL_RELEASE policy-benchmark {before['matchingPartition']} {before['ownerEpoch']} {before['matchingOwner']}"
         assert (witness in logs)==(a.stop_mode=="graceful"),("matching owner release",witness)
@@ -189,7 +203,6 @@ try:
         assert (witness in logs)==(a.stop_mode=="graceful"),witness
         if a.stop_mode=="graceful":
             assert f"PROCESSOR_DIRECT_CANCELLED {task} 1" in logs,"Expected cooperative cancellation of in-flight continuation"
-    evidence["gracefulCleanupObserved"]=a.stop_mode=="graceful"
     evidence["survivingHubs"]=sum(inspect(h)["State"]["Running"] for h in hubs)
     evidence["survivingWorkers"]=sum(inspect(w)["State"]["Running"] for w in workers)
     assert evidence["survivingHubs"]==(1 if a.window=="hub-before-ack" else 2)

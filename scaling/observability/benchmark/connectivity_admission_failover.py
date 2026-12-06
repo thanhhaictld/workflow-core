@@ -86,9 +86,16 @@ try:
     evidence.update(victim=victim,before=before)
     save()
     # The gateway crashes, not the remote matching owner.
+    # Direct SIGKILL is mandatory: zero-grace docker stop can still run
+    # SIGTERM handlers before killing the process.
+    incarnation=inspect(victim)["State"]
+    assert incarnation["Running"],"Victim stopped before fault injection"
+    evidence["victimStartedAt"]=incarnation["StartedAt"]
+    evidence["injectedSignal"]="SIGKILL" if a.stop_mode=="crash" else "SIGTERM"
+    save()
     start=time.monotonic()
     if a.stop_mode=="crash":
-        docker("stop","--time","0",victim)
+        docker("kill","--signal","SIGKILL",victim)
     else:
         docker("stop","--signal","SIGTERM","--time","45",victim)
     stopped=inspect(victim)["State"]
@@ -96,10 +103,13 @@ try:
     evidence["victimExitCode"]=stopped["ExitCode"]
     evidence["stopSeconds"]=round(time.monotonic()-start,3)
     assert stopped["ExitCode"]==(137 if a.stop_mode=="crash" else 0),stopped
-    logs=docker("logs",victim)
-    assert ("MATCHING_GRACEFUL_RELEASE" in logs)==(a.stop_mode=="graceful"),"Expected lifecycle-specific matching cleanup"
-    evidence["gracefulCleanupObserved"]=a.stop_mode=="graceful"
+    logs=docker("logs","--since",incarnation["StartedAt"],victim)
+    evidence["shutdownLogObserved"]="Application is shutting down..." in logs
+    evidence["gracefulCleanupObserved"]="MATCHING_GRACEFUL_RELEASE" in logs
     save()
+    if a.stop_mode=="crash":
+        assert not evidence["shutdownLogObserved"],"SIGKILL victim unexpectedly entered shutdown"
+    assert evidence["gracefulCleanupObserved"]==(a.stop_mode=="graceful"),"Expected lifecycle-specific matching cleanup"
     assert all(inspect(h)["State"]["Running"] for h in hubs if h!=victim)
     for i in range(len(evidence["submitted"]),len(evidence["submitted"])+8):submit(i)
     def recovered():
