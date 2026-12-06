@@ -27,6 +27,7 @@ var results=new List<object>();
 using var observation=new BenchmarkObservation();
 int armIndex=0;
 await Probes();
+await RuntimeFenceProbes();
 await Run("control",32,false);
 await Run("direct",32,false);
 foreach(var mode in new[]{"control","direct","direct","control"})await Run(mode,count,true);
@@ -180,6 +181,68 @@ async Task<long[]> Verify(string prefix)
     Require(await r.ReadAsync(),"Missing verification");
     return Enumerable.Range(0,7).Select(i=>r.GetInt64(i)).ToArray();
 }
+async Task RuntimeFenceProbes()
+{
+    var fixtures=await Seed("direct-runtime-probe-"+Guid.NewGuid().ToString("N")+"-",3);
+    await using var tasks=new HubTaskStore(connection);
+    var native=new HubNativeWorkflowStore(tasks,new HubDefinitionStore(tasks));
+    var partitions=new HubMatchingPartitionLeaseStore(tasks);
+    foreach(var (fixture,index) in fixtures.Select((f,i)=>(f,i)))
+    {
+        int partition;
+        await using(var db=new NpgsqlConnection(unpooledConnection))
+        {
+            await db.OpenAsync();
+            await using var q=new NpgsqlCommand("SELECT partition_id FROM wfc_scale.hub_task WHERE id=@id",db);
+            q.Parameters.AddWithValue("id",fixture.Task);
+            partition=(int)(await q.ExecuteScalarAsync())!;
+        }
+        var owner=await partitions.AcquireOrReadAsync(fixture.Hub,partition,4,"probe-a","http://localhost:5100",TimeSpan.FromSeconds(60),default);
+        var request=new HubDirectContinuationRequest(Guid.NewGuid(),new(new(Guid.NewGuid(),Guid.NewGuid(),owner.OwnerId),
+            new(1,fixture.Hub,partition,owner.Epoch,HubPushTaskKind.Activity,1)));
+        var authorization=new HubDirectContinuationAuthorization(request,owner,4,[new(fixture.Hub,"bench-native",index==2?2:1)]);
+        if(index==1)
+        {
+            Require(await partitions.ReleaseAsync(fixture.Hub,partition,owner.OwnerId,owner.Epoch,default),"Could not release owner");
+            var next=await partitions.AcquireOrReadAsync(fixture.Hub,partition,4,"probe-b","http://localhost:5101",TimeSpan.FromSeconds(60),default);
+            Require(next.Epoch>owner.Epoch,"Owner epoch did not advance");
+        }
+        var ack=await native.CompleteActivityWithDirectContinuationAsync(fixture.Task,"bench-worker",1,completion,authorization,default);
+        Require(ack.Accepted,"Activity completion failed");
+        var retirement=new HubDirectContinuationRetirement(fixture.Task,1,"bench-worker",request.ReservationId);
+        if(index!=0)
+        {
+            Require(ack.Ack.Continuation is null && ack.Ack.DefinitiveNoLease,"Stale owner or incompatible version admitted");
+            Require(await native.IsDirectContinuationRetiredAsync(retirement,default),"Fallback reservation not retired");
+            Require((await Claim(tasks,fixture.Hub,default)).WorkflowId==fixture.Workflow,"Fallback not recoverable");
+            continue;
+        }
+        var lease=ack.Ack.Continuation??throw new InvalidOperationException("Runtime direct grant missing");
+        Require(lease.Id==request.ReservationId && lease.Epoch==1,"Wrong direct lease");
+        Require(!await native.IsDirectContinuationRetiredAsync(retirement,default),"Live continuation retired");
+        var retry=await native.CompleteActivityWithDirectContinuationAsync(fixture.Task,"bench-worker",1,completion,authorization,default);
+        Require(retry.Accepted && retry.Ack.Continuation is null && !retry.Ack.DefinitiveNoLease,"Ambiguous retry falsely retired");
+        await using(var db=new NpgsqlConnection(unpooledConnection))
+        {
+            await db.OpenAsync();
+            await using var q=new NpgsqlCommand("UPDATE wfc_scale.hub_task SET lease_until=clock_timestamp()-interval '1 second' WHERE id=@id",db);
+            q.Parameters.AddWithValue("id",lease.Id);await q.ExecuteNonQueryAsync();
+        }
+        Require(await native.IsDirectContinuationRetiredAsync(retirement,default),"Expired reservation not retired");
+        var recovered=await Claim(tasks,fixture.Hub,default);
+        Require(recovered.Id==lease.Id && recovered.Epoch==2,"Runtime continuation not reclaimed");
+        var runtime=await native.GetRuntimeAsync(fixture.Workflow,default)??throw new InvalidOperationException("Runtime missing");
+        Require(runtime.Inbox.Length==1,"Lost or duplicate durable result");
+        var commit=new HubNativeCommit(1,request.LeaseOwner,lease.Epoch,runtime.Revision,lease.Id,empty,"Complete",false,null,runtime.Inbox.Select(i=>i.Id).ToArray(),[],[],[]);
+        Require(await native.CommitAsync(fixture.Workflow,commit,default) is null,"Old owner committed after reclaim");
+        var done=await native.CommitAsync(fixture.Workflow,commit with {WorkerId="bench-worker",Epoch=recovered.Epoch},default);
+        Require(done is not null,"Recovered continuation could not commit");
+        var terminal=await native.GetRuntimeAsync(fixture.Workflow,default);
+        Require(terminal is not null && terminal.Status=="Complete" && terminal.Inbox.Length==0,"Recovered state not durable");
+    }
+    Console.WriteLine("RUNTIME FENCE PROBES PASSED: stale matching owner, incompatible version, lost ACK retirement, same task reclaim, stale commit rejection.");
+}
+
 async Task Probes()
 {
     var rows=await Seed("direct-probe-"+Guid.NewGuid().ToString("N")+"-",5);

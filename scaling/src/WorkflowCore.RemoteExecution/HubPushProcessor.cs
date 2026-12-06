@@ -68,6 +68,7 @@ internal sealed class HubPushProcessor(
         public bool Running {get;set;}
     }
     private readonly Dictionary<Guid,DirectReservation> _direct=new();
+    private int _directFaultWindowUsed;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -445,7 +446,18 @@ internal sealed class HubPushProcessor(
     private async Task ExecuteDirectAsync(HubLeasedTask lease,HubDirectContinuationRequest offer,DirectReservation reservation,CancellationToken ct)
     {
         var retired=false;
-        try {retired=await workflows.Run(lease,offer.LeaseOwner,ct);}
+        try
+        {
+            // CI-only: ACK accepted and local slot reserved; execution and
+            // heartbeat have not started. Bounded, one-shot per processor.
+            if(Environment.GetEnvironmentVariable("WFC_HUB_DIRECT_TEST_FAULT_WINDOW")=="processor-after-ack" &&
+                Interlocked.Exchange(ref _directFaultWindowUsed,1)==0)
+            {
+                Console.WriteLine($"DIRECT_FAULT_WINDOW processor-after-ack {lease.Id:D} {reservation.Retirement.ActivityId:D}");
+                await Task.Delay(TimeSpan.FromSeconds(30),ct);
+            }
+            retired=await workflows.Run(lease,offer.LeaseOwner,ct);
+        }
         catch(Exception ex){logger.LogError(ex,"Direct continuation failed for {Task}",lease.Id);}
         finally
         {

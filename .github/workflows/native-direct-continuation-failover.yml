@@ -1,0 +1,43 @@
+name: Direct continuation durability and failover
+on:
+  push:
+    branches: ['experiment/native-direct-continuation']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fault-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        window: [hub-before-ack, processor-after-ack]
+    env:
+      WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION: 'true'
+      WFC_HUB_DIRECT_TEST_FAULT_WINDOW: ${{ matrix.window }}
+      OWNER_PROJECT: wfc-direct-fault-${{ github.run_id }}
+      OBS_ENV_FILE: scaling/observability/.env.example
+      OWNER_PYTHON: python3
+      OWNER_RESULTS: artifacts/direct-fault
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start real golden stack
+        run: make ups-16 WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true
+      - name: Kill exact process in durable continuation window
+        run: |
+          python3 scaling/observability/benchmark/direct_continuation_failover.py \
+            --project "$OWNER_PROJECT" --window "$WFC_HUB_DIRECT_TEST_FAULT_WINDOW" \
+            --env-file "$OBS_ENV_FILE" --output "artifacts/direct-fault/$WFC_HUB_DIRECT_TEST_FAULT_WINDOW"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-fault-${{ matrix.window }}
+          path: artifacts/direct-fault/
+      - name: Print logs on failure
+        if: failure()
+        run: make obs-logs
+      - name: Cleanup dedicated lab only
+        if: always()
+        run: make obs-clean

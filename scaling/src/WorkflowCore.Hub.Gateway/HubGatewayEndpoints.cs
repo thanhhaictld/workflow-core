@@ -13,6 +13,7 @@ namespace WorkflowCore.Hub.Gateway;
 public static class HubGatewayEndpoints
 {
     private static long _pullClaims, _pullEmptyClaims, _pullFailedClaims;
+    private static int _directFaultWindowUsed;
 
     private static readonly JsonSerializerOptions RegistrationJson = new(JsonSerializerDefaults.Web);
     private static readonly HashSet<string> ActivityRegistrationFields = new(StringComparer.OrdinalIgnoreCase)
@@ -569,6 +570,16 @@ public static class HubGatewayEndpoints
                     candidate.ReleaseCompletedLease(id,request.Epoch);
                     readiness.PublishFallback(route.HubId);
                     HubTelemetry.DirectContinuationOutcomes.Add(1,new KeyValuePair<string,object?>("outcome",direct.Ack.Continuation is null?"fallback":"granted"));
+                    // CI-only fault window: the transaction has committed, but
+                    // no HTTP acknowledgement has been written yet. No DB locks
+                    // are held here. Bounded and one-shot per Hub incarnation.
+                    if(direct.Ack.Continuation is { } faultLease &&
+                        Environment.GetEnvironmentVariable("WFC_HUB_DIRECT_TEST_FAULT_WINDOW")=="hub-before-ack" &&
+                        Interlocked.Exchange(ref _directFaultWindowUsed,1)==0)
+                    {
+                        Console.WriteLine($"DIRECT_FAULT_WINDOW hub-before-ack {faultLease.Id:D} {id:D}");
+                        await Task.Delay(TimeSpan.FromSeconds(30),ct);
+                    }
                     return Results.Ok(direct.Ack);
                 }
                 HubTelemetry.DirectContinuationOutcomes.Add(1,new KeyValuePair<string,object?>("outcome","fallback"));

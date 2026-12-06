@@ -110,3 +110,32 @@ between runs if reviewing history. The CI runtime matrix starts the exact
 golden stack, checks the flags in both hubs and all processors, runs the
 existing durable audit, and checks that completed direct leases exist only
 when enabled.
+
+## Durability and failover CI
+
+The Direct continuation durability and failover workflow starts the actual
+golden two-Hub, 16-processor stack for each fault window. It stops the precise
+container with SIGKILL after observing a committed direct grant:
+- hub-before-ack: result/inbox/continuation committed, before HTTP response.
+- processor-after-ack: response accepted, before workflow body or heartbeat.
+
+The test flag WFC_HUB_DIRECT_TEST_FAULT_WINDOW is empty by default and only
+used in the dedicated CI lab. Each hook is bounded (30 seconds), one-shot per
+process and runs outside database transactions. Never enable it in normal
+benchmarks or production. The Python test rejects projects outside
+wfc-direct-fault-*, verifies container flags, requires an actual direct grant,
+and does not write SQL or shorten lease expiry. It requires the same task
+to complete under a newer task epoch while the victim is still stopped,
+exactly one persisted result/inbox/consumption for the target activity,
+rejection of stale heartbeat and native commit, successful Hub matching
+owner takeover (Hub failure only), and durable terminal business state for
+the entire cohort, including a workflow submitted after restart. Artifacts
+include pre/post rows, exact claim events, recovery duration and audit results.
+The activity at the targeted window must not be repeated. Other activities
+can be retried according to the engine's at-least-once contract.
+
+The existing persistence CI also exercises the real fenced runtime store:
+expired matching owner, incompatible version, lost ACK reservation
+retirement, same-task reclaim and stale commit rejection. Its forced expiry
+is separate from real crash tests. These tests do not prove exactly-once
+external side effects or database HA/failover; PostgreSQL stays running.
