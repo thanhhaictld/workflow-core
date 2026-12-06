@@ -6,6 +6,8 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Grpc.AspNetCore" Version="2.71.0" />
+    <ProjectReference Include="../WorkflowCore.Hub.Grpc/WorkflowCore.Hub.Grpc.csproj" />
     <ProjectReference Include="../WorkflowCore.Hub/WorkflowCore.Hub.csproj" />
   </ItemGroup>
 </Project>

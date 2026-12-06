@@ -21,6 +21,7 @@ internal sealed class HubMultiplexedPush(
         public DateTime Expires { get; set; } = DateTime.UtcNow.AddSeconds(HubPushSessions.TtlSeconds);
         public long Sequence { get; set; }
         public bool Connected { get; set; }
+        public bool ExecutionAttached { get; set; }
         public bool Closing { get; set; }
     }
 
@@ -96,6 +97,18 @@ internal sealed class HubMultiplexedPush(
                 return null;
             s.Connected = true;
             return s;
+        }
+    }
+
+    internal Session? AttachExecution(HubPushOwnerSession identity)
+    {
+        lock (_gate)
+        {
+            if (!_sessions.TryGetValue(identity.SessionId,out var session) ||
+                session.Identity!=identity || !session.Connected || session.Closing ||
+                session.ExecutionAttached || session.Expires<=DateTime.UtcNow) return null;
+            session.ExecutionAttached=true;
+            return session;
         }
     }
 

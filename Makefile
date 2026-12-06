@@ -5,6 +5,8 @@
 PWSH ?= pwsh
 WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION ?= false
 export WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION
+WFC_HUB_TRANSPORT ?= sse
+export WFC_HUB_TRANSPORT
 OBS_COMPOSE_FILE ?= scaling/observability/compose.yaml
 OBS_ENV_FILE ?= scaling/observability/.env
 OWNER_PROJECT ?=

@@ -1,0 +1,73 @@
+name: Dual gRPC stream golden runtime experiment
+on:
+  push:
+    branches: ['experiment/grpc-dual-stream']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: |
+          dotnet build scaling/src/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release
+          dotnet build scaling/sample/offboarding/WorkflowCore.Offboarding.Processor/WorkflowCore.Offboarding.Processor.csproj -c Release
+  golden:
+    needs: compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        transport: [sse, grpc]
+    env:
+      WFC_HUB_TRANSPORT: ${{ matrix.transport }}
+      WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION: 'true'
+      OWNER_PROJECT: wfc-grpc-experiment
+      OBS_ENV_FILE: scaling/observability/.env.example
+      OWNER_PYTHON: python3
+      OWNER_RESULTS: artifacts/grpc-runtime
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start actual golden stack
+        run: make ups-16 WFC_HUB_TRANSPORT="$WFC_HUB_TRANSPORT" WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true
+      - name: Run 100 workflow durable audit
+        run: make obs-test-light WFC_HUB_TRANSPORT="$WFC_HUB_TRANSPORT" WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true
+      - name: Prove actual streaming delivery and operations
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/grpc-runtime
+          collector=$(docker ps -q --filter label=com.docker.compose.project=$OWNER_PROJECT --filter label=com.docker.compose.service=otel-collector)
+          test -n "$collector"
+          port=$(docker port "$collector" 9464/tcp | head -1 | cut -d: -f2)
+          for i in {1..30}; do
+            curl -fsS "http://127.0.0.1:$port/metrics" > artifacts/grpc-runtime/transport.prom
+            if [ "$WFC_HUB_TRANSPORT" = sse ] || grep -q '^workflow_hub_grpc_worker_operations_total{' artifacts/grpc-runtime/transport.prom; then break; fi
+            sleep 2
+          done
+          if [ "$WFC_HUB_TRANSPORT" = grpc ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          lines=Path("artifacts/grpc-runtime/transport.prom").read_text().splitlines()
+          for operation in ["runtime","complete","commit"]:
+              vals=[float(s.split()[-1]) for s in lines if s.startswith("workflow_hub_grpc_worker_operations_total{") and f'operation="{operation}"' in s]
+              assert sum(vals)>0,(operation,vals)
+          vals=[float(s.split()[-1]) for s in lines if s.startswith("workflow_hub_grpc_worker_assignments_total{")]
+          assert sum(vals)>0,vals
+          PY
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dual-stream-${{ matrix.transport }}
+          path: artifacts/grpc-runtime/
+      - name: Logs
+        if: failure()
+        run: make obs-logs
+      - name: Cleanup
+        if: always()
+        run: make obs-clean

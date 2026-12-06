@@ -172,22 +172,7 @@ public static class HubGatewayEndpoints
             var runtime = await native.GetRuntimeAsync(id,ct);
             return runtime is null ? Results.NotFound() : Results.Ok(runtime);
         });
-        routes.MapPost("/workflows/{id:guid}/native-commits", async (Guid id, HubNativeCommit request,
-            HubNativeWorkflowStore native, HubReadinessBroadcaster readiness,
-            HubCandidateAcquisition candidate, CancellationToken ct) =>
-        {
-            try
-            {
-                var outcome = await native.CommitWithRoutingAsync(id,request,ct);
-                if(outcome is null)return Results.Conflict(new{error="Stale native lease or revision"});
-                candidate.ReleaseCompletedLease(request.TaskId,request.Epoch);
-                readiness.PublishFallback(outcome.HubId);
-                return Results.Ok(outcome.Result);
-            }
-            catch(ArgumentException ex){return Results.BadRequest(new{error=ex.Message});}
-            catch(KeyNotFoundException ex){return Results.NotFound(new{error=ex.Message});}
-            catch(InvalidOperationException ex){return Results.Conflict(new{error=ex.Message});}
-        });
+        routes.MapPost("/workflows/{id:guid}/native-commits", CommitNativeAsync);
         routes.MapPost("/hubs/{hub}/events", async (string hub, HubNativeEvent request,
             HubNativeWorkflowStore native, HubReadinessBroadcaster readiness, CancellationToken ct) =>
         {
@@ -523,11 +508,89 @@ public static class HubGatewayEndpoints
                 TimeSpan.FromSeconds(45), ct)
                 ? Results.NoContent() : Results.Conflict(new { error = "Lease was lost" }));
 
-        routes.MapPost("/tasks/{id:guid}/complete", async (
+        routes.MapPost("/tasks/{id:guid}/complete", CompleteTaskAsync);
+
+        routes.MapPost("/tasks/direct-continuation/retired",async (HubDirectContinuationRetirement request,HubNativeWorkflowStore native,CancellationToken ct)=>
+        {
+            try {return Results.Ok(await native.IsDirectContinuationRetiredAsync(request,ct));}
+            catch(ArgumentException){return Results.BadRequest();}
+        });
+
+        routes.MapPost("/tasks/{id:guid}/fail", async (
+            Guid id, HubTaskFailureRequest request, HubTaskStore store,
+            HubWorkflowStore workflows, HubReadinessBroadcaster readiness,
+            HubCandidateAcquisition candidate, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.Error) ||
+                request.RetryDelaySeconds is < 0 or > 3600)
+                return Results.BadRequest(new { error = "Invalid retry request" });
+            var managed = await store.IsManagedWorkflowStepAsync(id, ct);
+            var failed = managed
+                ? await workflows.FailAsync(id, request.WorkerId, request.Epoch,
+                    request.Error, TimeSpan.FromSeconds(request.RetryDelaySeconds), ct)
+                : await store.FailAsync(id, request.WorkerId, request.Epoch,
+                    request.Error, TimeSpan.FromSeconds(request.RetryDelaySeconds), ct);
+            if (failed)
+            {
+                candidate.ReleaseCompletedLease(id, request.Epoch);
+                var task = await store.GetAsync(id, ct);
+                if (task is not null) readiness.PublishFallback(task.HubId);
+            }
+            return failed ? Results.NoContent() :
+                Results.Conflict(new { error = "Task is stale or lease expired" });
+        });
+
+        routes.MapGet("/workers/events", async (
+            HttpContext context, HubReadinessBroadcaster readiness) =>
+        {
+            var hubs = context.Request.Query["hub"].ToString()
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Distinct(StringComparer.Ordinal).ToArray();
+            if (hubs.Length is < 1 or > 32 ||
+                hubs.Any(h => h.Length > 80 || h.Length == 0))
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return;
+            }
+            context.Response.ContentType = "text/event-stream";
+            context.Response.Headers.CacheControl = "no-cache, no-transform";
+            context.Response.Headers["X-Accel-Buffering"] = "no";
+            await context.Response.StartAsync(context.RequestAborted);
+            await foreach (var hub in readiness.Subscribe(hubs, context.RequestAborted))
+            {
+                var text = hub.Length == 0 ? ": keepalive\n\n" :
+                    $"event: tasks.available\ndata: {JsonSerializer.Serialize(new { hubId = hub })}\n\n";
+                await context.Response.WriteAsync(text, context.RequestAborted);
+                await context.Response.Body.FlushAsync(context.RequestAborted);
+            }
+        });
+
+        // Opt-in worker SSE task distribution; existing events and long-poll
+        // endpoints are preserved for backward compatibility and rollback.
+        return app;
+    }
+
+
+    internal static async Task<IResult> CommitNativeAsync(Guid id, HubNativeCommit request,
+            HubNativeWorkflowStore native, HubReadinessBroadcaster readiness,
+            HubCandidateAcquisition candidate, CancellationToken ct)        {
+            try
+            {
+                var outcome = await native.CommitWithRoutingAsync(id,request,ct);
+                if(outcome is null)return Results.Conflict(new{error="Stale native lease or revision"});
+                candidate.ReleaseCompletedLease(request.TaskId,request.Epoch);
+                readiness.PublishFallback(outcome.HubId);
+                return Results.Ok(outcome.Result);
+            }
+            catch(ArgumentException ex){return Results.BadRequest(new{error=ex.Message});}
+            catch(KeyNotFoundException ex){return Results.NotFound(new{error=ex.Message});}
+            catch(InvalidOperationException ex){return Results.Conflict(new{error=ex.Message});}
+        }
+
+    internal static async Task<IResult> CompleteTaskAsync(
             Guid id, HubTaskResultRequest request, HubTaskStore store,
             HubWorkflowStore workflows, HubRemoteWorkflowStore remote, HubNativeWorkflowStore native,
-            HubReadinessBroadcaster readiness, HubCandidateAcquisition candidate, HubMultiplexedPush push, CancellationToken ct) =>
-        {
+            HubReadinessBroadcaster readiness, HubCandidateAcquisition candidate, HubMultiplexedPush push, CancellationToken ct)        {
             if (request.Result.ValueKind is JsonValueKind.Undefined or
                 JsonValueKind.Null || request.Result.GetRawText().Length > 65536)
                 return Results.BadRequest(new { error = "Invalid activity result" });
@@ -607,66 +670,5 @@ public static class HubGatewayEndpoints
             }
             return done ? (request.DirectContinuation is null?Results.NoContent():Results.Ok(new HubDirectCompletionAck(null,false))) :
                 Results.Conflict(new { error = "Task is stale or lease expired" });
-        });
-
-        routes.MapPost("/tasks/direct-continuation/retired",async (HubDirectContinuationRetirement request,HubNativeWorkflowStore native,CancellationToken ct)=>
-        {
-            try {return Results.Ok(await native.IsDirectContinuationRetiredAsync(request,ct));}
-            catch(ArgumentException){return Results.BadRequest();}
-        });
-
-        routes.MapPost("/tasks/{id:guid}/fail", async (
-            Guid id, HubTaskFailureRequest request, HubTaskStore store,
-            HubWorkflowStore workflows, HubReadinessBroadcaster readiness,
-            HubCandidateAcquisition candidate, CancellationToken ct) =>
-        {
-            if (string.IsNullOrWhiteSpace(request.Error) ||
-                request.RetryDelaySeconds is < 0 or > 3600)
-                return Results.BadRequest(new { error = "Invalid retry request" });
-            var managed = await store.IsManagedWorkflowStepAsync(id, ct);
-            var failed = managed
-                ? await workflows.FailAsync(id, request.WorkerId, request.Epoch,
-                    request.Error, TimeSpan.FromSeconds(request.RetryDelaySeconds), ct)
-                : await store.FailAsync(id, request.WorkerId, request.Epoch,
-                    request.Error, TimeSpan.FromSeconds(request.RetryDelaySeconds), ct);
-            if (failed)
-            {
-                candidate.ReleaseCompletedLease(id, request.Epoch);
-                var task = await store.GetAsync(id, ct);
-                if (task is not null) readiness.PublishFallback(task.HubId);
-            }
-            return failed ? Results.NoContent() :
-                Results.Conflict(new { error = "Task is stale or lease expired" });
-        });
-
-        routes.MapGet("/workers/events", async (
-            HttpContext context, HubReadinessBroadcaster readiness) =>
-        {
-            var hubs = context.Request.Query["hub"].ToString()
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Distinct(StringComparer.Ordinal).ToArray();
-            if (hubs.Length is < 1 or > 32 ||
-                hubs.Any(h => h.Length > 80 || h.Length == 0))
-            {
-                context.Response.StatusCode = StatusCodes.Status400BadRequest;
-                return;
-            }
-            context.Response.ContentType = "text/event-stream";
-            context.Response.Headers.CacheControl = "no-cache, no-transform";
-            context.Response.Headers["X-Accel-Buffering"] = "no";
-            await context.Response.StartAsync(context.RequestAborted);
-            await foreach (var hub in readiness.Subscribe(hubs, context.RequestAborted))
-            {
-                var text = hub.Length == 0 ? ": keepalive\n\n" :
-                    $"event: tasks.available\ndata: {JsonSerializer.Serialize(new { hubId = hub })}\n\n";
-                await context.Response.WriteAsync(text, context.RequestAborted);
-                await context.Response.Body.FlushAsync(context.RequestAborted);
-            }
-        });
-
-        // Opt-in worker SSE task distribution; existing events and long-poll
-        // endpoints are preserved for backward compatibility and rollback.
-        return app;
-    }
-
+        }
 }

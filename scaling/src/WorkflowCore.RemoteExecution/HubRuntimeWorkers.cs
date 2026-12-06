@@ -71,7 +71,7 @@ internal sealed class HubNativeWorkflowWorker(HubRestClient client,HubNativeCata
                 ? (services.GetService<RemoteWorkflowRegistry>()?.All()??[]).Where(d=>options.WorkerHub is null || d.HubId==options.WorkerHub).Select(d=>new HubWorkflowCapability(d.HubId,d.DefinitionId,d.Version)) : [])
             .Distinct().ToArray())
 {
-    protected override async Task<object> Execute(HubLeasedTask task,string owner,CancellationToken ct)
+    protected override async Task<object> Execute(HubLeasedTask task,string owner,CancellationToken ct,HubGrpcSession? grpc)
     {
         if(task.TaskType=="__workflow__")
         {
@@ -87,7 +87,19 @@ internal sealed class HubNativeWorkflowWorker(HubRestClient client,HubNativeCata
                 : new HubTransitionRequest(owner,task.Epoch,sequential.Revision,task.Id,"ScheduleActivity",ActivityType:step.ActivityType,
                     ActivityVersion:step.Version,ActivityInput:sequential.Input);
         }
-        var runtime=await Client.GetAsync<HubNativeRuntime>($"api/hub/workflows/{task.WorkflowId}/native-runtime",ct);
+        HubNativeRuntime? runtime=null;
+        if(grpc is not null)
+        {
+            try
+            {
+                using var response=await grpc.CallAsync("runtime",task.WorkflowId!.Value,null,ct);
+                response.EnsureSuccessStatusCode();
+                runtime=await response.Content.ReadFromJsonAsync<HubNativeRuntime>(ct);
+            }
+            catch(HttpRequestException) when(!ct.IsCancellationRequested)
+            {HubTelemetry.GrpcWorkerFallbacks.Add(1,new KeyValuePair<string,object?>("operation","runtime"));}
+        }
+        runtime??=await Client.GetAsync<HubNativeRuntime>($"api/hub/workflows/{task.WorkflowId}/native-runtime",ct);
         return await executor.ExecuteAsync(runtime,task,owner,ct);
     }
     protected override string ResultPath(HubLeasedTask task)=>$"api/hub/workflows/{task.WorkflowId}/"+
@@ -101,7 +113,7 @@ internal sealed class HubNativeActivityWorker(HubRestClient client,HubNativeCata
             .Concat(options.SequentialVersionOneCompatibility ? catalog.Activities.Where(a=>options.WorkerHub is null || a.Registration.HubId==options.WorkerHub).Select(a=>new HubCapability(a.Registration.HubId,a.Registration.ActivityType,1)) : [])
             .Distinct().ToArray())
 {
-    protected override async Task<object> Execute(HubLeasedTask task,string owner,CancellationToken ct)=>
+    protected override async Task<object> Execute(HubLeasedTask task,string owner,CancellationToken ct,HubGrpcSession? grpc)=>
         new HubTaskResultRequest(owner,task.Epoch,await executor.ExecuteActivityAsync(task,ct));
     protected override string ResultPath(HubLeasedTask task)=>$"api/hub/tasks/{task.Id}/complete";
 }
@@ -120,11 +132,11 @@ internal abstract class HubRuntimeWorker(HubRestClient client, ILogger logger, H
         .Select(group => new HubPushCapabilities(group.Key, kind, group.ToArray(),
             workflows?.Where(w => w.HubId == group.Key).ToArray())).ToArray();
 
-    protected abstract Task<object> Execute(HubLeasedTask task, string owner, CancellationToken ct);
+    protected abstract Task<object> Execute(HubLeasedTask task, string owner, CancellationToken ct,HubGrpcSession? grpc);
     protected abstract string ResultPath(HubLeasedTask task);
 
     public async Task<bool> Run(HubLeasedTask task, string owner, CancellationToken shutdown,
-        Func<HubTaskResultRequest,HubDirectCompletionAttempt?>? prepareDirect=null)
+        Func<HubTaskResultRequest,HubDirectCompletionAttempt?>? prepareDirect=null,HubGrpcSession? grpc=null)
     {
         if (task.LeaseUntil <= DateTime.UtcNow || shutdown.IsCancellationRequested) return false;
         var isActivity=task.TaskType is not ("__workflow__" or "__native_workflow__");
@@ -151,7 +163,7 @@ internal abstract class HubRuntimeWorker(HubRestClient client, ILogger logger, H
                 bodySpan?.SetTag("task.id", task.Id.ToString());
                 bodySpan?.SetTag("workflow.id", task.WorkflowId?.ToString());
                 var bodyStarted = Stopwatch.GetTimestamp();
-                try { result = await Execute(task,owner,execution.Token); }
+                try { result = await Execute(task,owner,execution.Token,grpc); }
                 finally
                 {
                     var bodySeconds = Stopwatch.GetElapsedTime(bodyStarted).TotalSeconds;
@@ -177,7 +189,14 @@ internal abstract class HubRuntimeWorker(HubRestClient client, ILogger logger, H
                     // First try the owner directly. A retry through the LB can
                     // durably complete normally if the original owner is gone.
                     var target=direct is not null && attempt==0?direct.Target:new Uri(client.Http.BaseAddress!,ResultPath(task));
-                    using var response=await client.Http.PostAsJsonAsync(target,result,execution.Token);
+                    // Only retry the frozen request after uncertain streaming
+                    // outcome. Existing REST fencing and receipt semantics apply.
+                    var grpcKind=isActivity?"complete":task.TaskType=="__native_workflow__"?"commit":null;
+                    if(grpc is not null && grpcKind is not null && attempt>0)
+                        HubTelemetry.GrpcWorkerFallbacks.Add(1,new KeyValuePair<string,object?>("operation",grpcKind));
+                    using var response=grpc is not null && grpcKind is not null && attempt==0
+                        ? await grpc.CallAsync(grpcKind,isActivity?task.Id:task.WorkflowId!.Value,result,execution.Token)
+                        : await client.Http.PostAsJsonAsync(target,result,execution.Token);
                     var completionSeconds=Stopwatch.GetElapsedTime(completionStarted).TotalSeconds;
                     completionSpan?.SetTag("http.response.status_code",(int)response.StatusCode);
                     completionSpan?.SetTag("completion.duration_seconds",completionSeconds);

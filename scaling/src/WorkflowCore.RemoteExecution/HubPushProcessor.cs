@@ -35,6 +35,7 @@ internal sealed class HubPushProcessor(
         public Task Run { get; set; } = Task.CompletedTask;
         public Task? Submission { get; set; }
         public HubPushOwnerSession? Session { get; set; }
+        public HubGrpcSession? Grpc { get; set; }
         public long Sequence { get; set; }
         public DateTime LastSend { get; set; }
         public void Dispose() => Stop.Dispose();
@@ -60,6 +61,7 @@ internal sealed class HubPushProcessor(
     private readonly Dictionary<(Guid Session, long Sequence), GrantState> _grants = new();
     private readonly Dictionary<(Guid Task, long Epoch), Task> _executions = new();
     private long _offerOrder;
+    private readonly bool _grpcEnabled=Environment.GetEnvironmentVariable("WFC_HUB_TRANSPORT")=="grpc";
     private readonly bool _directEnabled=string.Equals(Environment.GetEnvironmentVariable("WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION"),"true",StringComparison.OrdinalIgnoreCase);
     private sealed class DirectReservation(HubDirectContinuationRetirement retirement)
     {
@@ -218,8 +220,18 @@ internal sealed class HubPushProcessor(
     {
         var ct = connection.Stop.Token;
         HubPushOwnerSession? session = null;
+        HubGrpcSession? grpc=null;
         try
         {
+            if(_grpcEnabled)
+            {
+                grpc=await HubGrpcSession.ConnectAsync(connection.Target,connection.Owner,registration,
+                    client.Http.DefaultRequestHeaders.Authorization!.ToString(),ct);
+                session=grpc.Identity;
+                lock(_gate){connection.Grpc=grpc;connection.Session=session;}
+                await grpc.RunControlAsync(frame=>Receive(session,frame,shutdown));
+                return;
+            }
             using var timeout = Deadline(ct);
             using var response = await client.Http.PostAsJsonAsync(
                 new Uri(connection.Target, Prefix + "sessions"), registration, timeout.Token);
@@ -256,12 +268,14 @@ internal sealed class HubPushProcessor(
             lock (_gate)
             {
                 connection.Session = null;
+                connection.Grpc = null;
                 submission = connection.Submission;
                 foreach (var grant in _grants.Values.Where(g => g.Connection == connection && !g.Received))
                     MarkReceived(grant, 0, uncertain: true);
             }
             await connection.Stop.CancelAsync();
             if (submission is not null) await submission;
+            if(grpc is not null)await grpc.DisposeAsync();
             if (session is not null) await CloseAsync(connection.Target, session);
             if (!shutdown.IsCancellationRequested)
             {
@@ -326,6 +340,8 @@ internal sealed class HubPushProcessor(
         try
         {
             using var timeout = Deadline(connection.Stop.Token);
+            if(connection.Grpc is { } grpc){await grpc.GrantsAsync(grants,timeout.Token);return;}
+            if(_grpcEnabled)throw new IOException("gRPC control session closed");
             using var response = await client.Http.PutAsJsonAsync(SessionUrl(connection.Target, session, "/grants"),
                 grants, timeout.Token);
             response.EnsureSuccessStatusCode();
@@ -389,7 +405,7 @@ internal sealed class HubPushProcessor(
     {
         var retired = false;
         try { retired = await worker.Run(task, state.Offer.Recovery.LeaseOwner, ct,
-            worker==activities && _directEnabled?result=>PrepareDirect(task,state,result,ct):null); }
+            worker==activities && _directEnabled?result=>PrepareDirect(task,state,result,ct):null,state.Connection?.Grpc); }
         catch (Exception ex) { logger.LogError(ex, "Hub execution ended for {Task}", task.Id); }
         finally
         {
@@ -420,13 +436,13 @@ internal sealed class HubPushProcessor(
             var uri=new Uri(OwnerUrl(state.Offer.OwnerUrl),$"api/hub/tasks/{task.Id}/complete");
             _direct.Add(id,reservation);
             HubTelemetry.DirectContinuationOffers.Add(1,new KeyValuePair<string,object?>("outcome","offered"));
-            return new(result with {DirectContinuation=offer},uri,ack=>AcceptDirect(ack,reservation,task,offer,ct),()=>
+            return new(result with {DirectContinuation=offer},uri,ack=>AcceptDirect(ack,reservation,task,offer,ct,state.Connection?.Grpc),()=>
             {
                 lock(_gate)reservation.RequestFinished=true;
             });
         }
     }
-    private void AcceptDirect(HubDirectCompletionAck ack,DirectReservation reservation,HubLeasedTask activity,HubDirectContinuationRequest offer,CancellationToken ct)
+    private void AcceptDirect(HubDirectCompletionAck ack,DirectReservation reservation,HubLeasedTask activity,HubDirectContinuationRequest offer,CancellationToken ct,HubGrpcSession? grpc)
     {
         lock(_gate)
         {
@@ -440,10 +456,10 @@ internal sealed class HubPushProcessor(
                 lease.PartitionId!=activity.PartitionId || lease.TaskType!="__native_workflow__" || lease.Version!=1 || lease.Epoch!=1 ||
                 lease.LeaseUntil<=DateTime.UtcNow || _executions.ContainsKey((lease.Id,lease.Epoch)))return;
             reservation.Running=true;
-            _executions.Add((lease.Id,lease.Epoch),Task.Run(()=>ExecuteDirectAsync(lease,offer,reservation,ct)));
+            _executions.Add((lease.Id,lease.Epoch),Task.Run(()=>ExecuteDirectAsync(lease,offer,reservation,ct,grpc)));
         }
     }
-    private async Task ExecuteDirectAsync(HubLeasedTask lease,HubDirectContinuationRequest offer,DirectReservation reservation,CancellationToken ct)
+    private async Task ExecuteDirectAsync(HubLeasedTask lease,HubDirectContinuationRequest offer,DirectReservation reservation,CancellationToken ct,HubGrpcSession? grpc)
     {
         var retired=false;
         try
@@ -456,7 +472,7 @@ internal sealed class HubPushProcessor(
                 Console.WriteLine($"DIRECT_FAULT_WINDOW processor-after-ack {lease.Id:D} {reservation.Retirement.ActivityId:D}");
                 await Task.Delay(TimeSpan.FromSeconds(30),ct);
             }
-            retired=await workflows.Run(lease,offer.LeaseOwner,ct);
+            retired=await workflows.Run(lease,offer.LeaseOwner,ct,grpc:grpc);
         }
         catch(Exception ex){logger.LogError(ex,"Direct continuation failed for {Task}",lease.Id);}
         finally
