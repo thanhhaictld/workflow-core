@@ -1,49 +1,89 @@
-# Configuration reference (Hub-native)
+# Configuration reference — golden profile
 
-Settings below are relevant to the **Hub-native distributed gRPC runtime**, not the original embedded `IWorkflowHost`. Values represent the current repository development presets, **not necessarily library defaults**.
+The effective golden launch configuration is [Canonical profile](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/observability/golden.mk) plus the [owner-recovery overlay](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/observability/compose.owner-recovery.yaml) and [connectivity overlay](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/observability/compose.connectivity.yaml). Make and PowerShell load the same profile; explicit environment or Make arguments can override it. These are development launch defaults, not generic library defaults.
 
-## Hub and PostgreSQL
+## Complete shared profile
 
-| Environment variable | Local behavior |
+| Setting | Value |
 | --- | --- |
-| `WFC_PG` | PostgreSQL connection string on Hub only; never on processors |
-| `WFC_HUB_AUTH_TOKEN` | Bearer token for the local Hub REST APIs |
-| `WFC_HUB_URL` | Single worker HTTPS endpoint (lab `https://worker-lb:443`) |
+| `WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION` | `true` |
 | `WFC_HUB_TRANSPORT` | `grpc` |
 | `WFC_HUB_CONNECTIVITY_MODE` | `distributed` |
-| `WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION` | `true` |
-| `WORKFLOW_WORKERS` / `ACTIVITY_WORKERS` | `8` / `8` per processor |
-| `WFC_HUB_DB_POOL` | Npgsql pool cap per Hub; typical Compose preset `12` |
-| `HUB_SCHEDULER_ENABLED` | Enables embedded Hub timer scheduler |
-| `WFC_HUB_PUSH_ENABLED` | Enables fenced assignment delivery |
+| `WFC_HUB_REUSE_SNAPSHOT_CONTRACTS` | `true` |
+| `WFC_HUB_METRICS_SAMPLER_ENABLED` | `false` |
+| `WFC_HUB_DB_POOL` | `12` |
+| `WFC_HUB_CLAIM_ADMISSION_ENABLED` | `true` |
+| `WFC_HUB_CLAIM_ADMISSION_MODE` | `demand` |
+| `WFC_HUB_CLAIM_ADMISSION_LIMIT` | `3` |
+| `WFC_HUB_CLAIM_ADMISSION_MAX_WAITERS` | `1` |
+| `WFC_HUB_BATCH_UNCONSTRAINED_CLAIMS` | `false` |
+| `WFC_HUB_SPLIT_BATCH_CLAIM_CANDIDATES` | `true` |
+| `WFC_HUB_MATCHING_INDEXED_BUCKET_CLAIMS` | `true` |
+| `WFC_HUB_COMPLETION_FAST_PATH_ENABLED` | `true` |
+| `WFC_HUB_BATCH_HISTORY_ENABLED` | `true` |
+| `WFC_HUB_NATIVE_EVENT_LANE_MODE` | `subscriptions` |
+| `HUB_SCHEDULER_ENABLED` | `true` |
+| `WFC_HUB_ADAPTIVE_CLAIMS` | `true` |
+| `WFC_HUB_MATCHING_PARTITIONS` | `4` |
+| `WFC_HUB_TASK_SSE_PUSH` | `false` |
+| `WORKFLOW_WORKERS` | `8` |
+| `ACTIVITY_WORKERS` | `8` |
+| `WFC_HUB_WORKER_MAX_SHARD_POLLS` | `4` |
+| `WFC_HUB_WORKER_MAX_INFLIGHT_PER_LANE` | `0` |
+| `WFC_HUB_WORKER_CAPACITY_FANOUT` | `false` |
+| `WFC_HUB_PUSH_ENABLED` | `true` |
+| `WFC_HUB_PUSH_TRUSTED_OWNERS` | `http://hub:5100,http://hub-2:5100` |
+| `WFC_HUB_MATCHING_CANDIDATES_ENABLED` | `true` |
+| `WFC_HUB_CANDIDATE_TASK_ID_HINTS_ENABLED` | `false` |
+| `WFC_HUB_CANDIDATE_ADMISSION_CONCURRENCY` | `2` |
+| `WFC_HUB_CANDIDATE_BACKPRESSURE` | `true` |
+| `WFC_HUB_CANDIDATE_CROSS_WORKER_BATCH` | `true` |
+| `WFC_HUB_CANDIDATE_CONCURRENT_ADMISSION` | `true` |
+| `WFC_HUB_CANDIDATE_BATCH_SIZE` | `32` |
+| `WFC_HUB_PG_OPTIONS` | `-c wfc.hub_notification_outbox=on` |
+| `WFC_HUB_OUTBOX_ENABLED` | `true` |
+| `WFC_HUB_OUTBOX_BATCH_SIZE` | `128` |
+| `WFC_HUB_OUTBOX_MIN_DELAY_MS` | `10` |
+| `WFC_HUB_OUTBOX_MAX_DELAY_MS` | `1000` |
 
-## Matching and claim tuning
+The trusted-owner list in golden.mk is retained for owner-directed controls. The distributed connectivity overlay explicitly clears it on isolated workers.
 
-| Variable | Golden preset | Meaning |
-| --- | --- | --- |
-| `WFC_HUB_MATCHING_CANDIDATES_ENABLED` | `true` | Partition-owned candidate matching |
-| `WFC_HUB_MATCHING_PARTITIONS` | `4` | Matching owner shards (consistent on all peers) |
-| `WFC_HUB_CANDIDATE_TASK_ID_HINTS_ENABLED` | `false` | Separate experimental exact-ID hints |
-| `WFC_HUB_CANDIDATE_BACKPRESSURE` | `true` | Bounded demand-aware matching |
-| `WFC_HUB_CANDIDATE_CROSS_WORKER_BATCH` | `true` | Group compatible credits across processors |
-| `WFC_HUB_CANDIDATE_BATCH_SIZE` | `32` | Upper bound on candidate admission groups |
-| `WFC_HUB_CANDIDATE_CONCURRENT_ADMISSION` | `true` | Opt-in concurrent admission groups |
-| `WFC_HUB_CANDIDATE_ADMISSION_CONCURRENCY` | `2` | Admission groups per Hub |
-| `WFC_HUB_CLAIM_ADMISSION_MODE` | `demand` | Defer extra speculative requests before DB |
-| `WFC_HUB_CLAIM_ADMISSION_LIMIT` | `3` | Local SQL-claim gate, protecting completion pool access |
-| `WFC_HUB_BATCH_UNCONSTRAINED_CLAIMS` | `false` | Independent PostgreSQL set-based claim path |
+## Effective overlay defaults
 
-## Optional native workflow commit improvements
-
-| Flag | What it changes |
+| Setting | Golden value / meaning |
 | --- | --- |
-| `WFC_HUB_NATIVE_SKIP_EMPTY_SUBS_SQL` | Skips no-op subscription work |
-| `WFC_HUB_NATIVE_BULK_EVENT_SQL` | Bulk inbox consumption and subscription inserts |
-| `WFC_HUB_NATIVE_BULK_ACTIVITIES` | Bulk scheduled activity/task history inserts |
-| `WFC_HUB_NATIVE_COMPACT_RECEIPT` | Compact v2 commit receipt rather than full duplicated JSON |
+| `POLICY_BENCHMARK_ENABLED` / `POLICY_BENCHMARK_ONLY` | true / true; register routed policy definitions |
+| `WFC_HUB_NATIVE_SKIP_EMPTY_SUBS_SQL` | true |
+| `WFC_HUB_NATIVE_BULK_EVENT_SQL` | true |
+| `WFC_HUB_NATIVE_BULK_ACTIVITIES` | true |
+| `WFC_HUB_NATIVE_COMPACT_RECEIPT` | true (all peers must support v1/v2 reads) |
+| `WFC_HUB_PG_NOTIFY_ENABLED` | true by default |
+| `WFC_HUB_URL` (worker) | https://worker-lb:443 |
+| `WFC_HUB_PUSH_TRUSTED_OWNERS` (worker) | empty |
+| `WFC_HUB_ALLOW_INSECURE_HTTP` (worker) | false |
+| `WFC_HUB_AUTH_TOKEN` | separate management vs worker bearer in lab |
+| `WFC_HUB_WORKER_CA`, `WFC_HUB_WORKER_CERT`, `WFC_HUB_WORKER_CERT_PASSWORD` | client trust and identity |
+| `WFC_HUB_PUBLIC_CERT`, `WFC_HUB_PUBLIC_CERT_PASSWORD`, `WFC_HUB_PUBLIC_CLIENT_CA` | public listener server identity and client trust |
+| `WFC_HUB_PEER_CERT`, `WFC_HUB_PEER_CERT_PASSWORD`, `WFC_HUB_PEER_CA` | separate peer identity and trust |
+| `WFC_HUB_WORKER_TOKEN`, `WFC_HUB_PEER_TOKEN` | distinct lab credentials |
+| `WFC_PG` | Hub only; never processor |
 
-For the lab, `scaling/observability/compose.native-commit-abcd.yaml` opts in to A–D on **both** Hub replicas. Ordinary application defaults outside that overlay remain unchanged. Before compact v2 writes can be enabled on a rolling deployment, **all Hub instances must support reading both v1 and v2 receipts**.
+## Launcher and benchmark
 
-Inspect effective Compose settings with `make obs-config` (golden lab) or `pwsh -NoProfile -File scaling/observability/compose.ps1 @compose config` (manual lab). Make and PowerShell share `scaling/observability/golden.mk` and may override local `.env` values.
+| Setting / command | Value |
+| --- | --- |
+| `make ups-4` / `make ups-16` | Actual processor replica count |
+| `OBS_PROCESSOR_COUNT` | Resolved obs command model, default 16; use 4 for smaller lab |
+| `OBS_ENV_FILE` | scaling/observability/.env |
+| `OWNER_PROJECT` | Worktree-derived project unless explicitly set |
+| `OWNER_RESULTS` | artifacts/owner-recovery |
+| `OWNER_PYTHON` | python; choose python3 if needed |
+| `K6_POLICY_MODE` | unordered; partition is alternative |
+| `obs-test-light` | 100 workflows / 10 VUs |
+| `obs-test-4k` | 4000 / 100 |
+| `obs-test` | 16000 / 200 / 1800s |
+| `WFC_WORKER_PUBLIC_PORT` | 5443 by default |
 
-Full authority: [Current runtime settings](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/current-runtime.md) and [actual Makefile](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/Makefile).
+Review effective configuration with `make obs-config OBS_PROCESSOR_COUNT=4`. Its output includes lab credentials; redact before sharing. Keep CI-only fault variables unset during normal operation. The experimental direct-continuation flag is enabled by default; the separate completion fast-path flag is also enabled.
+
+[Connectivity](../architecture/connectivity.md) · [Performance controls](../operations/performance-tuning.md)

@@ -63,6 +63,8 @@ No database migrations or workflow semantics are changed by this promotion.
 | SQL metrics sampler / legacy task SSE / capacity fanout | false / false / false |
 | Observability | Grafana, Prometheus, Tempo, Loki, OTLP, PostgreSQL exporter, monitor |
 
+The owner-recovery overlay also enables all four native commit A–D flags by default. The processor registers policy-benchmark definitions only; the normal benchmark is the routed policy workload.
+
 ## Runtime topology
 
 ```mermaid
@@ -117,8 +119,7 @@ Hub crash 60.66s, Hub graceful 67.76s, worker crash 59.86s, worker graceful
 times including lease expiry, not connection reconnect latency or an SLO.
 The historical measurements used zero-grace Docker stop for crash injection.
 CI 47665191375 exposed a SIGTERM/forced-kill race, so the lifecycle tests
-now use direct SIGKILL for abrupt crashes; rerun before treating the new
-harness as verified. Graceful workers cancel cooperatively; bounded drain
+now use direct SIGKILL for abrupt crashes; the corrected harness passed all nine jobs in [CI 47667045451](https://github.com/thanhhaictld/workflow-core/actions/runs/47667045451). The latest golden runtime CI [47668157066](https://github.com/thanhhaictld/workflow-core/actions/runs/47668157066) also passed all nine jobs. Graceful workers cancel cooperatively; bounded drain
 and explicit safe task handoff are future work. At-least-once external business effects require
 downstream idempotency. Sustained 16k throughput, database HA, production
 authorization and certificate rotation remain separate validation work.

@@ -1,41 +1,37 @@
-> [Distributed Hub overview](../index.md) · [Learning path](../learning-path.md)
+# Troubleshooting the golden runtime
 
-# Troubleshooting, cleanup and further reading
+Start with `make obs-ps OBS_PROCESSOR_COUNT=4` and `make obs-logs OBS_PROCESSOR_COUNT=4` (use 16 or the actual project as appropriate). Inspect effective config with `make obs-config`; do not share raw secrets.
 
-## Troubleshooting and cleanup
-
-| Symptom | Check first |
+| Symptom | What to check |
 | --- | --- |
-| No workflow definition | Is the Provisioner/processor started and did it register the requested **version**? |
-| `401` from Hub | Bearer token differs between caller and Hub |
-| `hub-lb` unavailable | Both Hub readiness checks, nginx startup, host port collision (`HUB_LB_PORT`) |
-| Workers connect but no tasks run | Trusted direct owner URLs, partition count, candidate matching, available credits, DB lease state |
-| More workers, less throughput | PostgreSQL pool/CPU, matching admission waits, task-claim contention, backlog p95 |
-| Retry duplicates external effect | Use the stable dispatch key for idempotency; leases provide **at-least-once**, not exactly-once side effects |
-| Two PostgreSQL nodes do not increase writes | Standby is read-only; all Hub claims and commits still hit the primary |
+| Missing worker-lb or private-network isolation | Run the golden launcher, not raw Compose; verify distributed profile and connectivity overlay |
+| Startup fails generating certificates | OpenSSL and Python installed; certificate mount directories accessible; OWNER_PYTHON correct |
+| TLS handshake fails | Expired lab cert, CA chain, hostname, PFX password and client cert; never disable validation |
+| Worker gets 401/403 | Worker bearer distinct from admin/peer credentials; correct listener and allowlisted method |
+| Management API blocked | Use private REST LB :5110; public worker listener intentionally rejects management routes |
+| Only one active gRPC lane | Both RPCs attach to the same live gateway; inspect TLS, session reconnect and proxy routing |
+| No assignments despite both streams | Registered versions, matching partitions, live logical owner topology, available slot credits and PostgreSQL admission |
+| Remote admissions stall | Private peer mTLS, trusted peer list, owner epoch, RPC latency and bounded per-session queue |
+| Direct continuation never granted | Flag enabled, routed activity workload, free workflow reservation, capability/version, current owner, eligible native wake; inspect fallback outcomes |
+| REST fallback increases | Inspect uncertain streamed operations and reconnects; heartbeat/registration/recovery REST is normal |
+| No onboarding/offboarding definition | Golden policy-only processor registers policy-benchmark definitions; use policy-unordered v1 |
+| Throughput drops with more processors | Compare DB pool/CPU, admission waits, remote dispatch, backlog, ACK and p99 |
+| Worker cannot resolve private Hub DNS | Expected in isolated mode; connect only to worker ingress |
+| Hub/worker stopped but task not immediately recovered | Matching-owner release differs from task lease expiry; see failover evidence |
+| Duplicate external effect | Use stable dispatch identity/downstream idempotency; durable fencing does not provide exactly-once effects |
+| CI crash test logs graceful stop | Use direct SIGKILL, not docker stop --time 0; scope witnesses to current process |
 
-```powershell
-# Stop Day 1 Hub and Provisioner via Ctrl+C in their terminals.
-pwsh -NoProfile -File scripts/dev.ps1 db-down      # retains Day 1 PostgreSQL volume
+## Confirm health
 
-# Stop Day 2 stack; retain PostgreSQL and telemetry volumes.
-pwsh -NoProfile -File scaling/observability/compose.ps1 @compose down
+Check the private management readiness endpoint and registered definitions. In Grafana expect one control and execution stream per connected processor, local/remote dispatch and direct grant activity during the policy workload. Run `make obs-test-light OBS_PROCESSOR_COUNT=4` before large benchmarks.
 
-# DANGEROUS: 'down -v' deletes named database/telemetry volumes.
-# Only use after backing up and explicitly deciding to discard lab data.
+If generated lab certificates expire, stop the named project, remove its generated certificate directory only, and restart. Do not delete the PostgreSQL volume merely to fix certificates.
+
+```bash
+make obs-down OBS_PROCESSOR_COUNT=4
+# Destructive, only for a disposable lab:
+# make obs-clean OBS_PROCESSOR_COUNT=4
 ```
 
-## Source map and next reading
 
-- [Current Hub runtime, matching ownership, SSE and failure semantics](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/current-runtime.md)
-- [Native fluent workflow authoring contract](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/hub-native-fluent-runtime.md)
-- [Current Compose stack and k6 guide](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/observability/README.md)
-- [Hub matching/claim SQL flow](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/hub-matching-claim-flow.md)
-- [Demand-aware claim admission and shared DB-pool protection](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/demand-aware-claim-admission.md)
-- [Native commit A–D optimization and benchmark report](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/native-commit-phased-optimization.md)
-- [Single vs batch completion transaction experiment](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/native-task-completion-batch-commit-experiment.md)
-- [Official PostgreSQL streaming replication documentation](https://www.postgresql.org/docs/17/warm-standby.html)
-
-> **GitHub rendering:** Mermaid diagrams render on GitHub repository Markdown pages. If publishing with GitHub Pages/Jekyll, configure Mermaid rendering in the Pages theme or substitute static diagrams.
-
-> **Finish line:** By the end of Day 1 you can deploy and inspect a real, durable native C# workflow. By the end of Day 2 you can scale Hub owners and processors, run a correct A/B benchmark, explain when batching trades latency for throughput, and distinguish database **high availability** from database **write scalability**.
+See [deployment](../operations/deployment.md), [connectivity](../architecture/connectivity.md), [failover](../operations/failover.md) and [configuration](configuration.md).

@@ -1,47 +1,65 @@
-# Deploy and observe the local Hub lab
+# Deploy and observe the golden lab
 
-Use this page after [Day 1](../tutorials/day-1-first-workflow.md). It describes a **local Docker Compose development environment**, not a production Kubernetes manifest.
+!!! important "Run the golden branch"
+    The Pages site is published from `master`; the validated runtime and launcher live on `experiment/distributed-connectivity`. Check out that branch before running these commands. The documentation publication does not promote runtime code to master.
 
-## Start the supported development preset
-
-From the repository root (GNU Make, PowerShell 7, Docker Compose, Python 3 and OpenSSL):
+Prerequisites: Git, Docker Compose v2, GNU Make, PowerShell 7, Python 3 and OpenSSL. All commands run from the repository root.
 
 ```bash
+git clone https://github.com/thanhhaictld/workflow-core.git
+cd workflow-core
+git fetch origin
+git switch experiment/distributed-connectivity
 make obs-setup
-# Change PG_PASSWORD and WFC_HUB_AUTH_TOKEN in scaling/observability/.env
+# Review local database/admin credentials in scaling/observability/.env.
 make ups-4
-make obs-test-light OBS_PROCESSOR_COUNT=4
+```
+
+
+## Lifecycle and sizing
+
+```bash
+make obs-config OBS_PROCESSOR_COUNT=4
 make obs-ps OBS_PROCESSOR_COUNT=4
 make obs-logs OBS_PROCESSOR_COUNT=4
-# make ups-16  # same profile, sixteen processors
+make obs-test-light OBS_PROCESSOR_COUNT=4
+make obs-test-4k OBS_PROCESSOR_COUNT=4
+make obs-test OBS_PROCESSOR_COUNT=4
+make obs-down OBS_PROCESSOR_COUNT=4
+# Start same configuration with more processors:
+make ups-16
 ```
 
-This preset uses two Hub instances, four matching partitions, one PostgreSQL 17 primary, four or sixteen processor containers, an embedded scheduler, distributed gRPC with direct continuation, mTLS worker ingress and the OpenTelemetry / Grafana stack. The Make target exports matching/admission flags, so inspect them with `make obs-config` rather than assuming the `.env` file is the complete effective config.
+The light, 4k and full workloads are 100/10, 4000/100 and 16000/200 workflows/VUs respectively. Full timeout: 1800 seconds. The default workload is `K6_POLICY_MODE=unordered`; `partition` is a separate control. Results default to `artifacts/owner-recovery`. `obs-config` may include secrets: do not upload its raw output.
 
-The canonical profile is `scaling/observability/golden.mk`. The older manual two-processor [Day 2 lab](../tutorials/day-2-multi-hub.md) is an owner-directed SSE comparison control.
+Direct PowerShell equivalent: `pwsh -NoProfile -File scripts/owner-recovery.ps1 up -Processors 4`. Both launchers load [Canonical profile](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/observability/golden.mk). Raw Compose and scripts/dev.ps1 are compatibility labs, not the full golden topology.
 
-## Observe the system
+## Service endpoints and observability
 
-| Local service | URL / signal |
+| Service | Default lab endpoint |
 | --- | --- |
-| Hub A REST/health | `http://127.0.0.1:5100/health/ready` |
-| Two-Hub load balancer | `http://127.0.0.1:5110/health/ready` |
-| Worker mTLS ingress | `https://localhost:5443` (requires lab client certificate) |
-| Grafana | `http://127.0.0.1:3001` |
-| Prometheus | `http://127.0.0.1:9090` |
-| Next.js workflow monitor | `http://127.0.0.1:3002` |
+| Private management LB | http://127.0.0.1:5110 |
+| Worker ingress | https://localhost:5443 (mTLS required) |
+| Grafana | http://localhost:3001 |
+| Prometheus | http://localhost:9090 |
+| Workflow monitor | http://localhost:3002 |
+| Collector scrape | http://localhost:9464 |
 
-Ports may be overridden by the lab's environment file or owner-recovery launcher. Inspect `make obs-config` and `make obs-ps` for the actual host mapping.
+| Signal | PromQL / panel |
+| --- | --- |
+| Active control/execution RPCs | `sum by (lane) (workflow_hub_grpc_worker_streams)` |
+| Local vs remote admission | `sum by (path,operation) (rate(workflow_hub_connectivity_dispatch_total[1m]))` |
+| Direct continuation outcomes | `sum by (outcome) (rate(workflow_hub_direct_continuation_outcomes_total[1m]))` |
+| Direct grants received | `sum(rate(workflow_hub_grpc_worker_direct_grants_total[1m]))` |
+| Streamed operations | `sum by (operation) (rate(workflow_hub_grpc_worker_operations_total[1m]))` |
+| REST fallback | `sum by (operation) (rate(workflow_hub_grpc_worker_fallbacks_total[1m]))` |
 
-Useful dashboards: durable workflow backlog, ready-work age, matching and admission rates, worker credits, PostgreSQL CPU/WAL and locks, p95/p99 schedule-to-start and completion. Use **per-cohort before/after counters** to attribute database cost.
+Also track backlog, lease expiry, SQL CPU/WAL/pool waits, schedule-to-start and workflow p95/p99. The bundled Grafana runtime dashboard and PostgreSQL dashboard include the existing metrics; Tempo and Loki support traces/logs. Compare cohort deltas, not cumulative lifetime totals.
 
-## Security and cleanup
+## Certificates and cleanup
 
-Only Hub infrastructure receives `WFC_PG`; processors get the worker HTTPS URL, scoped lab token and mTLS certificate. The launcher provisions disposable certificates automatically. The local `.env.example` passwords are **not production credentials**, and the sample's HTTP transport is for loopback/isolated networks only. Use a secret manager, authenticated TLS and tenant isolation in a real deployment.
+Lab certificates are generated beneath `artifacts/connectivity-certs/<project>` (never commit private keys). They are disposable 30-day credentials. To regenerate expired lab credentials, stop that project and remove only its certificate directory before starting again. See [security boundary](../architecture/connectivity.md).
 
-```bash
-make obs-down    # stop; retain named PostgreSQL/telemetry volumes
-# make obs-clean # destructive: deletes the lab's persistent volumes
-```
+Use `OWNER_PROJECT` consistently if running a named lab and choose nonconflicting ports for concurrent labs. `make obs-down` retains volumes. `make obs-clean` deliberately removes persistent Compose volumes: use only when data loss is intended.
 
-For current failure semantics and operational guardrails, consult the [engineering runbook](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/current-runtime.md) and [production-readiness checklist](https://github.com/thanhhaictld/workflow-core/blob/thanhhaictld/hub-memory-candidates-luna/scaling/docs/production-readiness.md).
+[Lifecycle recovery](failover.md) · [Troubleshooting](../reference/troubleshooting.md)
