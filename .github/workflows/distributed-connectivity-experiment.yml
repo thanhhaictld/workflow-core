@@ -37,6 +37,13 @@ jobs:
       OBS_PROCESSOR_COUNT: ${{ matrix.processors }}
     steps:
       - uses: actions/checkout@v4
+      - name: Confirm Make and PowerShell resolve the same golden configuration
+        run: |
+          set -euo pipefail
+          env -u WFC_HUB_TRANSPORT -u WFC_HUB_CONNECTIVITY_MODE -u WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION make obs-config > /tmp/golden-make.yaml
+          env -u WFC_HUB_TRANSPORT -u WFC_HUB_CONNECTIVITY_MODE -u WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION pwsh -NoProfile -File scripts/owner-recovery.ps1 config -Project "$OWNER_PROJECT" -EnvFile "$OBS_ENV_FILE" -Processors "$OBS_PROCESSOR_COUNT" -Results "$OWNER_RESULTS" -Python "$OWNER_PYTHON" > /tmp/golden-pwsh.yaml
+          # Config contains lab credentials; don't upload or print a diff.
+          cmp -s /tmp/golden-make.yaml /tmp/golden-pwsh.yaml || { echo "Golden launcher configuration mismatch"; exit 1; }
       - name: Start baseline without explicit transport flags
         run: env -u WFC_HUB_TRANSPORT -u WFC_HUB_CONNECTIVITY_MODE -u WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION make ups-${{ matrix.processors }}
       - name: Verify private network isolation and mTLS

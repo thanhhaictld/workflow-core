@@ -1,8 +1,10 @@
-# Distributed connectivity experiment
+# Distributed connectivity — selected golden state
 
 Base: experiment/grpc-dual-stream at b6f209364efba26bde255c091362a8d80b38ea41.
-Validated functional baseline: 0a360f14fee57a558d9b48497a9432a3bdaab1b1
-(CI run 47648013119, all eight jobs passed).
+Validated golden state: 9df61660da1d6309a876ba2f59c06ca40e1ab476
+([CI run 47653601267](https://github.com/thanhhaictld/workflow-core/actions/runs/47653601267),
+all nine jobs passed, including four and sixteen processors and six lifecycle faults).
+The selected state is now the default launch configuration. See [golden state](golden-state.md).
 
 Both startup targets now share the same baseline, including distributed gRPC,
 direct continuation, two Hubs, four matching partitions, 8 workflow and
@@ -74,7 +76,7 @@ kills the exact connectivity gateway after a remote committed lease before
 delivery. Two additional crash tests reuse direct-continuation scenarios.
 Tests require recovery with a newer task epoch, stale heartbeat rejection and
 no incomplete/duplicate durable workflow events. Performance is not yet
-measured. The owner-directed baseline and SSE remain untouched by default.
+measured. Owner-directed gRPC and SSE remain explicit comparison controls.
 
 ## Lifecycle fault matrix
 

@@ -36,7 +36,8 @@ Owner recovery on the existing observability stack:
 
 Create the env file with make obs-setup. Additional tasks are available directly:
   pwsh -NoProfile -File scripts/owner-recovery.ps1 smoke-test
-  pwsh -NoProfile -File scripts/owner-recovery.ps1 fault-test
+  # Legacy candidate/SSE fault-test requires explicit SSE + owner mode.
+  # The default distributed gRPC lifecycle suite is in GitHub Actions.
 Use -Processors, -ComposeFile, -EnvFile, and other script parameters as needed.
 '@
     exit 0
@@ -51,6 +52,20 @@ if ($Task -eq 'setup') {
     exit 0
 }
 if (!(Test-Path -LiteralPath $EnvFile)) { throw 'Run make obs-setup first' }
+# Same literal defaults as GNU Make. Preserve explicit environment overrides.
+$profilePath = Join-Path $root 'scaling/observability/golden.mk'
+$profileCount = 0
+foreach ($line in Get-Content -LiteralPath $profilePath) {
+    if ($line -match '^\$\(GOLDEN_TARGETS\): export ([A-Z0-9_]+) \?= (.*)$') {
+        $name = $Matches[1]
+        $value = $Matches[2]
+        if ($null -eq [Environment]::GetEnvironmentVariable($name, 'Process')) {
+            [Environment]::SetEnvironmentVariable($name, $value, 'Process')
+        }
+        $profileCount++
+    }
+}
+if ($profileCount -lt 30) { throw 'Invalid or incomplete golden.mk profile' }
 $baseFile = (Resolve-Path -LiteralPath $ComposeFile).Path
 if (!$Project) {
     # Same worktree identity as scaling/observability/compose.ps1: one runtime stack.
@@ -71,6 +86,7 @@ if ($PortBase) {
     $env:HUB_PORT = "$PortBase"
     $env:HUB2_PORT = "$($PortBase + 1)"
     $env:HUB_LB_PORT = "$($PortBase + 10)"
+    $env:WFC_WORKER_PUBLIC_PORT = "$($PortBase + 11)"
     $env:GRAFANA_PORT = "$($PortBase + 20)"
     $env:MONITOR_PORT = "$($PortBase + 21)"
     $env:PROMETHEUS_PORT = "$($PortBase + 30)"
