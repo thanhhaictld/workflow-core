@@ -1,7 +1,7 @@
 {
   "id": null,
   "uid": "workflow-hub-otel",
-  "title": "Workflow Hub \u00e2\u20ac\u00a2 Stress Test & Runtime",
+  "title": "Workflow Hub â€¢ Stress Test & Runtime",
   "tags": [
     "workflow-core",
     "otel",
@@ -11,7 +11,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 41,
-  "version": 3,
+  "version": 4,
   "editable": false,
   "refresh": "5s",
   "time": {
@@ -24,27 +24,47 @@
         "name": "service",
         "label": "Service name",
         "type": "query",
-        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
         "definition": "label_values(dotnet_process_cpu_count, service_name)",
-        "query": { "query": "label_values(dotnet_process_cpu_count, service_name)", "refId": "StandardVariableQuery" },
+        "query": {
+          "query": "label_values(dotnet_process_cpu_count, service_name)",
+          "refId": "StandardVariableQuery"
+        },
         "includeAll": true,
         "allValue": ".*",
         "multi": false,
         "refresh": 1,
-        "current": { "selected": true, "text": "All", "value": ".*" }
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": ".*"
+        }
       },
       {
         "name": "instance",
         "label": "Service instance ID",
         "type": "query",
-        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
         "definition": "label_values(dotnet_process_cpu_count{service_name=~\"$service\"}, service_instance_id)",
-        "query": { "query": "label_values(dotnet_process_cpu_count{service_name=~\"$service\"}, service_instance_id)", "refId": "StandardVariableQuery" },
+        "query": {
+          "query": "label_values(dotnet_process_cpu_count{service_name=~\"$service\"}, service_instance_id)",
+          "refId": "StandardVariableQuery"
+        },
         "includeAll": true,
         "allValue": ".*",
         "multi": false,
         "refresh": 1,
-        "current": { "selected": true, "text": "All", "value": ".*" }
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": ".*"
+        }
       }
     ]
   },
@@ -122,7 +142,12 @@
         "h": 5
       },
       "targets": [
-        {"refId": "A", "expr": "sum(db_client_connections_usage{service_name=\"workflow-hub\",state=\"used\"})", "legendFormat": "", "range": true}
+        {
+          "refId": "A",
+          "expr": "sum(db_client_connections_usage{service_name=\"workflow-hub\",state=\"used\"})",
+          "legendFormat": "",
+          "range": true
+        }
       ],
       "fieldConfig": {
         "defaults": {
@@ -208,7 +233,12 @@
         "h": 5
       },
       "targets": [
-        {"refId": "A", "expr": "sum(workflow_hub_worker_inflight{task_kind=\"activity\"})", "legendFormat": "", "range": true}
+        {
+          "refId": "A",
+          "expr": "sum(workflow_hub_worker_inflight{task_kind=\"activity\"})",
+          "legendFormat": "",
+          "range": true
+        }
       ],
       "fieldConfig": {
         "defaults": {
@@ -236,7 +266,7 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "Memory usage \u00e2\u20ac\u201d Hub and worker processes",
+      "title": "Memory usage â€” Hub and worker processes",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -287,7 +317,7 @@
     {
       "id": 6,
       "type": "timeseries",
-      "title": "Managed heap \u00e2\u20ac\u201d Hub and workers",
+      "title": "Managed heap â€” Hub and workers",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -549,9 +579,24 @@
         "h": 8
       },
       "targets": [
-        {"refId": "A", "expr": "sum(rate(workflow_hub_tasks_claimed_total[1m])) or sum(rate(workflow_hub_candidate_leased_total[1m]))", "legendFormat": "Leases/s", "range": true},
-        {"refId": "B", "expr": "sum(rate(workflow_hub_sse_tasks_dispatched_total[1m]))", "legendFormat": "Push assignments/s", "range": true},
-        {"refId": "C", "expr": "sum(rate(workflow_activities_completed_total[1m]))", "legendFormat": "Activity results/s", "range": true}
+        {
+          "refId": "A",
+          "expr": "sum(rate(workflow_hub_tasks_claimed_total[1m])) or sum(rate(workflow_hub_candidate_leased_total[1m]))",
+          "legendFormat": "Leases/s",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(workflow_hub_sse_tasks_dispatched_total[1m]))",
+          "legendFormat": "Push assignments/s",
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "sum(rate(workflow_activities_completed_total[1m]))",
+          "legendFormat": "Activity results/s",
+          "range": true
+        }
       ],
       "fieldConfig": {
         "defaults": {
@@ -597,8 +642,18 @@
         "h": 8
       },
       "targets": [
-        {"refId": "A", "expr": "sum by (service_instance_id, state) (db_client_connections_usage{service_name=\"workflow-hub\"})", "legendFormat": "{{service_instance_id}} {{state}}", "range": true},
-        {"refId": "B", "expr": "sum by (service_instance_id) (db_client_connections_pending_requests{service_name=\"workflow-hub\"})", "legendFormat": "{{service_instance_id}} waiters", "range": true}
+        {
+          "refId": "A",
+          "expr": "sum by (service_instance_id, state) (db_client_connections_usage{service_name=\"workflow-hub\"})",
+          "legendFormat": "{{service_instance_id}} {{state}}",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (service_instance_id) (db_client_connections_pending_requests{service_name=\"workflow-hub\"})",
+          "legendFormat": "{{service_instance_id}} waiters",
+          "range": true
+        }
       ],
       "fieldConfig": {
         "defaults": {
@@ -763,8 +818,18 @@
         "h": 8
       },
       "targets": [
-        {"refId": "A", "expr": "sum by (service_instance_id) (workflow_hub_sse_task_sessions{service_name=\"workflow-hub\"})", "legendFormat": "{{service_instance_id}} push", "range": true},
-        {"refId": "B", "expr": "sum by (service_instance_id) (workflow_hub_sse_connections{service_name=\"workflow-hub\"})", "legendFormat": "{{service_instance_id}} readiness", "range": true}
+        {
+          "refId": "A",
+          "expr": "sum by (service_instance_id) (workflow_hub_sse_task_sessions{service_name=\"workflow-hub\"})",
+          "legendFormat": "{{service_instance_id}} push",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (service_instance_id) (workflow_hub_sse_connections{service_name=\"workflow-hub\"})",
+          "legendFormat": "{{service_instance_id}} readiness",
+          "range": true
+        }
       ],
       "fieldConfig": {
         "defaults": {
@@ -861,8 +926,18 @@
         "h": 8
       },
       "targets": [
-        {"refId": "A", "expr": "histogram_quantile(0.95, sum by (le) (rate(workflow_hub_candidate_admission_seconds_bucket[2m])))", "legendFormat": "Candidate admission p95", "range": true},
-        {"refId": "B", "expr": "histogram_quantile(0.95, sum by (le, claim_strategy) (rate(workflow_hub_claim_duration_seconds_bucket{claim_strategy!=\"candidate\"}[2m])))", "legendFormat": "{{claim_strategy}} p95", "range": true}
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(workflow_hub_candidate_admission_seconds_bucket[2m])))",
+          "legendFormat": "Candidate admission p95",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le, claim_strategy) (rate(workflow_hub_claim_duration_seconds_bucket{claim_strategy!=\"candidate\"}[2m])))",
+          "legendFormat": "{{claim_strategy}} p95",
+          "range": true
+        }
       ],
       "fieldConfig": {
         "defaults": {
@@ -959,7 +1034,12 @@
         "h": 8
       },
       "targets": [
-        {"refId": "A", "expr": "histogram_quantile(0.95, sum by (le,http_route) (rate(http_server_request_duration_seconds_bucket{service_name=\"workflow-hub\",http_route!~\"/api/hub/workers/(.*/)?events\"}[2m])))", "legendFormat": "{{http_route}}", "range": true}
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le,http_route) (rate(http_server_request_duration_seconds_bucket{service_name=\"workflow-hub\",http_route!~\"/api/hub/workers/(.*/)?events\"}[2m])))",
+          "legendFormat": "{{http_route}}",
+          "range": true
+        }
       ],
       "fieldConfig": {
         "defaults": {
@@ -1556,8 +1636,18 @@
         "h": 8
       },
       "targets": [
-        {"refId": "A", "expr": "sum(rate(workflow_hub_candidate_batch_fill_sum[2m])) / (sum(rate(workflow_hub_candidate_leased_total[2m])) > 0)", "legendFormat": "Candidate reservations / lease", "range": true},
-        {"refId": "B", "expr": "sum(rate(workflow_hub_claim_candidates_scanned_sum[2m])) / (sum(rate(workflow_hub_claim_tasks_returned_sum[2m])) > 0)", "legendFormat": "Compatibility candidates scanned / lease", "range": true}
+        {
+          "refId": "A",
+          "expr": "sum(rate(workflow_hub_candidate_batch_fill_sum[2m])) / (sum(rate(workflow_hub_candidate_leased_total[2m])) > 0)",
+          "legendFormat": "Candidate reservations / lease",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(workflow_hub_claim_candidates_scanned_sum[2m])) / (sum(rate(workflow_hub_claim_tasks_returned_sum[2m])) > 0)",
+          "legendFormat": "Compatibility candidates scanned / lease",
+          "range": true
+        }
       ],
       "fieldConfig": {
         "defaults": {
@@ -1669,58 +1759,160 @@
       "id": 33,
       "type": "timeseries",
       "title": "Durable activity completions / second",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "x": 12, "y": 125, "w": 12, "h": 8 },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 125,
+        "w": 12,
+        "h": 8
+      },
       "targets": [
-        { "refId": "A", "expr": "sum(rate(workflow_activities_completed_total[5m]))", "legendFormat": "completed", "range": true }
+        {
+          "refId": "A",
+          "expr": "sum(rate(workflow_activities_completed_total[5m]))",
+          "legendFormat": "completed",
+          "range": true
+        }
       ],
-      "fieldConfig": { "defaults": { "unit": "ops", "custom": { "spanNulls": false } }, "overrides": [] }
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      }
     },
     {
       "id": 41,
       "type": "timeseries",
       "title": "Candidate registry occupancy",
       "description": "Current in-process candidate credits, reservations and cached task metadata. These process-wide gauges are not task completion counts.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "x": 0, "y": 117, "w": 12, "h": 8 },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 117,
+        "w": 12,
+        "h": 8
+      },
       "targets": [
-        { "refId": "A", "expr": "workflow_hub_candidate_credits{service_name=\"workflow-hub\"}", "legendFormat": "{{service_instance_id}} credits", "range": true },
-        { "refId": "B", "expr": "workflow_hub_candidate_reservations{service_name=\"workflow-hub\"}", "legendFormat": "{{service_instance_id}} reservations", "range": true },
-        { "refId": "C", "expr": "workflow_hub_candidate_entries{service_name=\"workflow-hub\"}", "legendFormat": "{{service_instance_id}} cached entries", "range": true }
+        {
+          "refId": "A",
+          "expr": "workflow_hub_candidate_credits{service_name=\"workflow-hub\"}",
+          "legendFormat": "{{service_instance_id}} credits",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "workflow_hub_candidate_reservations{service_name=\"workflow-hub\"}",
+          "legendFormat": "{{service_instance_id}} reservations",
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "workflow_hub_candidate_entries{service_name=\"workflow-hub\"}",
+          "legendFormat": "{{service_instance_id}} cached entries",
+          "range": true
+        }
       ],
-      "fieldConfig": { "defaults": { "unit": "short", "custom": { "spanNulls": false } }, "overrides": [] }
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      }
     },
     {
       "id": 42,
       "type": "timeseries",
       "title": "Candidate registry memory estimate",
       "description": "Estimated managed bytes charged to candidate metadata, credits, and in-flight database pages.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "x": 12, "y": 117, "w": 12, "h": 8 },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 117,
+        "w": 12,
+        "h": 8
+      },
       "targets": [
-        { "refId": "A", "expr": "workflow_hub_candidate_bytes{service_name=\"workflow-hub\"}", "legendFormat": "{{service_instance_id}}", "range": true }
+        {
+          "refId": "A",
+          "expr": "workflow_hub_candidate_bytes{service_name=\"workflow-hub\"}",
+          "legendFormat": "{{service_instance_id}}",
+          "range": true
+        }
       ],
-      "fieldConfig": { "defaults": { "unit": "bytes", "custom": { "spanNulls": false } }, "overrides": [] }
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      }
     },
     {
       "id": 43,
       "type": "timeseries",
       "title": "Candidate credit capacity fallback rate",
       "description": "Rate of candidate acquisitions that could not reserve one bounded credit and used the existing owner-fenced claim fallback.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "x": 0, "y": 125, "w": 12, "h": 8 },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 125,
+        "w": 12,
+        "h": 8
+      },
       "targets": [
-        {"refId": "A", "expr": "sum(rate(workflow_hub_candidate_capacity_fallbacks_total[5m])) or 0 * count(workflow_hub_candidate_entries{service_name=\"workflow-hub\"})", "legendFormat": "fallbacks/s", "range": true}
+        {
+          "refId": "A",
+          "expr": "sum(rate(workflow_hub_candidate_capacity_fallbacks_total[5m])) or 0 * count(workflow_hub_candidate_entries{service_name=\"workflow-hub\"})",
+          "legendFormat": "fallbacks/s",
+          "range": true
+        }
       ],
-      "fieldConfig": { "defaults": { "unit": "ops", "custom": { "spanNulls": false } }, "overrides": [] }
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      }
     },
     {
       "id": 44,
       "type": "state-timeline",
       "title": "CPU utilization by service instance",
       "description": "X is time; each row is a service.name / service.instance.id pair; block color represents the one-minute average process CPU percentage of the processor count visible to .NET. Select Service name and Service instance ID above to focus one Hub or worker process.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "x": 0, "y": 181, "w": 24, "h": 12 },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 181,
+        "w": 24,
+        "h": 12
+      },
       "targets": [
         {
           "refId": "A",
@@ -1734,14 +1926,28 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percent",
-          "color": { "mode": "thresholds" },
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 50 },
-              { "color": "orange", "value": 75 },
-              { "color": "red", "value": 90 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 50
+              },
+              {
+                "color": "orange",
+                "value": 75
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
             ]
           }
         },
@@ -1749,11 +1955,130 @@
       },
       "options": {
         "alignValue": "center",
-        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": false },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
+        },
         "mergeValues": false,
         "rowHeight": 0.9,
         "showValue": "never",
-        "tooltip": { "mode": "single", "sort": "none" }
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 45,
+      "type": "timeseries",
+      "title": "Direct continuation grant / fallback rate",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 193,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (rate(workflow_hub_direct_continuation_outcomes_total[1m]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 46,
+      "type": "timeseries",
+      "title": "Direct reservation offers / skips",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 193,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (rate(workflow_hub_direct_continuation_offers_total[1m]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 47,
+      "type": "timeseries",
+      "title": "Direct grants / all activity completions (%)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 201,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * sum(rate(workflow_hub_direct_continuation_outcomes_total{outcome=\"granted\"}[1m])) / clamp_min(sum(rate(workflow_activities_completed_total[1m])), 0.001)",
+          "legendFormat": "grants / activity completions"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 48,
+      "type": "timeseries",
+      "title": "Direct reservation outcomes over selected range",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 201,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (increase(workflow_hub_direct_continuation_offers_total[$__range]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
       }
     }
   ],

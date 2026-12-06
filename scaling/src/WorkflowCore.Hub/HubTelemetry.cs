@@ -45,6 +45,7 @@ public static class HubTelemetry
         Meter.CreateHistogram<double>("workflow_hub_timer_batch_duration_seconds", "s");
     public static readonly Counter<long> TimerSchedulerErrors =
         Meter.CreateCounter<long>("workflow_hub_timer_scheduler_errors", "{error}");
+    public static readonly Counter<long> DirectContinuationOffers=Meter.CreateCounter<long>("workflow_hub_direct_continuation_offers");
     public static readonly Counter<long> DirectContinuationOutcomes=Meter.CreateCounter<long>("workflow_hub_direct_continuation_outcomes");
     public static readonly Counter<long> ActivitiesCompleted = Meter.CreateCounter<long>("workflow_activities_completed");
     public static readonly Counter<long> TasksClaimed =

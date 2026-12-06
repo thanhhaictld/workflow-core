@@ -409,11 +409,16 @@ internal sealed class HubPushProcessor(
         {
             if(options.WorkflowConcurrency<2 || task.WorkflowId is null || _direct.Count!=0 ||
                 _grants.Values.Where(g=>g.Offer.Recovery.Grant.Kind==HubPushTaskKind.Workflow).Sum(g=>g.Reserved)>=options.WorkflowConcurrency ||
-                !workflows.Capabilities.Any(c=>c.HubId==task.HubId && c.Tasks.Any(t=>t.TaskType=="__native_workflow__")))return null;
+                !workflows.Capabilities.Any(c=>c.HubId==task.HubId && c.Tasks.Any(t=>t.TaskType=="__native_workflow__")))
+            {
+                HubTelemetry.DirectContinuationOffers.Add(1,new KeyValuePair<string,object?>("outcome","skipped"));
+                return null;
+            }
             var id=Guid.NewGuid();var offer=new HubDirectContinuationRequest(id,state.Offer.Recovery);
             var reservation=new DirectReservation(new(task.Id,task.Epoch,result.WorkerId,id));
             var uri=new Uri(OwnerUrl(state.Offer.OwnerUrl),$"api/hub/tasks/{task.Id}/complete");
             _direct.Add(id,reservation);
+            HubTelemetry.DirectContinuationOffers.Add(1,new KeyValuePair<string,object?>("outcome","offered"));
             return new(result with {DirectContinuation=offer},uri,ack=>AcceptDirect(ack,reservation,task,offer,ct),()=>
             {
                 lock(_gate)reservation.RequestFinished=true;

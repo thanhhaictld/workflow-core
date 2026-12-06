@@ -97,3 +97,16 @@ end-to-end validation. The reserved slot can reduce normal matching capacity
 by one while activities run. Use Prometheus
 workflow_hub_direct_continuation_outcomes_total grouped by outcome to observe
 grants and fallbacks. Compare the same golden resources with the flag false.
+
+The standard Workflow Hub Stress Test & Runtime Grafana dashboard now includes
+direct grants/fallback rate, processor offer/skip rate, and direct grants as
+a fraction of all activity completions. Use `make obs-test-light` first,
+then `make obs-test` for the existing 16k policy workload. These are real SSE
+runtime tests, unlike the isolated persistence benchmark. Use the same
+OWNER_PROJECT and OWNER_PORT_BASE for each start/test pair; restart only
+after all in-flight workflows finish before changing the flag. Restarting
+with make ups-16 preserves PostgreSQL and telemetry volumes. Do not clean
+between runs if reviewing history. The CI runtime matrix starts the exact
+golden stack, checks the flags in both hubs and all processors, runs the
+existing durable audit, and checks that completed direct leases exist only
+when enabled.

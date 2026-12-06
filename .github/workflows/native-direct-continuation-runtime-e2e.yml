@@ -1,0 +1,71 @@
+name: Native direct continuation golden runtime E2E
+on:
+  push:
+    branches: ['experiment/native-direct-continuation']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build real Hub and processor
+        run: |
+          dotnet build scaling/src/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release --nologo
+          dotnet build scaling/sample/offboarding/WorkflowCore.Offboarding.Processor/WorkflowCore.Offboarding.Processor.csproj -c Release --nologo
+  golden-runtime:
+    needs: compile-runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        enabled: ['false', 'true']
+    env:
+      WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION: ${{ matrix.enabled }}
+      OWNER_PROJECT: wfc-direct-runtime
+      OBS_ENV_FILE: scaling/observability/.env.example
+      OWNER_PYTHON: python3
+      OWNER_RESULTS: artifacts/direct-runtime
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start complete golden stack (16 processors)
+        run: make ups-16 WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION="$WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION"
+      - name: Verify actual container flags and replica counts
+        run: |
+          set -euo pipefail
+          for service in hub hub-2 processor; do
+            ids=$(docker ps -q --filter "label=com.docker.compose.project=$OWNER_PROJECT" --filter "label=com.docker.compose.service=$service")
+            test -n "$ids"
+            if [ "$service" = processor ]; then test "$(wc -w <<<"$ids")" -eq 16; fi
+            for id in $ids; do
+              docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$id" | grep -Fx "WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=$WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION"
+            done
+          done
+      - name: Execute golden SSE workflow load and durable audit
+        run: make obs-test-light WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION="$WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION"
+      - name: Require real direct workflow leases only when enabled
+        run: |
+          set -euo pipefail
+          pg=$(docker ps -q --filter "label=com.docker.compose.project=$OWNER_PROJECT" --filter label=com.docker.compose.service=postgres)
+          count=$(docker exec "$pg" psql -U workflow -d workflow -Atc "SELECT count(*) FROM wfc_scale.hub_task WHERE task_type='__native_workflow__' AND state=2 AND last_owner LIKE 'direct:%'")
+          echo "Completed direct continuation tasks: $count"
+          if [ "$WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION" = true ]; then test "$count" -gt 0; else test "$count" = 0; fi
+          mkdir -p artifacts/direct-runtime
+          echo "$count" > artifacts/direct-runtime/direct-grants.txt
+      - name: Print diagnostics
+        if: failure()
+        run: make obs-logs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: direct-runtime-${{ matrix.enabled }}
+          path: artifacts/direct-runtime/
+      - name: Cleanup
+        if: always()
+        run: make obs-clean
