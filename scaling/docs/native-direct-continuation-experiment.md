@@ -45,3 +45,30 @@ pwsh -NoProfile -File scripts/native-direct-continuation.ps1 -Count 16000 -Concu
 This still tests the persistence prototype only, not real processors,
 matching-owner fencing, live SSE, or Grafana. No change to the runtime
 feature flag or existing golden Make targets.
+
+## Persistent observability and repeated scenarios
+
+```sh
+make fast-path-ups
+make fast-path-obs-test-16k FAST_PATH_REPEAT=3 FAST_PATH_SCENARIO=concurrency16
+make fast-path-obs-test-16k FAST_PATH_REPEAT=3 FAST_PATH_CONCURRENCY=32 FAST_PATH_SCENARIO=concurrency32
+make fast-path-down
+```
+
+Grafana http://localhost:13001/d/workflow-fast-path (admin / local-grafana-change-this).
+Prometheus http://localhost:19090; OTLP 14318; Tempo 13200. Override using
+FAST_PATH_GRAFANA_PORT, FAST_PATH_PROMETHEUS_PORT, FAST_PATH_OTLP_PORT, FAST_PATH_TEMPO_PORT.
+Dedicated project wfc-fast-path inherits the same telemetry backends as ups-16,
+without launching Hub, processor, monitor or k6. Live traces (1% sampled workflow
+roots), arm logs and metrics use service workflow-fast-path-benchmark.
+Exact arm summaries are persisted in fast_path_bench.arm_result and in local
+JSON/Markdown/logs under FAST_PATH_RESULTS. Select scenario and run in the
+Fast-path experiment dashboard. Short runs may not have enough scrapes for
+rate graphs; the exact SQL table remains available. Prometheus retention 7d.
+Run scenarios sequentially; concurrent benchmarks would overlap DB stats.
+Database grows between repeated runs; clean only the dedicated project with
+make fast-path-clean (destructive to its history), or use a new project and
+different ports for fresh data. Down preserves volumes; up restores them.
+Observer CPU and SQL sampling add overhead: compare same-run arms, not the
+previous unobserved throughput. This is still the persistence prototype,
+not E2E offboarding or golden SSE worker execution.

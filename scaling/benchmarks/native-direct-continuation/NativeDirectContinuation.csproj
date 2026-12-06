@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/WorkflowCore.Hub/WorkflowCore.Hub.csproj" />
+    <ProjectReference Include="../../src/WorkflowCore.Hub.Telemetry/WorkflowCore.Hub.Telemetry.csproj" />
   </ItemGroup>
 </Project>

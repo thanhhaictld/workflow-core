@@ -106,3 +106,19 @@ fast-path-test-16k: FAST_PATH_COUNT := 16000
 
 fast-path-test fast-path-test-light fast-path-test-16k:
 	@$(PWSH) -NoProfile -File scripts/native-direct-continuation.ps1 -Count $(FAST_PATH_COUNT) -Concurrency $(FAST_PATH_CONCURRENCY) -Results "$(FAST_PATH_RESULTS)"
+
+# Persistent, isolated observability lab for the persistence prototype.
+FAST_PATH_PROJECT ?= wfc-fast-path
+FAST_PATH_REPEAT ?= 1
+FAST_PATH_SCENARIO ?= default
+FAST_PATH_GRAFANA_PORT ?= 13001
+FAST_PATH_PROMETHEUS_PORT ?= 19090
+FAST_PATH_OTLP_PORT ?= 14318
+FAST_PATH_TEMPO_PORT ?= 13200
+.PHONY: fast-path-ups fast-path-down fast-path-ps fast-path-logs fast-path-clean fast-path-obs-test fast-path-obs-test-16k
+fast-path-ups fast-path-down fast-path-ps fast-path-logs fast-path-clean:
+	@$(PWSH) -NoProfile -File scripts/native-direct-continuation-observability.ps1 -Action $(subst ups,up,$(patsubst fast-path-%,%,$@)) -Project "$(FAST_PATH_PROJECT)" -GrafanaPort $(FAST_PATH_GRAFANA_PORT) -PrometheusPort $(FAST_PATH_PROMETHEUS_PORT) -OtlpPort $(FAST_PATH_OTLP_PORT) -TempoPort $(FAST_PATH_TEMPO_PORT)
+
+fast-path-obs-test-16k: FAST_PATH_COUNT := 16000
+fast-path-obs-test fast-path-obs-test-16k:
+	@$(PWSH) -NoProfile -File scripts/native-direct-continuation-observability.ps1 -Action test -Project "$(FAST_PATH_PROJECT)" -Count $(FAST_PATH_COUNT) -Concurrency $(FAST_PATH_CONCURRENCY) -Results "$(FAST_PATH_RESULTS)" -OtlpPort $(FAST_PATH_OTLP_PORT) -Repeat $(FAST_PATH_REPEAT) -Scenario "$(FAST_PATH_SCENARIO)"

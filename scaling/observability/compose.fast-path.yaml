@@ -1,0 +1,26 @@
+# Dedicated benchmark stack, sharing the golden observability definitions.
+services:
+  postgres:
+    extends: { file: compose.yaml, service: postgres }
+    ports:
+      - "127.0.0.1::5432"
+  migrate:
+    extends: { file: compose.yaml, service: migrate }
+  otel-collector:
+    extends: { file: compose.yaml, service: otel-collector }
+  prometheus:
+    extends: { file: compose.yaml, service: prometheus }
+  postgres-process-exporter:
+    extends: { file: compose.yaml, service: postgres-process-exporter }
+  tempo:
+    extends: { file: compose.yaml, service: tempo }
+  loki:
+    extends: { file: compose.yaml, service: loki }
+  grafana:
+    extends: { file: compose.yaml, service: grafana }
+volumes:
+  hub_postgres:
+  hub_prometheus:
+  hub_tempo:
+  hub_loki:
+  hub_grafana:

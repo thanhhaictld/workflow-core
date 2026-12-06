@@ -1,0 +1,311 @@
+{
+  "uid": "workflow-fast-path",
+  "title": "Workflow Hub • Fast-path experiment",
+  "tags": [
+    "workflow-core",
+    "fast-path"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "5s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "scenario",
+        "label": "Scenario",
+        "type": "query",
+        "datasource": {
+          "type": "postgres",
+          "uid": "postgresql"
+        },
+        "query": "SELECT DISTINCT scenario FROM fast_path_bench.arm_result ORDER BY scenario",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "run",
+        "label": "Run",
+        "type": "query",
+        "datasource": {
+          "type": "postgres",
+          "uid": "postgresql"
+        },
+        "query": "SELECT DISTINCT run_id FROM fast_path_bench.arm_result WHERE scenario IN (${scenario:sqlstring}) ORDER BY run_id DESC",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Exact arm results — retained across runs",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgresql"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT run_id,scenario,arm,mode,workflow_count,concurrency,started_at,finished_at, round((result->>'throughputPerSecond')::numeric,3) AS \"throughputPerSecond\", round((result->>'p50Ms')::numeric,3) AS \"p50Ms\", round((result->>'p95Ms')::numeric,3) AS \"p95Ms\", round((result->>'p99Ms')::numeric,3) AS \"p99Ms\", round((result->>'pgCpuMsPerWorkflow')::numeric,3) AS \"pgCpuMsPerWorkflow\", round((result->>'walBytesPerWorkflow')::numeric,3) AS \"walBytesPerWorkflow\", round((result->>'pgTransactionsPerWorkflow')::numeric,3) AS \"pgTransactionsPerWorkflow\", round((result->>'pgBlockHitsPerWorkflow')::numeric,3) AS \"pgBlockHitsPerWorkflow\", round((result->>'granted')::numeric,3) AS \"granted\", round((result->>'fallback')::numeric,3) AS \"fallback\" FROM fast_path_bench.arm_result WHERE run_id IN (${run:sqlstring}) ORDER BY started_at DESC,arm"
+        }
+      ],
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Workflow completions/sec",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (mode,arm,benchmark_run_id) (rate(fast_path_completed_total{benchmark_run_id=~\"${run:regex}\"}[30s]))",
+          "legendFormat": "{{benchmark_run_id}} {{mode}} {{arm}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Cumulative completions",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 10,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (mode,arm,benchmark_run_id) (fast_path_completed_total{benchmark_run_id=~\"${run:regex}\"})",
+          "legendFormat": "{{benchmark_run_id}} {{mode}} {{arm}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "P95 latency",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95,sum by (le,mode,arm,benchmark_run_id) (rate(fast_path_latency_ms_bucket{benchmark_run_id=~\"${run:regex}\"}[30s])))",
+          "legendFormat": "{{benchmark_run_id}} {{mode}} {{arm}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "P99 latency",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 18,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.99,sum by (le,mode,arm,benchmark_run_id) (rate(fast_path_latency_ms_bucket{benchmark_run_id=~\"${run:regex}\"}[30s])))",
+          "legendFormat": "{{benchmark_run_id}} {{mode}} {{arm}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Direct grants / fallback",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (arm,benchmark_run_id) (fast_path_granted_total{benchmark_run_id=~\"${run:regex}\"})",
+          "legendFormat": "grant {{benchmark_run_id}} {{arm}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (arm,benchmark_run_id) (fast_path_fallback_total{benchmark_run_id=~\"${run:regex}\"})",
+          "legendFormat": "fallback {{benchmark_run_id}} {{arm}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "PostgreSQL process CPU",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * sum(rate(namedprocess_namegroup_cpu_seconds_total{job=\"postgres-process\",groupname=\"postgres\"}[1m]))",
+          "legendFormat": "{{benchmark_run_id}} {{mode}} {{arm}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "PostgreSQL transactions/sec",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(postgresql_commits_total[1m]))",
+          "legendFormat": "{{benchmark_run_id}} {{mode}} {{arm}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Npgsql connections",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (state,service_instance_id) (db_client_connections_usage{service_name=\"workflow-fast-path-benchmark\"})",
+          "legendFormat": "{{benchmark_run_id}} {{mode}} {{arm}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    }
+  ]
+}

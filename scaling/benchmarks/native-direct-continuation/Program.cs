@@ -24,6 +24,8 @@ string[] MetricNames=[
     "io_fsyncs","io_hits","io_read_time_ms","io_write_time_ms"
 ];
 var results=new List<object>();
+using var observation=new BenchmarkObservation();
+int armIndex=0;
 await Probes();
 await Run("control",32,false);
 await Run("direct",32,false);
@@ -81,6 +83,7 @@ async Task<HubLeasedTask> Claim(HubTaskStore tasks,string hub,CancellationToken 
 }
 async Task Run(string mode,int size,bool measured)
 {
+    var arm=measured?++armIndex:0;
     var prefix="direct-ab-"+Guid.NewGuid().ToString("N")+"-";
     var fixtures=await Seed(prefix,size);
     await Task.Delay(1200);
@@ -89,6 +92,8 @@ async Task Run(string mode,int size,bool measured)
     var latencies=new ConcurrentBag<double>();
     var errors=new ConcurrentQueue<string>();
     int success=0,granted=0;
+    var startedAt=DateTime.UtcNow;
+    if(measured)observation.Log($"START arm={arm} mode={mode} count={size} concurrency={concurrency}");
     var watch=Stopwatch.StartNew();
     await using(var tasks=new HubTaskStore(connection,Math.Max(20,concurrency+4)))
     {
@@ -98,12 +103,15 @@ async Task Run(string mode,int size,bool measured)
             try
             {
                 var started=Stopwatch.GetTimestamp();
+                using var trace=measured?observation.Start(mode,arm,item.Workflow):null;
+                bool directGranted=false;
                 HubLeasedTask lease;
                 if(mode=="direct")
                 {
                     var ack=await native.CompleteActivityWithExperimentalContinuationAsync(item.Task,"bench-worker",1,completion,Offer(item.Hub),ct);
                     Require(ack.Accepted,"Direct completion rejected");
-                    if(ack.Continuation is not null)Interlocked.Increment(ref granted);
+                    directGranted=ack.Continuation is not null;
+                    if(directGranted)Interlocked.Increment(ref granted);
                     lease=ack.Continuation??await Claim(tasks,item.Hub,ct);
                 }
                 else
@@ -118,7 +126,9 @@ async Task Run(string mode,int size,bool measured)
                     empty,"Complete",false,null,runtime.Inbox.Select(x=>x.Id).ToArray(),[],[],[]);
                 var committed=await native.CommitAsync(item.Workflow,request,ct);
                 Require(committed is not null && !committed.Replayed && committed.Revision==runtime.Revision+1,"Native continuation commit rejected");
-                latencies.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                var elapsed=Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                latencies.Add(elapsed);
+                if(measured)observation.Record(mode,arm,elapsed,directGranted);
                 Interlocked.Increment(ref success);
             }
             catch(Exception ex){errors.Enqueue(ex.ToString());}
@@ -143,7 +153,9 @@ async Task Run(string mode,int size,bool measured)
         pgTransactionsPerWorkflow=(after[0]-before[0])/size,
         pgBlockHitsPerWorkflow=(after[3]-before[3])/size,verified};
     results.Add(sample);
-    Console.WriteLine("RESULT "+JsonSerializer.Serialize(sample));
+    var json=JsonSerializer.Serialize(sample);
+    Console.WriteLine("RESULT "+json);
+    await observation.PersistAsync(unpooledConnection,arm,mode,size,concurrency,startedAt,json);
 }
 async Task<long[]> Verify(string prefix)
 {
