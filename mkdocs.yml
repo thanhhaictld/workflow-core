@@ -1,5 +1,5 @@
 site_name: Workflow Core | Distributed Hub
-site_description: Build, scale, and operate Workflow Core and the PostgreSQL-backed distributed Hub.
+site_description: Build, scale and operate the golden distributed gRPC Hub and the original Workflow Core runtime.
 site_url: https://thanhhaictld.github.io/workflow-core/
 repo_url: https://github.com/thanhhaictld/workflow-core
 repo_name: thanhhaictld/workflow-core
@@ -63,8 +63,11 @@ nav:
       - Architecture:
           - Runtime overview: distributed/architecture/index.md
           - Matching, leasing and gRPC: distributed/architecture/matching-and-leases.md
+          - Direct continuation (fast path): distributed/architecture/fast-path.md
+          - Distributed connectivity and mTLS: distributed/architecture/connectivity.md
       - Operations:
           - Deploy and observe: distributed/operations/deployment.md
+          - Durability and failover: distributed/operations/failover.md
           - Throughput tuning: distributed/operations/performance-tuning.md
           - GitHub Pages publishing: distributed/operations/github-pages.md
       - Reference:

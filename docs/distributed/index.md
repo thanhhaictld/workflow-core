@@ -1,42 +1,44 @@
 # Distributed Workflow Core Hub
 
-A **code-first .NET 10 workflow runtime** with distributed gRPC application hosts, PostgreSQL-authoritative task leasing and workflow history, and partition-owned matching. This is the distributed **Hub-native** path in this fork, not the original embedded `IWorkflowHost` runtime.
+The selected golden runtime is a **code-first .NET 10 orchestration engine with distributed dual-stream gRPC connectivity, partition-owned candidate matching, PostgreSQL fencing and atomic direct continuation**.
 
-## Golden development state
+!!! important "Run the golden branch"
+    The Pages site is published from `master`; the validated runtime and launcher live on `experiment/distributed-connectivity`. Check out that branch before running these commands. The documentation publication does not promote runtime code to master.
 
-`make obs-setup` then `make ups-4` starts the validated distributed gRPC lab;
-`make ups-16` uses the same settings with sixteen processors.
-All nine jobs in [golden CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47667045451)
-passed, including network isolation, mTLS and six lifecycle failures. The golden code lives on `experiment/distributed-connectivity`; publishing this documentation does not merge the runtime into master.
-[Golden-state record](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/docs/golden-state.md).
+```bash
+git clone https://github.com/thanhhaictld/workflow-core.git
+cd workflow-core
+git fetch origin
+git switch experiment/distributed-connectivity
+make obs-setup
+# Review local database/admin credentials in scaling/observability/.env.
+make ups-4
+```
+
+[![Golden runtime architecture](../assets/architecture/golden-topology.png)](../assets/architecture/golden-topology.png)
+
+Two Hubs, four matching partitions, four or sixteen processors (8 workflow and 8 activity slots each), a shared writable PostgreSQL primary, full telemetry. Both launch sizes load the same [Canonical profile](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/observability/golden.mk); there are no required transport flags.
+
+[Latest verified runtime CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47668157066) (9/9 jobs passed), including the [corrected direct-SIGKILL suite](https://github.com/thanhhaictld/workflow-core/actions/runs/47667045451).
 
 ## Choose a starting point
 
-| Goal | Start here |
+| Goal | Guide |
 | --- | --- |
-| Run a real workflow from an empty laptop | [Day 1: first durable workflow](tutorials/day-1-first-workflow.md) |
-| Add a second Hub and scale processor replicas | [Day 2: two Hubs](tutorials/day-2-multi-hub.md) |
-| Tune throughput without hiding p95/p99 regressions | [Day 2: batching](tutorials/day-2-batching.md) |
-| Understand one versus two PostgreSQL nodes | [Day 2: database topologies](tutorials/day-2-postgresql.md) |
-| Understand matching, fencing and recovery | [Runtime architecture](architecture/index.md) |
-| Bring up the full lab or monitor it | [Deploy and observe](operations/deployment.md) |
-| Find environment variables and benchmark controls | [Configuration reference](reference/configuration.md) |
+| Execute your first real workflow | [Day 1](tutorials/day-1-first-workflow.md) |
+| Scale from 4 to 16 processors | [Day 2: multi-Hub](tutorials/day-2-multi-hub.md) |
+| Understand execution, matching and fencing | [Architecture](architecture/index.md) |
+| Understand why the fast path reduces round trips | [Fast-path continuation](architecture/fast-path.md) |
+| Connect workers outside the private network | [Connectivity](architecture/connectivity.md) |
+| Deploy, monitor and diagnose | [Operations](operations/deployment.md) |
+| Recover from crashes and graceful shutdown | [Failover](operations/failover.md) |
+| Measure throughput and latency | [Benchmark worksheet](tutorials/benchmark-worksheet.md) |
+| Inspect every golden flag | [Configuration reference](reference/configuration.md) |
 
-[Follow the two-day learning path](learning-path.md){ .md-button .md-button--primary }
+## Guarantees and boundaries
 
-## Runtime at a glance
+Matching candidates and notifications are advisory. The owner must commit a fenced lease before delivering any assignment. A direct continuation is also a committed, fenced lease; it is not speculative execution. Business handlers run on processors. Failed transport responses are reconciled without blindly replaying a business operation.
 
-[![Golden distributed gRPC architecture: remote processors, TLS passthrough, two active-active Hubs, PostgreSQL and observability](../assets/architecture/golden-topology.png)](../assets/architecture/golden-topology.png)
+The local lab verifies network isolation, mTLS and six lifecycle failures. It is not a production certification: the lab has one worker load balancer, shared lab credentials and a single PostgreSQL primary. Database HA, per-worker authorization and sustained-load performance must be validated separately. External effects are at least once.
 
-*Click the diagram to open the full-resolution PNG.*
-
-PostgreSQL is the **single lease and commit authority**. Matching buffers candidate metadata in Hub memory but cannot grant durable work without a PostgreSQL-fenced transaction. Business workflow code executes in a separate application/processor host with no PostgreSQL connection string.
-
-!!! warning "Lab and production boundaries"
-    The tutorial is a local development and benchmarking guide, **not a production deployment certification**. Two Hubs sharing a PostgreSQL primary are supported in the repository Compose overlays. A PostgreSQL standby requires separate HA provisioning and does not add another writable workflow database. Multi-primary workflow sharding is a future architecture proposal, not a supplied feature.
-
-## Original Workflow Core versus this fork
-
-The [Original Workflow Core](../getting-started.md) pages describe the embedded engine and providers. The Distributed Hub pages describe the distributed gRPC Hub runtime under `scaling/`. The two runtimes have different registration, execution and database boundaries; follow the appropriate documentation rather than mixing setup steps.
-
-See also the [repository's engineering documentation](reference/engineering-archive.md) for investigations and CI evidence.
+[Follow the learning path](learning-path.md){ .md-button .md-button--primary }
