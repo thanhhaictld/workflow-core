@@ -47,7 +47,7 @@ internal sealed record HubCandidateBatchResult(HubCandidateClaimStatus Status, I
 public sealed record HubEnqueueRequest(string HubId, string TaskType, int Version,
     JsonElement Payload, Guid? WorkflowId = null, string? IdempotencyKey = null);
 public sealed record HubTaskResultRequest(string WorkerId, long Epoch,
-    JsonElement Result);
+    JsonElement Result, [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] HubDirectContinuationRequest? DirectContinuation=null);
 public sealed record HubTaskHeartbeatRequest(string WorkerId, long Epoch);
 public sealed record HubTaskFailureRequest(string WorkerId, long Epoch,
     string Error, int RetryDelaySeconds = 2);
@@ -144,6 +144,9 @@ public sealed class HubTaskStore : IAsyncDisposable
     private readonly bool _indexedMatchingBucketClaimsEnabled;
     private readonly bool _splitBatchClaimCandidatesEnabled;
     internal NpgsqlDataSource DataSource => _dataSource;
+    // Nonblocking: a speculative direct claim must never delay ordinary completion.
+    internal bool TryEnterDirectAdmission() => _claimGate.Wait(0);
+    internal void ExitDirectAdmission() => _claimGate.Release();
 
     public HubTaskStore(string connectionString, int maxPoolSize = 12,
         bool? enableUnconstrainedBatchClaims = null,

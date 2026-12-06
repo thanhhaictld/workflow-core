@@ -130,6 +130,24 @@ internal sealed class HubMultiplexedPush(
         return true;
     }
 
+    internal HubDirectContinuationAuthorization? AuthorizeDirect(HubTaskResultRequest request,string hub)
+    {
+        if(!Enabled || request.DirectContinuation is not { } offer || offer.ReservationId==Guid.Empty ||
+            offer.ActivityGrant is not { Session: not null, Grant: not null } recovery ||
+            !ValidGrant(recovery.Grant) || recovery.Grant.Kind!=HubPushTaskKind.Activity ||
+            recovery.Grant.HubId!=hub || recovery.LeaseOwner!=request.WorkerId)return null;
+        lock(_gate)
+        {
+            if(!_sessions.TryGetValue(recovery.Session.SessionId,out var session) || session.Identity!=recovery.Session ||
+                !session.Connected || session.Closing || session.Expires<=DateTime.UtcNow ||
+                session.Registration.WorkflowSlots<2 || recovery.Grant.Sequence>session.Sequence ||
+                !session.Capabilities.TryGetValue((hub,HubPushTaskKind.Workflow),out var capability) ||
+                !capability.Tasks.Any(t=>t.TaskType=="__native_workflow__" && t.Version==1) || capability.Workflows is not {Length:>0} pins)return null;
+            var owner=ownership.LocalPartition(hub,recovery.Grant.Partition,recovery.Grant.OwnerEpoch);
+            return owner is null?null:new(offer,owner,ownership.PartitionCount,pins);
+        }
+    }
+
     private bool ValidGrant(HubPushGrant grant) => grant.Partition >= 0 &&
         grant.Partition < ownership.PartitionCount && grant.Sequence > 0 && grant.OwnerEpoch > 0 &&
         !string.IsNullOrWhiteSpace(grant.HubId) && grant.HubId.Length <= 80 &&

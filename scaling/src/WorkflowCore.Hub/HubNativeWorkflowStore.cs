@@ -762,9 +762,10 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
         return true;
     }
 
-    private sealed class ExperimentalContinuation(HubExperimentalContinuationOffer offer)
+    private sealed class ExperimentalContinuation(HubExperimentalContinuationOffer? offer, HubDirectContinuationAuthorization? authorization=null)
     {
-        public HubExperimentalContinuationOffer Offer { get; } = offer;
+        public HubExperimentalContinuationOffer? Offer { get; } = offer;
+        public HubDirectContinuationAuthorization? Authorization { get; } = authorization;
         public HubLeasedTask? Lease { get; set; }
     }
 
@@ -791,15 +792,68 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
         return new(true,continuation.Lease);
     }
 
+    // Runtime path: acquire owner fence before workflow/task locks, just as
+    // matching admission does. Never wait for speculative admission capacity.
+    public async Task<(bool Accepted,HubDirectCompletionAck Ack)> CompleteActivityWithDirectContinuationAsync(
+        Guid task,string worker,long epoch,JsonElement result,HubDirectContinuationAuthorization authorization,CancellationToken ct)
+    {
+        if(!string.Equals(Environment.GetEnvironmentVariable("WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION"),"true",StringComparison.OrdinalIgnoreCase))
+            return (await CompleteActivityAsync(task,worker,epoch,result,ct),new(null,false));
+        if(!tasks.TryEnterDirectAdmission())
+            return (await CompleteActivityAsync(task,worker,epoch,result,ct),new(null,false));
+        try
+        {
+            using var span=HubTelemetry.Traces.StartActivity("hub.activity.complete.direct");
+            await using var db=await Source.OpenConnectionAsync(ct);
+            await using var tx=await db.BeginTransactionAsync(ct);
+            var fenced=await HubMatchingPartitionLeaseStore.LockOwnerForAdmissionAsync(db,tx,authorization.Owner,authorization.PartitionCount,ct);
+            var context=fenced?new ExperimentalContinuation(null,authorization):null;
+            var outcome=await CompleteActivityInTransactionAsync(db,tx,task,worker,epoch,result,ct,span,context);
+            if(!outcome.Accepted)return (false,new(null,false));
+            if(!outcome.NewlyCommitted)return (true,new(null,false));
+            await tx.CommitAsync(ct);
+            RecordActivityCompleted(outcome.Hub!);
+            if(context?.Lease is { } lease)HubTelemetry.TasksClaimed.Add(1,HubTelemetry.HubTag(lease.HubId),HubTelemetry.ActivityTag(lease.TaskType));
+            return (true,new(context?.Lease,context?.Lease is null));
+        }
+        finally { tasks.ExitDirectAdmission(); }
+    }
+
+    // Retirement waits behind any in-flight completion on the activity row.
+    // Once the original lease is no longer live, no new continuation can be
+    // inserted by this request. Check the reserved task in a fresh snapshot.
+    public async Task<bool> IsDirectContinuationRetiredAsync(HubDirectContinuationRetirement request,CancellationToken ct)
+    {
+        if(request.ReservationId==Guid.Empty || request.ActivityId==Guid.Empty || request.ActivityEpoch<1 ||
+            string.IsNullOrWhiteSpace(request.ActivityOwner) || request.ActivityOwner.Length>128)throw new ArgumentException("Invalid retirement");
+        await using var db=await Source.OpenConnectionAsync(ct);
+        await using var tx=await db.BeginTransactionAsync(ct);
+        await using(var cmd=Command(db,tx,"""
+            WITH locked AS MATERIALIZED (SELECT state,owner,epoch,lease_until FROM wfc_scale.hub_task WHERE id=@id FOR UPDATE)
+            SELECT EXISTS(SELECT 1 FROM locked WHERE state=1 AND owner=@owner AND epoch=@epoch AND lease_until>clock_timestamp())
+            """,("id",request.ActivityId),("owner",request.ActivityOwner),("epoch",request.ActivityEpoch)))
+            if(await cmd.ExecuteScalarAsync(ct) is true)return false;
+        await using(var cmd=Command(db,tx,"""
+            WITH locked AS MATERIALIZED (SELECT state,owner,lease_until FROM wfc_scale.hub_task WHERE id=@id FOR UPDATE)
+            SELECT NOT EXISTS(SELECT 1 FROM locked WHERE state=1 AND owner=@owner AND lease_until>clock_timestamp())
+            """,("id",request.ReservationId),("owner",$"direct:{request.ReservationId:N}")))
+            return await cmd.ExecuteScalarAsync(ct) is true;
+    }
+
     // Caller already holds workflow row lock. Insert only a NEW unconstrained
     // native workflow task; never steal a ready/leased task from matching.
     // The partial unique index prevents two live continuations per workflow.
     private static async Task<HubLeasedTask?> TryInsertExperimentalContinuationAsync(
         NpgsqlConnection db,NpgsqlTransaction tx,Guid id,string hub,int partition,
-        string worker,HubExperimentalContinuationOffer offer,CancellationToken ct)
+        string worker,ExperimentalContinuation continuation,CancellationToken ct)
     {
-        if(!offer.ReservedSlot || offer.Capability.HubId!=hub)return null;
-        var task=Guid.NewGuid();
+        var authorization=continuation.Authorization;
+        var offer=continuation.Offer;
+        if(authorization is null && (offer is null || !offer.ReservedSlot || offer.Capability.HubId!=hub))return null;
+        if(authorization is not null && (authorization.Owner.HubId!=hub || partition%authorization.PartitionCount!=authorization.Owner.Partition))return null;
+        var task=authorization?.Request.ReservationId??Guid.NewGuid();
+        worker=authorization?.Request.LeaseOwner??worker;
+        var pins=JsonSerializer.Serialize((authorization?.Capabilities??[offer!.Capability]).Select(c=>new{hub=c.HubId,definition=c.DefinitionId,version=c.Version}));
         DateTime until;
         await using(var cmd=Command(db,tx,"""
             INSERT INTO wfc_scale.hub_task
@@ -809,11 +863,12 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
                1,@worker,@worker,1,1,clock_timestamp()+interval '60 seconds'
             FROM wfc_scale.hub_workflow
             WHERE id=@id AND execution_mode='native' AND native_status='Runnable'
-              AND definition_id=@definition AND definition_version=@version
+              AND EXISTS(SELECT 1 FROM jsonb_to_recordset(@pins::jsonb) AS p(hub text,definition text,version integer)
+                  WHERE p.hub=@hub AND p.definition=definition_id AND p.version=definition_version)
             ON CONFLICT DO NOTHING
             RETURNING lease_until
             """,("task",task),("hub",hub),("partition",partition),("id",id),
-            ("worker",worker),("definition",offer.Capability.DefinitionId),("version",offer.Capability.Version)))
+            ("worker",worker),("pins",pins)))
         {
             if(await cmd.ExecuteScalarAsync(ct) is not DateTime leaseUntil)return null;
             until=leaseUntil;
@@ -936,7 +991,7 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
         await HubRemoteWorkflowStore.JournalAsync(db,tx,id,step,task,"__native_activity__","ActivityResultReceived",
             JsonSerializer.Serialize(new{executionPointerId=pointer,dispatchKey=dispatch}),ct);
         if(continuation is not null)
-            continuation.Lease=await TryInsertExperimentalContinuationAsync(db,tx,id,hub,partition,worker,continuation.Offer,ct);
+            continuation.Lease=await TryInsertExperimentalContinuationAsync(db,tx,id,hub,partition,worker,continuation,ct);
         if(continuation?.Lease is null)
             await WakeAsync(db,tx,id,hub,partition,ct);
         return (true,true,hub);

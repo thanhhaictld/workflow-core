@@ -60,6 +60,14 @@ internal sealed class HubPushProcessor(
     private readonly Dictionary<(Guid Session, long Sequence), GrantState> _grants = new();
     private readonly Dictionary<(Guid Task, long Epoch), Task> _executions = new();
     private long _offerOrder;
+    private readonly bool _directEnabled=string.Equals(Environment.GetEnvironmentVariable("WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION"),"true",StringComparison.OrdinalIgnoreCase);
+    private sealed class DirectReservation(HubDirectContinuationRetirement retirement)
+    {
+        public HubDirectContinuationRetirement Retirement {get;}=retirement;
+        public bool RequestFinished {get;set;}
+        public bool Running {get;set;}
+    }
+    private readonly Dictionary<Guid,DirectReservation> _direct=new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -281,6 +289,10 @@ internal sealed class HubPushProcessor(
         void Fill(HubPushTaskKind kind, int capacity)
         {
             var free = capacity - _grants.Values.Where(g => g.Offer.Recovery.Grant.Kind == kind).Sum(g => g.Reserved);
+            // At most one direct slot. Keep normal matching capacity available;
+            // do not withhold capacity when no activities are running.
+            if(kind==HubPushTaskKind.Workflow)
+                free-=Math.Max(_direct.Count,_directEnabled && capacity>1 && _grants.Values.Any(g=>g.Offer.Recovery.Grant.Kind==HubPushTaskKind.Activity && g.Running>0)?1:0);
             if (free <= 0) return;
             var eligible = routes.Where(r => r.Capabilities.Kind == kind && r.Target is not null &&
                     r.Owner!.LeaseUntil > now && r.NextProbe <= now)
@@ -375,7 +387,8 @@ internal sealed class HubPushProcessor(
         GrantState state, CancellationToken ct)
     {
         var retired = false;
-        try { retired = await worker.Run(task, state.Offer.Recovery.LeaseOwner, ct); }
+        try { retired = await worker.Run(task, state.Offer.Recovery.LeaseOwner, ct,
+            worker==activities && _directEnabled?result=>PrepareDirect(task,state,result,ct):null); }
         catch (Exception ex) { logger.LogError(ex, "Hub execution ended for {Task}", task.Id); }
         finally
         {
@@ -390,6 +403,55 @@ internal sealed class HubPushProcessor(
         }
     }
 
+    private HubDirectCompletionAttempt? PrepareDirect(HubLeasedTask task,GrantState state,HubTaskResultRequest result,CancellationToken ct)
+    {
+        lock(_gate)
+        {
+            if(options.WorkflowConcurrency<2 || task.WorkflowId is null || _direct.Count!=0 ||
+                _grants.Values.Where(g=>g.Offer.Recovery.Grant.Kind==HubPushTaskKind.Workflow).Sum(g=>g.Reserved)>=options.WorkflowConcurrency ||
+                !workflows.Capabilities.Any(c=>c.HubId==task.HubId && c.Tasks.Any(t=>t.TaskType=="__native_workflow__")))return null;
+            var id=Guid.NewGuid();var offer=new HubDirectContinuationRequest(id,state.Offer.Recovery);
+            var reservation=new DirectReservation(new(task.Id,task.Epoch,result.WorkerId,id));
+            var uri=new Uri(OwnerUrl(state.Offer.OwnerUrl),$"api/hub/tasks/{task.Id}/complete");
+            _direct.Add(id,reservation);
+            return new(result with {DirectContinuation=offer},uri,ack=>AcceptDirect(ack,reservation,task,offer,ct),()=>
+            {
+                lock(_gate)reservation.RequestFinished=true;
+            });
+        }
+    }
+    private void AcceptDirect(HubDirectCompletionAck ack,DirectReservation reservation,HubLeasedTask activity,HubDirectContinuationRequest offer,CancellationToken ct)
+    {
+        lock(_gate)
+        {
+            if(!_direct.ContainsKey(offer.ReservationId)||reservation.Running)return;
+            if(ack.Continuation is not { } lease)
+            {
+                if(ack.DefinitiveNoLease)_direct.Remove(offer.ReservationId);
+                return;
+            }
+            if(lease.Id!=offer.ReservationId || lease.WorkflowId!=activity.WorkflowId || lease.HubId!=activity.HubId ||
+                lease.PartitionId!=activity.PartitionId || lease.TaskType!="__native_workflow__" || lease.Version!=1 || lease.Epoch!=1 ||
+                lease.LeaseUntil<=DateTime.UtcNow || _executions.ContainsKey((lease.Id,lease.Epoch)))return;
+            reservation.Running=true;
+            _executions.Add((lease.Id,lease.Epoch),Task.Run(()=>ExecuteDirectAsync(lease,offer,reservation,ct)));
+        }
+    }
+    private async Task ExecuteDirectAsync(HubLeasedTask lease,HubDirectContinuationRequest offer,DirectReservation reservation,CancellationToken ct)
+    {
+        var retired=false;
+        try {retired=await workflows.Run(lease,offer.LeaseOwner,ct);}
+        catch(Exception ex){logger.LogError(ex,"Direct continuation failed for {Task}",lease.Id);}
+        finally
+        {
+            lock(_gate)
+            {
+                _executions.Remove((lease.Id,lease.Epoch));reservation.Running=false;
+                if(retired)_direct.Remove(offer.ReservationId);
+            }
+        }
+    }
+
     // For a live worker, reconcile ambiguous SSE deliveries in memory.
     // After a process crash no worker-side reconciliation runs: the closed
     // Hub session retires uncommitted credits; PostgreSQL expires leased work.
@@ -400,6 +462,19 @@ internal sealed class HubPushProcessor(
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
             do
             {
+                DirectReservation[] directPending;
+                lock(_gate)directPending=_direct.Values.Where(x=>x.RequestFinished&&!x.Running).ToArray();
+                foreach(var reservation in directPending)
+                {
+                    try
+                    {
+                        using var timeout=Deadline(ct);
+                        using var response=await client.Http.PostAsJsonAsync("api/hub/tasks/direct-continuation/retired",reservation.Retirement,timeout.Token);
+                        if(response.IsSuccessStatusCode && await response.Content.ReadFromJsonAsync<bool>(timeout.Token))
+                            lock(_gate)_direct.Remove(reservation.Retirement.ReservationId);
+                    }
+                    catch(Exception ex)when(!ct.IsCancellationRequested){logger.LogDebug(ex,"Direct reservation retirement unavailable");}
+                }
                 GrantState[] pending;
                 lock (_gate) pending = _grants.Values.Where(g => g.NeedsRecovery && g.Running == 0).ToArray();
                 await Parallel.ForEachAsync(pending, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = 4 },

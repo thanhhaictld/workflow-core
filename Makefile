@@ -3,6 +3,8 @@
 .DEFAULT_GOAL := help
 
 PWSH ?= pwsh
+WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION ?= false
+export WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION
 OBS_COMPOSE_FILE ?= scaling/observability/compose.yaml
 OBS_ENV_FILE ?= scaling/observability/.env
 OWNER_PROJECT ?=

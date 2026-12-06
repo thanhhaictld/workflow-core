@@ -525,7 +525,7 @@ public static class HubGatewayEndpoints
         routes.MapPost("/tasks/{id:guid}/complete", async (
             Guid id, HubTaskResultRequest request, HubTaskStore store,
             HubWorkflowStore workflows, HubRemoteWorkflowStore remote, HubNativeWorkflowStore native,
-            HubReadinessBroadcaster readiness, HubCandidateAcquisition candidate, CancellationToken ct) =>
+            HubReadinessBroadcaster readiness, HubCandidateAcquisition candidate, HubMultiplexedPush push, CancellationToken ct) =>
         {
             if (request.Result.ValueKind is JsonValueKind.Undefined or
                 JsonValueKind.Null || request.Result.GetRawText().Length > 65536)
@@ -557,6 +557,22 @@ public static class HubGatewayEndpoints
                     { "route.optimized", fastPath } }));
             if (route is null)
                 return Results.Conflict(new { error = "Task is stale or lease expired" });
+            if(request.DirectContinuation is not null)
+            {
+                var authorization=route.Kind==HubCompletionKind.Native &&
+                    string.Equals(Environment.GetEnvironmentVariable("WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION"),"true",StringComparison.OrdinalIgnoreCase)
+                    ?push.AuthorizeDirect(request,route.HubId):null;
+                if(authorization is not null)
+                {
+                    var direct=await native.CompleteActivityWithDirectContinuationAsync(id,request.WorkerId,request.Epoch,request.Result,authorization,ct);
+                    if(!direct.Accepted)return Results.Conflict(new {error="Task is stale or lease expired"});
+                    candidate.ReleaseCompletedLease(id,request.Epoch);
+                    readiness.PublishFallback(route.HubId);
+                    HubTelemetry.DirectContinuationOutcomes.Add(1,new KeyValuePair<string,object?>("outcome",direct.Ack.Continuation is null?"fallback":"granted"));
+                    return Results.Ok(direct.Ack);
+                }
+                HubTelemetry.DirectContinuationOutcomes.Add(1,new KeyValuePair<string,object?>("outcome","fallback"));
+            }
             var done = route.Kind switch
             {
                 HubCompletionKind.Native => await native.CompleteActivityAsync(
@@ -578,8 +594,14 @@ public static class HubGatewayEndpoints
                     if (task is not null) readiness.PublishFallback(task.HubId);
                 }
             }
-            return done ? Results.NoContent() :
+            return done ? (request.DirectContinuation is null?Results.NoContent():Results.Ok(new HubDirectCompletionAck(null,false))) :
                 Results.Conflict(new { error = "Task is stale or lease expired" });
+        });
+
+        routes.MapPost("/tasks/direct-continuation/retired",async (HubDirectContinuationRetirement request,HubNativeWorkflowStore native,CancellationToken ct)=>
+        {
+            try {return Results.Ok(await native.IsDirectContinuationRetiredAsync(request,ct));}
+            catch(ArgumentException){return Results.BadRequest();}
         });
 
         routes.MapPost("/tasks/{id:guid}/fail", async (

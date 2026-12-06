@@ -106,6 +106,10 @@ internal sealed class HubNativeActivityWorker(HubRestClient client,HubNativeCata
     protected override string ResultPath(HubLeasedTask task)=>$"api/hub/tasks/{task.Id}/complete";
 }
 
+// The processor owns the reservation; the worker freezes the offer with the
+// activity result across HTTP retries. Unknown ACKs remain reserved until reconciled.
+internal sealed record HubDirectCompletionAttempt(HubTaskResultRequest Request,Uri Target,Action<HubDirectCompletionAck> Accept,Action Finished);
+
 /// <summary>Executes a fenced assignment and commits or reports its outcome over REST.</summary>
 internal abstract class HubRuntimeWorker(HubRestClient client, ILogger logger, HubPushTaskKind kind,
     HubCapability[] capabilities, HubWorkflowCapability[]? workflows = null)
@@ -119,7 +123,8 @@ internal abstract class HubRuntimeWorker(HubRestClient client, ILogger logger, H
     protected abstract Task<object> Execute(HubLeasedTask task, string owner, CancellationToken ct);
     protected abstract string ResultPath(HubLeasedTask task);
 
-    public async Task<bool> Run(HubLeasedTask task, string owner, CancellationToken shutdown)
+    public async Task<bool> Run(HubLeasedTask task, string owner, CancellationToken shutdown,
+        Func<HubTaskResultRequest,HubDirectCompletionAttempt?>? prepareDirect=null)
     {
         if (task.LeaseUntil <= DateTime.UtcNow || shutdown.IsCancellationRequested) return false;
         var isActivity=task.TaskType is not ("__workflow__" or "__native_workflow__");
@@ -136,6 +141,7 @@ internal abstract class HubRuntimeWorker(HubRestClient client, ILogger logger, H
         execution.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(1,(task.LeaseUntil-DateTime.UtcNow).TotalMilliseconds)));
         using var heartbeatStop=CancellationTokenSource.CreateLinkedTokenSource(shutdown);
         var heartbeat=Heartbeat(task,owner,execution,heartbeatStop.Token);
+        HubDirectCompletionAttempt? direct=null;
         try
         {
             object result;
@@ -154,6 +160,11 @@ internal abstract class HubRuntimeWorker(HubRestClient client, ILogger logger, H
                         HubTelemetry.ActivityTag(task.TaskType));
                 }
             }
+            if(isActivity && result is HubTaskResultRequest activityResult && prepareDirect is not null)
+            {
+                direct=prepareDirect(activityResult);
+                if(direct is not null)result=direct.Request;
+            }
             // Transport failures retry the frozen result, never the body or decisions.
             for(var attempt=0;;attempt=Math.Min(attempt+1,5))
             {
@@ -163,7 +174,10 @@ internal abstract class HubRuntimeWorker(HubRestClient client, ILogger logger, H
                     completionSpan?.SetTag("task.id",task.Id.ToString());
                     completionSpan?.SetTag("workflow.id",task.WorkflowId?.ToString());
                     var completionStarted=Stopwatch.GetTimestamp();
-                    using var response=await client.Http.PostAsJsonAsync(ResultPath(task),result,execution.Token);
+                    // First try the owner directly. A retry through the LB can
+                    // durably complete normally if the original owner is gone.
+                    var target=direct is not null && attempt==0?direct.Target:new Uri(client.Http.BaseAddress!,ResultPath(task));
+                    using var response=await client.Http.PostAsJsonAsync(target,result,execution.Token);
                     var completionSeconds=Stopwatch.GetElapsedTime(completionStarted).TotalSeconds;
                     completionSpan?.SetTag("http.response.status_code",(int)response.StatusCode);
                     completionSpan?.SetTag("completion.duration_seconds",completionSeconds);
@@ -176,6 +190,11 @@ internal abstract class HubRuntimeWorker(HubRestClient client, ILogger logger, H
                     {
                         var detail = await response.Content.ReadAsStringAsync(execution.Token);
                         throw new InvalidOperationException("Hub rejected the completion contract: "+response.StatusCode+" "+detail);
+                    }
+                    if(direct is not null && response.StatusCode!=HttpStatusCode.NoContent)
+                    {
+                        var ack=await response.Content.ReadFromJsonAsync<HubDirectCompletionAck>(execution.Token);
+                        if(ack is not null)direct.Accept(ack);
                     }
                     outcome="success";return true;
                 }
@@ -212,6 +231,7 @@ internal abstract class HubRuntimeWorker(HubRestClient client, ILogger logger, H
                 HubTelemetry.WorkerExecutionDuration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds,
                     HubTelemetry.HubTag(task.HubId),HubTelemetry.ActivityTag(task.TaskType));
             }
+            direct?.Finished();
             await heartbeatStop.CancelAsync();
             await heartbeat;
         }

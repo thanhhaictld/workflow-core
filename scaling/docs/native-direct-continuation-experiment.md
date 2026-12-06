@@ -72,3 +72,28 @@ different ports for fresh data. Down preserves volumes; up restores them.
 Observer CPU and SQL sampling add overhead: compare same-run arms, not the
 previous unobserved throughput. This is still the persistence prototype,
 not E2E offboarding or golden SSE worker execution.
+
+## Opt-in runtime integration (experimental)
+
+```sh
+make ups-16 WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true
+make obs-test
+```
+
+Default false. Both Hub replicas and real processors receive the same flag.
+The real processor may reserve one of its existing workflow slots when an
+activity is running. Normal SSE grants and direct reservations share the same
+local budget. A direct completion request is frozen across retries and sent
+first to the activity grant owner. The Hub validates the live session,
+registered workflow capability/version, matching owner epoch in the same
+transaction, and nonblocking claim admission. Only a new native wake task is
+inserted already leased; existing tasks cannot be stolen. Rejected offers
+fall back to the ordinary completion path. Ambiguous ACKs retain the local
+reservation until the original activity lease and reserved task are retired.
+The original benchmark-only entry point is not exposed via HTTP.
+
+This is an experimental runtime path; actual performance and fairness need
+end-to-end validation. The reserved slot can reduce normal matching capacity
+by one while activities run. Use Prometheus
+workflow_hub_direct_continuation_outcomes_total grouped by outcome to observe
+grants and fallbacks. Compare the same golden resources with the flag false.
