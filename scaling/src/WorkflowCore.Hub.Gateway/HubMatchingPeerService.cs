@@ -11,7 +11,7 @@ public sealed class HubMatchingPeerService(IServiceProvider services) : Matching
     public override async Task<Frame> Invoke(Frame request,ServerCallContext context)
     {
         var token=Environment.GetEnvironmentVariable("WFC_HUB_PEER_TOKEN");
-        if(!HubConnectivityRouter.Enabled||context.GetHttpContext().Connection.LocalPort!=5101||
+        if(!HubConnectivityRouter.Enabled||context.GetHttpContext().Connection.LocalPort!=5103||
             string.IsNullOrEmpty(token)||token.Length<24||
             !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes("Bearer "+token),
                 Encoding.UTF8.GetBytes(context.RequestHeaders.GetValue("authorization")??"")))

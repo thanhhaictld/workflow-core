@@ -21,6 +21,7 @@ p.add_argument("--url", default="http://127.0.0.1:5110")
 p.add_argument("--env-file", required=True)
 p.add_argument("--output", required=True)
 p.add_argument("--transport", choices=["sse","grpc"],default="sse")
+p.add_argument("--connectivity",choices=["owner","distributed"],default="owner")
 a = p.parse_args()
 assert re.fullmatch(r"wfc-direct-fault-[a-z0-9-]+", a.project), "Dedicated CI lab required"
 out = Path(a.output)
@@ -122,6 +123,8 @@ for cid in hubs + workers:
     assert f"WFC_HUB_DIRECT_TEST_FAULT_WINDOW={a.window}" in config["Env"]
     if a.transport=="grpc":
         assert "WFC_HUB_TRANSPORT=grpc" in config["Env"]
+    if a.connectivity=="distributed":
+        assert "WFC_HUB_CONNECTIVITY_MODE=distributed" in config["Env"]
 marker = re.compile(r"DIRECT_FAULT_WINDOW " + a.window + r" ([0-9a-f-]{36}) ([0-9a-f-]{36})")
 def find_window():
     for cid in victims:

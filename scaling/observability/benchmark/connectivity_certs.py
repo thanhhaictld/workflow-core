@@ -7,9 +7,10 @@ from pathlib import Path
 root=Path(sys.argv[1])
 server=root/"server"
 client=root/"client"
-if all(p.exists() for p in [server/"server.pfx",server/"ca.crt",client/"client.pfx",client/"ca.crt"]):
+peer=root/"peer"
+if all(p.exists() for p in [server/"server.pfx",server/"ca.crt",client/"client.pfx",client/"ca.crt",peer/"peer.pfx",peer/"ca.crt"]):
     sys.exit(0)
-for p in (root,server,client):p.mkdir(parents=True,exist_ok=True)
+for p in (root,server,client,peer):p.mkdir(parents=True,exist_ok=True)
 def run(*args):
     subprocess.run(["openssl",*map(str,args)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 run("req","-x509","-newkey","rsa:2048","-nodes","-days","30","-subj","/CN=Workflow Connectivity Lab CA",
@@ -29,3 +30,13 @@ for name,folder,ext in [
     (folder/"ca.crt").write_bytes((root/"ca.crt").read_bytes())
     os.chmod(folder/(name+".pfx"),0o644)
     os.chmod(folder/"ca.crt",0o644)
+
+run("req","-x509","-newkey","rsa:2048","-nodes","-days","30","-subj","/CN=Workflow Private Peer CA",
+    "-addext","basicConstraints=critical,CA:TRUE","-addext","keyUsage=critical,keyCertSign,cRLSign",
+    "-keyout",root/"peer-ca.key","-out",peer/"ca.crt")
+(root/"peer.ext").write_text("basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth,clientAuth\nsubjectAltName=DNS:hub,DNS:hub-2\n")
+run("req","-newkey","rsa:2048","-nodes","-subj","/CN=Workflow Lab Peer","-keyout",root/"peer.key","-out",root/"peer.csr")
+run("x509","-req","-in",root/"peer.csr","-CA",peer/"ca.crt","-CAkey",root/"peer-ca.key","-CAcreateserial","-days","30","-extfile",root/"peer.ext","-out",root/"peer.crt")
+run("pkcs12","-export","-inkey",root/"peer.key","-in",root/"peer.crt","-certfile",peer/"ca.crt","-out",peer/"peer.pfx","-passout","pass:workflow-lab")
+os.chmod(peer/"peer.pfx",0o644)
+os.chmod(peer/"ca.crt",0o644)

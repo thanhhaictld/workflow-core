@@ -1,0 +1,120 @@
+name: Distributed connectivity isolation and durability
+on:
+  push:
+    branches: ['experiment/distributed-connectivity']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  WFC_HUB_TRANSPORT: grpc
+  WFC_HUB_CONNECTIVITY_MODE: distributed
+  WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION: 'true'
+  OBS_ENV_FILE: scaling/observability/.env.example
+  OWNER_PYTHON: python3
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: |
+          dotnet build scaling/src/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release
+          dotnet build scaling/sample/offboarding/WorkflowCore.Offboarding.Processor/WorkflowCore.Offboarding.Processor.csproj -c Release
+          python3 -m py_compile scaling/observability/benchmark/connectivity_*.py
+  isolated:
+    needs: compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OWNER_PROJECT: wfc-connectivity
+      OWNER_RESULTS: artifacts/connectivity-runtime
+    steps:
+      - uses: actions/checkout@v4
+      - run: make ups-16
+      - name: Verify private network isolation and mTLS
+        run: python3 scaling/observability/benchmark/connectivity_probe.py --project "$OWNER_PROJECT" --output artifacts/connectivity-runtime/network.json
+      - name: Real durable workload
+        run: make obs-test-light
+      - name: Verify both dispatch paths and direct continuation
+        run: |
+          set -euo pipefail
+          collector=$(docker ps -q --filter label=com.docker.compose.project=$OWNER_PROJECT --filter label=com.docker.compose.service=otel-collector)
+          port=$(docker port "$collector" 9464/tcp | head -1 | cut -d: -f2)
+          for i in {1..30}; do
+            curl -fsS "http://127.0.0.1:$port/metrics" > artifacts/connectivity-runtime/transport.prom
+            if grep -q '^workflow_hub_grpc_worker_direct_grants_total{' artifacts/connectivity-runtime/transport.prom; then break; fi
+            sleep 2
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          lines=Path("artifacts/connectivity-runtime/transport.prom").read_text().splitlines()
+          def total(metric,*labels):
+              return sum(float(l.split()[-1]) for l in lines if l.startswith(metric+"{") and all(v in l for v in labels))
+          for path in ("local","remote"):
+              assert total("workflow_hub_connectivity_dispatch_total",f'path="{path}"','operation="admit"')>0,path
+          assert total("workflow_hub_grpc_worker_assignments_total")>0
+          assert total("workflow_hub_grpc_worker_direct_grants_total")>0
+          for operation in ("runtime","complete","commit"):
+              assert total("workflow_hub_grpc_worker_operations_total",f'operation="{operation}"','outcome="success"')>0,operation
+          for lane in ("control","execution"):
+              assert total("workflow_hub_grpc_worker_streams",f'lane="{lane}"')==16,lane
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolated-connectivity
+          path: artifacts/connectivity-runtime/
+      - if: failure()
+        run: make obs-logs
+      - if: always()
+        run: make obs-clean
+  admission-failover:
+    needs: compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OWNER_PROJECT: wfc-connectivity-fault-${{ github.run_id }}
+      OWNER_RESULTS: artifacts/connectivity-fault
+      WFC_HUB_CONNECTIVITY_TEST_FAULT_WINDOW: remote-after-admit
+    steps:
+      - uses: actions/checkout@v4
+      - run: make ups-16
+      - name: Gateway dies after a remote lease commits
+        run: python3 scaling/observability/benchmark/connectivity_admission_failover.py --project "$OWNER_PROJECT" --env-file "$OBS_ENV_FILE" --output artifacts/connectivity-fault/evidence.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: connectivity-admission-fault
+          path: artifacts/connectivity-fault/
+      - if: failure()
+        run: make obs-logs
+      - if: always()
+        run: make obs-clean
+  direct-failover:
+    needs: compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        window: [hub-before-ack,processor-after-ack]
+    env:
+      OWNER_PROJECT: wfc-direct-fault-${{ github.run_id }}
+      OWNER_RESULTS: artifacts/connectivity-direct
+      WFC_HUB_DIRECT_TEST_FAULT_WINDOW: ${{ matrix.window }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: make ups-16
+      - name: Crash in direct continuation window
+        run: python3 scaling/observability/benchmark/direct_continuation_failover.py --project "$OWNER_PROJECT" --env-file "$OBS_ENV_FILE" --output artifacts/connectivity-direct --transport grpc --connectivity distributed --window "$WFC_HUB_DIRECT_TEST_FAULT_WINDOW"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: connectivity-direct-${{ matrix.window }}
+          path: artifacts/connectivity-direct/
+      - if: failure()
+        run: make obs-logs
+      - if: always()
+        run: make obs-clean

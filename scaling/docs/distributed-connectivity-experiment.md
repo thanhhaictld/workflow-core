@@ -1,0 +1,59 @@
+# Distributed connectivity experiment
+
+Base: experiment/grpc-dual-stream at b6f209364efba26bde255c091362a8d80b38ea41.
+
+```sh
+make ups-16 WFC_HUB_TRANSPORT=grpc WFC_HUB_CONNECTIVITY_MODE=distributed WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true
+make obs-test-light WFC_HUB_TRANSPORT=grpc WFC_HUB_CONNECTIVITY_MODE=distributed WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true
+make obs-test WFC_HUB_TRANSPORT=grpc WFC_HUB_CONNECTIVITY_MODE=distributed WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true
+make obs-clean WFC_HUB_TRANSPORT=grpc WFC_HUB_CONNECTIVITY_MODE=distributed
+```
+
+Prerequisites: golden stack prerequisites plus openssl and Python. The launcher
+generates disposable 30-day lab certificates under artifacts/connectivity-certs/<project>.
+No key is committed or included in CI artifacts. To rotate lab certs, stop the
+lab, remove that project's generated certificate directory and restart.
+
+## Transport
+
+Worker has one public HTTPS endpoint (https://worker-lb:443 inside the worker
+network, https://localhost:5443 on the lab host), one logical gRPC channel, two
+duplex streams, and pooled restricted HTTPS REST for remaining operations.
+Both streams attach to one gateway session. L4 HAProxy forwards encrypted TCP
+to a Hub on port 5102. Each gateway maintains a cached owner directory and
+one reusable private gRPC channel per peer (port 5103, separate mTLS CA).
+Admission is local in-process or a batched unary RPC to the actual owner.
+No message broker or schema changes. Topology updates contain only opaque
+owner identities, epochs, logical sessions and partition IDs, not private URLs.
+Peer batches are serialized per logical owner session, parallel across owners.
+This favors simple admission ordering; measure queue latency before tuning.
+Logical sessions expire without touches and their outstanding admission is
+cancelled; committed leases survive. Session recovery never reallocates an
+uncertain grant until original owner/SQL fencing proves retirement. Existing
+fast-path completion is forwarded to the actual owner, with frozen-result
+REST fallback on uncertainty.
+
+## Security boundary
+
+Worker network cannot route to private Hubs or PostgreSQL. OTLP collector is
+the explicit telemetry exception. Public port only allows worker methods and
+requires mTLS plus a separate worker token. Private matching RPC requires
+separate peer mTLS and token. Admin API remains on private port 5100.
+The existing owner-directed h2c port 5101 remains available internally for
+the A/B control. Lab uses a shared worker identity, shared peer identity and
+fixed test tokens, not per-processor scoped authorization. Production requires
+unique certs/identity, namespace/resource-level authorization, certificate
+rotation and revocation policy, secret management and an HA managed L4 LB.
+The lab HAProxy is a single container; do not mistake it for an HA LB deployment.
+Public listener is loopback-published in Compose; external production ingress
+must use real DNS and PKI. There is no plaintext fallback on public port.
+
+## Evidence
+
+CI runs the golden durable audit, proves 16 active streams per lane and both
+local and remote admission, verifies public mTLS and network isolation, and
+kills the exact connectivity gateway after a remote committed lease before
+delivery. Two additional crash tests reuse direct-continuation scenarios.
+Tests require recovery with a newer task epoch, stale heartbeat rejection and
+no incomplete/duplicate durable workflow events. Performance is not yet
+measured. The owner-directed baseline and SSE remain untouched by default.

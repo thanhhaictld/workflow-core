@@ -19,7 +19,8 @@ internal sealed class HubConnectivityRouter(HubMatchingOwnership ownership,HubMu
     internal static bool Enabled=>Environment.GetEnvironmentVariable("WFC_HUB_CONNECTIVITY_MODE")=="distributed";
     private readonly string[] _peers=(Environment.GetEnvironmentVariable("WFC_HUB_MATCHING_PEERS")??"")
         .Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries);
-    private readonly ConcurrentDictionary<string,GrpcChannel> _channels=new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string,Lazy<GrpcChannel>> _channels=new(StringComparer.Ordinal);
+    private int _faultWindowUsed;
     private readonly ConcurrentDictionary<string,string> _ownerUrls=new(StringComparer.Ordinal);
     private sealed class DirectoryEntry
     {
@@ -36,15 +37,17 @@ internal sealed class HubConnectivityRouter(HubMatchingOwnership ownership,HubMu
     }
     public override void Dispose()
     {
-        foreach(var c in _channels.Values)c.Dispose();
+        foreach(var c in _channels.Values)if(c.IsValueCreated)c.Value.Dispose();
         base.Dispose();
     }
     private async Task<Frame> InvokeAsync(string url,Frame frame,CancellationToken ct)
     {
         if(url==ownership.AdvertiseUrl)return await LocalAsync(frame,ct);
         if(!_peers.Contains(url,StringComparer.Ordinal))throw new InvalidOperationException("Untrusted matching peer");
-        var channel=_channels.GetOrAdd(url,u=>GrpcChannel.ForAddress(new UriBuilder(u){Port=5101}.Uri,
-            new GrpcChannelOptions{MaxReceiveMessageSize=8*1024*1024,MaxSendMessageSize=8*1024*1024}));
+        var channel=_channels.GetOrAdd(url,u=>new Lazy<GrpcChannel>(()=>GrpcChannel.ForAddress(
+            new UriBuilder(u){Scheme="https",Port=5103}.Uri,
+            new GrpcChannelOptions{MaxReceiveMessageSize=8*1024*1024,MaxSendMessageSize=8*1024*1024,
+                HttpHandler=HubPeerTls.CreateHandler()}))).Value;
         var token=Environment.GetEnvironmentVariable("WFC_HUB_PEER_TOKEN");
         if(string.IsNullOrEmpty(token)||token.Length<24)throw new InvalidOperationException("Missing peer authentication");
         using var call=new MatchingPeer.MatchingPeerClient(channel).InvokeAsync(frame,
@@ -147,7 +150,7 @@ internal sealed class HubConnectivityRouter(HubMatchingOwnership ownership,HubMu
         public HubPushOwnerSession Identity {get;}=identity;
         public Channel<HubPushGrant[]> Batches {get;}=Channel.CreateBounded<HubPushGrant[]>(32);
         public Task Run {get;set;}=Task.CompletedTask;
-        public bool Failed;
+        public volatile bool Failed;
     }
     internal async Task RunControlAsync(HubMultiplexedPush.Session outer,IAsyncStreamReader<Frame> input,
         IServerStreamWriter<Frame> output,CancellationToken ct)
@@ -265,11 +268,11 @@ internal sealed class HubConnectivityRouter(HubMatchingOwnership ownership,HubMu
                         if(routes.TryGetValue((g.HubId,g.Partition),out var route)&&route.Session==recovery.Session&&
                             route.OwnerEpoch==g.OwnerEpoch&&peers.TryGetValue(group.Key.SessionId,out var peer)&&!peer.Failed)
                             accepted.Add(g);
-                        else await Deliver(new(recovery.Session.SessionId,g,[],true));
+                        else await Deliver(new(recovery.Session.SessionId,g,[]));
                     }
                     if(accepted.Count==0)continue;
                     if(!peers.TryGetValue(group.Key.SessionId,out var target)||!target.Batches.Writer.TryWrite(accepted.ToArray()))
-                        foreach(var g in accepted)await Deliver(new(group.Key.SessionId,g,[],true));
+                        foreach(var g in accepted)await Deliver(new(group.Key.SessionId,g,[]));
                 }
             }
         }
@@ -293,6 +296,17 @@ internal sealed class HubConnectivityRouter(HubMatchingOwnership ownership,HubMu
                         if(results.Length!=batch.Length||results.Any(x=>x.SessionId!=peer.Identity.SessionId)||
                             !results.Select(x=>x.Grant.Sequence).Order().SequenceEqual(batch.Select(x=>x.Sequence).Order()))
                             throw new InvalidOperationException("Incomplete owner response");
+                        // CI-only deterministic post-commit / pre-delivery crash window.
+                        // No database lock or owner RPC remains outstanding here.
+                        if(peer.Url!=ownership.AdvertiseUrl &&
+                            Environment.GetEnvironmentVariable("WFC_HUB_CONNECTIVITY_TEST_FAULT_WINDOW")=="remote-after-admit" &&
+                            results.FirstOrDefault(x=>x.Tasks.Length>0) is { } leased &&
+                            Interlocked.Exchange(ref _faultWindowUsed,1)==0)
+                        {
+                            var task=leased.Tasks[0];
+                            Console.WriteLine($"CONNECTIVITY_FAULT_AFTER_ADMIT {task.Id:D} {task.Epoch} {peer.Identity.OwnerId}");
+                            await Task.Delay(TimeSpan.FromSeconds(30),token);
+                        }
                     }
                     catch(Exception)when(!token.IsCancellationRequested)
                     {

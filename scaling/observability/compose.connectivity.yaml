@@ -1,6 +1,6 @@
 # Lab only: network isolated workers, L4 TLS passthrough, separate credentials.
 # Generate certificates with the owner-recovery launcher. Do not use the lab
-# CA or tokens in production. The private peer listener remains h2c.
+# CA or tokens in production. Peer RPCs use a separate mTLS CA and listener.
 x-connectivity-env: &connectivity-env
   WFC_HUB_CONNECTIVITY_MODE: distributed
   WFC_HUB_WORKER_TOKEN: "lab-worker-only-token-not-for-production-01"
@@ -8,15 +8,21 @@ x-connectivity-env: &connectivity-env
   WFC_HUB_PUBLIC_CERT: /connectivity/server.pfx
   WFC_HUB_PUBLIC_CERT_PASSWORD: "workflow-lab"
   WFC_HUB_PUBLIC_CLIENT_CA: /connectivity/ca.crt
+  WFC_HUB_PEER_CERT: /connectivity/peer/peer.pfx
+  WFC_HUB_PEER_CERT_PASSWORD: "workflow-lab"
+  WFC_HUB_PEER_CA: /connectivity/peer/ca.crt
+  WFC_HUB_CONNECTIVITY_TEST_FAULT_WINDOW: "${WFC_HUB_CONNECTIVITY_TEST_FAULT_WINDOW:-}"
 services:
   hub:
     environment: *connectivity-env
     volumes:
       - ${WFC_CONNECTIVITY_CERT_DIR:?Run owner-recovery launcher}/server:/connectivity:ro
+      - ${WFC_CONNECTIVITY_CERT_DIR:?Run owner-recovery launcher}/peer:/connectivity/peer:ro
   hub-2:
     environment: *connectivity-env
     volumes:
       - ${WFC_CONNECTIVITY_CERT_DIR:?Run owner-recovery launcher}/server:/connectivity:ro
+      - ${WFC_CONNECTIVITY_CERT_DIR:?Run owner-recovery launcher}/peer:/connectivity/peer:ro
   processor:
     environment:
       WFC_HUB_CONNECTIVITY_MODE: distributed

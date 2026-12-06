@@ -32,6 +32,28 @@ if(grpcExperiment)
             if(string.IsNullOrEmpty(workerToken)||workerToken.Length<24||string.IsNullOrEmpty(peerToken)||peerToken.Length<24||
                 workerToken==peerToken||workerToken==Environment.GetEnvironmentVariable("WFC_HUB_AUTH_TOKEN"))
                 throw new InvalidOperationException("Distinct worker and peer credentials required");
+            var peerCert=X509CertificateLoader.LoadPkcs12FromFile(
+                Environment.GetEnvironmentVariable("WFC_HUB_PEER_CERT")??throw new InvalidOperationException("Peer certificate required"),
+                Environment.GetEnvironmentVariable("WFC_HUB_PEER_CERT_PASSWORD"));
+            var peerRoot=X509CertificateLoader.LoadCertificateFromFile(
+                Environment.GetEnvironmentVariable("WFC_HUB_PEER_CA")??throw new InvalidOperationException("Peer CA required"));
+            k.ListenAnyIP(5103,o=>
+            {
+                o.Protocols=Microsoft.AspNetCore.Server.Kestrel.Core.HttpProtocols.Http2;
+                o.UseHttps(tls=>
+                {
+                    tls.ServerCertificate=peerCert;
+                    tls.ClientCertificateMode=ClientCertificateMode.RequireCertificate;
+                    tls.ClientCertificateValidation=(cert,_,_)=>{
+                        using var chain=new X509Chain();
+                        chain.ChainPolicy.TrustMode=X509ChainTrustMode.CustomRootTrust;
+                        chain.ChainPolicy.CustomTrustStore.Add(peerRoot);
+                        chain.ChainPolicy.RevocationMode=X509RevocationMode.NoCheck;
+                        chain.ChainPolicy.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.2"));
+                        return chain.Build(cert);
+                    };
+                });
+            });
             k.ListenAnyIP(5102,o=>
             {
                 o.Protocols=Microsoft.AspNetCore.Server.Kestrel.Core.HttpProtocols.Http1AndHttp2;
@@ -64,6 +86,9 @@ var app = builder.Build();
 // API or internal matching RPC. Worker credentials differ from admin/peer.
 if(distributed)app.Use(async(context,next)=>
 {
+    if(context.Connection.LocalPort==5103 &&
+        context.Request.Path.Value!="/workflow.worker.v1.MatchingPeer/Invoke")
+    {context.Response.StatusCode=404;return;}
     if(context.Connection.LocalPort==5102)
     {
         var path=context.Request.Path.Value??"";
