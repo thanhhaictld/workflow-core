@@ -1,13 +1,31 @@
 # Distributed connectivity experiment
 
 Base: experiment/grpc-dual-stream at b6f209364efba26bde255c091362a8d80b38ea41.
+Validated functional baseline: 0a360f14fee57a558d9b48497a9432a3bdaab1b1
+(CI run 47648013119, all eight jobs passed).
+
+Both startup targets now share the same baseline, including distributed gRPC,
+direct continuation, two Hubs, four matching partitions, 8 workflow and
+8 activity slots per processor, and the full observability stack.
+Only the number of processor replicas differs (4 or 16).
+The previous ups-4 override of 32 workflow / 128 activity slots is removed.
 
 ```sh
-make ups-16 WFC_HUB_TRANSPORT=grpc WFC_HUB_CONNECTIVITY_MODE=distributed WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true
-make obs-test-light WFC_HUB_TRANSPORT=grpc WFC_HUB_CONNECTIVITY_MODE=distributed WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true
-make obs-test WFC_HUB_TRANSPORT=grpc WFC_HUB_CONNECTIVITY_MODE=distributed WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true
-make obs-clean WFC_HUB_TRANSPORT=grpc WFC_HUB_CONNECTIVITY_MODE=distributed
+make ups-4
+make obs-test-light OBS_PROCESSOR_COUNT=4
+make obs-test OBS_PROCESSOR_COUNT=4
+make obs-clean OBS_PROCESSOR_COUNT=4
+
+# Larger baseline
+make ups-16
+
+# Explicit SSE control; keep the same settings for obs-* commands.
+make ups-4 WFC_HUB_TRANSPORT=sse WFC_HUB_CONNECTIVITY_MODE=owner WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=false
 ```
+
+OBS_PROCESSOR_COUNT is optional for inspecting the four-worker Compose model
+and does not rescale an already running stack during benchmarks. CI checks
+both startup sizes without explicit transport flags.
 
 Prerequisites: golden stack prerequisites plus openssl and Python. The launcher
 generates disposable 30-day lab certificates under artifacts/connectivity-certs/<project>.

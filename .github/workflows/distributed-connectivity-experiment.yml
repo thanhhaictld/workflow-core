@@ -27,16 +27,22 @@ jobs:
     needs: compile
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        processors: [4, 16]
     env:
       OWNER_PROJECT: wfc-connectivity
       OWNER_RESULTS: artifacts/connectivity-runtime
+      OBS_PROCESSOR_COUNT: ${{ matrix.processors }}
     steps:
       - uses: actions/checkout@v4
-      - run: make ups-16
+      - name: Start baseline without explicit transport flags
+        run: env -u WFC_HUB_TRANSPORT -u WFC_HUB_CONNECTIVITY_MODE -u WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION make ups-${{ matrix.processors }}
       - name: Verify private network isolation and mTLS
-        run: python3 scaling/observability/benchmark/connectivity_probe.py --project "$OWNER_PROJECT" --output artifacts/connectivity-runtime/network.json
+        run: python3 scaling/observability/benchmark/connectivity_probe.py --project "$OWNER_PROJECT" --processors "$OBS_PROCESSOR_COUNT" --output artifacts/connectivity-runtime/network.json
       - name: Real durable workload
-        run: make obs-test-light
+        run: env -u WFC_HUB_TRANSPORT -u WFC_HUB_CONNECTIVITY_MODE -u WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION make obs-test-light
       - name: Verify both dispatch paths and direct continuation
         run: |
           set -euo pipefail
@@ -49,6 +55,8 @@ jobs:
           done
           python3 - <<'PY'
           from pathlib import Path
+          import os
+          processors=int(os.environ["OBS_PROCESSOR_COUNT"])
           lines=Path("artifacts/connectivity-runtime/transport.prom").read_text().splitlines()
           def total(metric,*labels):
               return sum(float(l.split()[-1]) for l in lines if l.startswith(metric+"{") and all(v in l for v in labels))
@@ -59,12 +67,12 @@ jobs:
           for operation in ("runtime","complete","commit"):
               assert total("workflow_hub_grpc_worker_operations_total",f'operation="{operation}"','outcome="success"')>0,operation
           for lane in ("control","execution"):
-              assert total("workflow_hub_grpc_worker_streams",f'lane="{lane}"')==16,lane
+              assert total("workflow_hub_grpc_worker_streams",f'lane="{lane}"')==processors,lane
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: isolated-connectivity
+          name: isolated-connectivity-${{ matrix.processors }}
           path: artifacts/connectivity-runtime/
       - if: failure()
         run: make obs-logs

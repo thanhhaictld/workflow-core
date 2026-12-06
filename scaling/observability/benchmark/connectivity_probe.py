@@ -11,6 +11,7 @@ p=argparse.ArgumentParser()
 p.add_argument("--project",required=True)
 p.add_argument("--output",required=True)
 p.add_argument("--port",type=int,default=5443)
+p.add_argument("--processors",type=int,choices=[4,16],default=16)
 a=p.parse_args()
 def docker(*args,check=True):
     return subprocess.run(["docker",*args],check=check,capture_output=True,text=True,timeout=20)
@@ -21,13 +22,17 @@ def inspect(cid):
     return json.loads(docker("inspect",cid).stdout)[0]
 workers=ids("processor")
 hubs=ids("hub")+ids("hub-2")
-assert len(workers)==16 and len(hubs)==2
+assert len(workers)==a.processors and len(hubs)==2,(len(workers),len(hubs))
 net=f"{a.project}_workers"
 for worker in workers:
     obj=inspect(worker)
     assert set(obj["NetworkSettings"]["Networks"])=={net},obj["NetworkSettings"]["Networks"]
     assert "WFC_HUB_URL=https://worker-lb:443" in obj["Config"]["Env"]
     assert "WFC_HUB_PUSH_TRUSTED_OWNERS=" in obj["Config"]["Env"]
+    for setting in ("WORKFLOW_WORKERS=8","ACTIVITY_WORKERS=8","WFC_HUB_TRANSPORT=grpc",
+                    "WFC_HUB_CONNECTIVITY_MODE=distributed","WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true",
+                    "WFC_HUB_MATCHING_PARTITIONS=4"):
+        assert setting in obj["Config"]["Env"],(worker,setting)
     assert not any(v.startswith("WFC_PG=") for v in obj["Config"]["Env"])
 for hub in hubs:
     obj=inspect(hub)

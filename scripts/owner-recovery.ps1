@@ -25,6 +25,7 @@ $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 if ($Task -eq 'help') {
     Write-Host @'
 Owner recovery on the existing observability stack:
+  make ups-4                          Build/start the same baseline with 4 processors
   make ups-16                         Build/start the primary 16-processor stack
   make obs-config                     Inspect the resolved Compose configuration
   make obs-ps / obs-logs / obs-down   Inspect, log or stop the same stack (keep data)

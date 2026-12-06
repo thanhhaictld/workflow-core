@@ -3,11 +3,13 @@
 .DEFAULT_GOAL := help
 
 PWSH ?= pwsh
-WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION ?= false
+# Validated functional baseline on experiment/distributed-connectivity.
+# Explicit command-line/environment settings still select the A/B controls.
+WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION ?= true
 export WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION
-WFC_HUB_TRANSPORT ?= sse
+WFC_HUB_TRANSPORT ?= grpc
 export WFC_HUB_TRANSPORT
-WFC_HUB_CONNECTIVITY_MODE ?= owner
+WFC_HUB_CONNECTIVITY_MODE ?= distributed
 export WFC_HUB_CONNECTIVITY_MODE
 OBS_COMPOSE_FILE ?= scaling/observability/compose.yaml
 OBS_ENV_FILE ?= scaling/observability/.env
@@ -15,6 +17,8 @@ OWNER_PROJECT ?=
 OWNER_PORT_BASE ?= 0
 OWNER_RESULTS ?= artifacts/owner-recovery
 OWNER_PYTHON ?= python
+# Used for obs-config and related commands; does not rescale a running workload.
+OBS_PROCESSOR_COUNT ?= 16
 OWNER_TEST_FILTER ?=
 OWNER_FAULT_VICTIM ?= both
 OWNER_FAULT_MODE ?= both
@@ -27,8 +31,8 @@ FAST_PATH_COUNT ?= 1000
 FAST_PATH_CONCURRENCY ?= 16
 FAST_PATH_RESULTS ?= artifacts/native-direct-continuation
 
-GOLDEN_TARGETS := ups-16 obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light
-.PHONY: help ups-16 obs-setup obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light obs-matcher-failover
+GOLDEN_TARGETS := ups-4 ups-16 obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light
+.PHONY: help ups-4 ups-16 obs-setup obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light obs-matcher-failover
 
 $(GOLDEN_TARGETS): export WFC_HUB_REUSE_SNAPSHOT_CONTRACTS := true
 $(GOLDEN_TARGETS): export WFC_HUB_METRICS_SAMPLER_ENABLED := false
@@ -80,15 +84,13 @@ obs-test-light: K6_POLICY_COUNT := 100
 obs-test-light: K6_POLICY_VUS := 10
 
 help:
-	@$(PWSH) -NoProfile -Command "Write-Output 'Targets: help ups-16 obs-setup obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light obs-matcher-failover'; Write-Output 'Fast path: fast-path-test fast-path-test-light fast-path-test-16k (isolated PostgreSQL ABBA benchmark).'; Write-Output 'obs-test-light runs 100 workflows with 10 VUs.'; Write-Output 'obs-clean removes the ups-16 Compose stack and its volumes.'; Write-Output 'Use pwsh -NoProfile -File scripts/dev.ps1 help for the development stack.'"
+	@$(PWSH) -NoProfile -Command "Write-Output 'Targets: help ups-4 ups-16 obs-setup obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light obs-matcher-failover'; Write-Output 'Fast path: fast-path-test fast-path-test-light fast-path-test-16k (isolated PostgreSQL ABBA benchmark).'; Write-Output 'obs-test-light runs 100 workflows with 10 VUs.'; Write-Output 'ups-4 and ups-16 share the distributed gRPC + direct continuation baseline; only processor replica count differs. obs-clean removes the Compose stack and its volumes.'; Write-Output 'Use pwsh -NoProfile -File scripts/dev.ps1 help for the development stack.'"
 
 obs-setup:
 	@$(PWSH) -NoProfile -Command "if (Test-Path -LiteralPath '$(OBS_ENV_FILE)') { Write-Host 'Keeping existing $(OBS_ENV_FILE)' } else { Copy-Item -LiteralPath 'scaling/observability/.env.example' -Destination '$(OBS_ENV_FILE)'; Write-Host 'Created $(OBS_ENV_FILE); edit its token and password before starting.' }"
 
 
-ups-4: export WORKFLOW_WORKERS := 32
-ups-4: export ACTIVITY_WORKERS := 128
-ups-4: export WFC_HUB_METRICS_SAMPLER_ENABLED := false
+# Same baseline as ups-16; vary only the number of processor replicas.
 ups-4:
 	@$(PWSH) -NoProfile -File scripts/owner-recovery.ps1 up -ComposeFile "$(OBS_COMPOSE_FILE)" -EnvFile "$(OBS_ENV_FILE)" -Project "$(OWNER_PROJECT)" -PortBase $(OWNER_PORT_BASE) -Processors 4 -Results "$(OWNER_RESULTS)" -Python "$(OWNER_PYTHON)" -Filter "$(OWNER_TEST_FILTER)" -Victim "$(OWNER_FAULT_VICTIM)" -Mode "$(OWNER_FAULT_MODE)" -Repeat $(OWNER_FAULT_REPEAT) -StressMode "$(K6_POLICY_MODE)" -Count $(K6_POLICY_COUNT) -Vus $(K6_POLICY_VUS) -TimeoutSeconds $(K6_POLICY_TIMEOUT_SECONDS)
 
@@ -96,14 +98,14 @@ ups-16:
 	@$(PWSH) -NoProfile -File scripts/owner-recovery.ps1 up -ComposeFile "$(OBS_COMPOSE_FILE)" -EnvFile "$(OBS_ENV_FILE)" -Project "$(OWNER_PROJECT)" -PortBase $(OWNER_PORT_BASE) -Processors 16 -Results "$(OWNER_RESULTS)" -Python "$(OWNER_PYTHON)" -Filter "$(OWNER_TEST_FILTER)" -Victim "$(OWNER_FAULT_VICTIM)" -Mode "$(OWNER_FAULT_MODE)" -Repeat $(OWNER_FAULT_REPEAT) -StressMode "$(K6_POLICY_MODE)" -Count $(K6_POLICY_COUNT) -Vus $(K6_POLICY_VUS) -TimeoutSeconds $(K6_POLICY_TIMEOUT_SECONDS)
 
 obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k:
-	@$(PWSH) -NoProfile -File scripts/owner-recovery.ps1 $(patsubst obs-%,%,$@) -ComposeFile "$(OBS_COMPOSE_FILE)" -EnvFile "$(OBS_ENV_FILE)" -Project "$(OWNER_PROJECT)" -PortBase $(OWNER_PORT_BASE) -Processors 16 -Results "$(OWNER_RESULTS)" -Python "$(OWNER_PYTHON)" -Filter "$(OWNER_TEST_FILTER)" -Victim "$(OWNER_FAULT_VICTIM)" -Mode "$(OWNER_FAULT_MODE)" -Repeat $(OWNER_FAULT_REPEAT) -StressMode "$(K6_POLICY_MODE)" -Count $(K6_POLICY_COUNT) -Vus $(K6_POLICY_VUS) -TimeoutSeconds $(K6_POLICY_TIMEOUT_SECONDS)
+	@$(PWSH) -NoProfile -File scripts/owner-recovery.ps1 $(patsubst obs-%,%,$@) -ComposeFile "$(OBS_COMPOSE_FILE)" -EnvFile "$(OBS_ENV_FILE)" -Project "$(OWNER_PROJECT)" -PortBase $(OWNER_PORT_BASE) -Processors $(OBS_PROCESSOR_COUNT) -Results "$(OWNER_RESULTS)" -Python "$(OWNER_PYTHON)" -Filter "$(OWNER_TEST_FILTER)" -Victim "$(OWNER_FAULT_VICTIM)" -Mode "$(OWNER_FAULT_MODE)" -Repeat $(OWNER_FAULT_REPEAT) -StressMode "$(K6_POLICY_MODE)" -Count $(K6_POLICY_COUNT) -Vus $(K6_POLICY_VUS) -TimeoutSeconds $(K6_POLICY_TIMEOUT_SECONDS)
 
 obs-matcher-failover:
 	@dotnet build scaling/WorkflowCore.Scaling.slnx -c Release
 	@$(PWSH) -NoProfile -File scaling/benchmarks/hub-matching-failover-suite.ps1
 
 obs-test obs-test-light:
-	@$(PWSH) -NoProfile -File scripts/owner-recovery.ps1 stress-test -ComposeFile "$(OBS_COMPOSE_FILE)" -EnvFile "$(OBS_ENV_FILE)" -Project "$(OWNER_PROJECT)" -PortBase $(OWNER_PORT_BASE) -Processors 16 -Results "$(OWNER_RESULTS)" -Python "$(OWNER_PYTHON)" -Filter "$(OWNER_TEST_FILTER)" -Victim "$(OWNER_FAULT_VICTIM)" -Mode "$(OWNER_FAULT_MODE)" -Repeat $(OWNER_FAULT_REPEAT) -StressMode "$(K6_POLICY_MODE)" -Count $(K6_POLICY_COUNT) -Vus $(K6_POLICY_VUS) -TimeoutSeconds $(K6_POLICY_TIMEOUT_SECONDS)
+	@$(PWSH) -NoProfile -File scripts/owner-recovery.ps1 stress-test -ComposeFile "$(OBS_COMPOSE_FILE)" -EnvFile "$(OBS_ENV_FILE)" -Project "$(OWNER_PROJECT)" -PortBase $(OWNER_PORT_BASE) -Processors $(OBS_PROCESSOR_COUNT) -Results "$(OWNER_RESULTS)" -Python "$(OWNER_PYTHON)" -Filter "$(OWNER_TEST_FILTER)" -Victim "$(OWNER_FAULT_VICTIM)" -Mode "$(OWNER_FAULT_MODE)" -Repeat $(OWNER_FAULT_REPEAT) -StressMode "$(K6_POLICY_MODE)" -Count $(K6_POLICY_COUNT) -Vus $(K6_POLICY_VUS) -TimeoutSeconds $(K6_POLICY_TIMEOUT_SECONDS)
 
 # Isolated native continuation benchmark, not the golden SSE/observability stack.
 .PHONY: fast-path-test fast-path-test-light fast-path-test-16k
