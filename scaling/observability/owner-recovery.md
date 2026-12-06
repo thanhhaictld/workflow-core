@@ -10,7 +10,10 @@ Compose layers, in order:
 1. `scaling/observability/compose.yaml`
 2. `compose.matching-ha.yaml` (two Hubs and `hub-lb`)
 3. `compose.matching-shards.yaml` (matching shards)
-4. `compose.owner-recovery.yaml` (four-shard SSE/credit settings and test image)
+4. `compose.owner-recovery.yaml` (four-shard credit settings and test image)
+5. `compose.connectivity.yaml` (default distributed gRPC, isolated worker network, mTLS and L4 ingress)
+
+See [golden state](../docs/golden-state.md). Historical SSE fault-test commands below require explicit `WFC_HUB_TRANSPORT=sse`, `WFC_HUB_CONNECTIVITY_MODE=owner`; the current six-scenario lifecycle gate is `distributed-connectivity-experiment.yml`.
 
 The last file is a small overlay. It defines no duplicate PostgreSQL, load
 balancer, collector, Grafana, Prometheus or storage volumes. Hubs and processors
@@ -22,7 +25,8 @@ Run from the repository root with Docker Compose, PowerShell 7, Python 3, .NET 1
 
 ```powershell
 make obs-setup                        # preserve an existing .env
-make ups-16                           # build and start 16 processors
+make ups-4                            # golden four-processor lab
+# make ups-16                         # same profile, sixteen processors
 make obs-config                       # inspect resolved Compose settings
 make obs-ps
 make obs-logs

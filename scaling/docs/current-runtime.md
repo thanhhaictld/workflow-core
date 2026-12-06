@@ -1,48 +1,44 @@
 # Distributed Hub architecture — primary execution path
 
-> **Architecture decision:** The Hub-native runtime uses **partition-owned,
-> in-memory candidate matching and fenced SSE task delivery** as its primary
-> distributed execution model. PostgreSQL is the authoritative task/lease,
-> workflow-history and result store.
->
-> This is the selected architecture for the `make ups-16`
-> development/benchmark presets. It remains under correctness and failover
-> validation; enabling a development preset is not a production readiness claim.
-> This document supersedes the alternative transport proposals listed in
-> [historical matching investigations](README.md#historical-investigations).
+> **Selected golden state:** distributed dual-stream gRPC connectivity,
+> partition-owned candidate matching and atomic direct continuation.
+> [Golden state](golden-state.md) is the configuration and evidence record.
+> Both `make ups-4` and `make ups-16` select this state by default.
+> PostgreSQL remains authoritative for leases, workflow history and results.
+> The previous owner-directed SSE transport is an explicit A/B control.
 
 ## Architecture at a glance
 
 ```mermaid
 flowchart LR
-    API[Clients and monitor] -->|REST| GW[Hub Gateway replicas]
-    PR[Provisioner / processor] -->|shard grants over REST| OWN[Current partition owners]
-    PR <-->|SSE committed lease assignments| OWN
-    PR -->|REST heartbeat and fenced results| GW
-    GW --> PG[(PostgreSQL)]
-    OWN -->|bounded indexed candidate pages| PG
-    OWN --> BUF[Bounded per-generation candidate metadata]
-    BUF --> MATCH[Match type / version / workflow pins to live credits]
-    MATCH --> ADMIT[Bounded concurrent claim-by-ID admission]
-    ADMIT -->|row locks, owner fence, journal, commit| PG
-    ADMIT -->|committed leases only| OWN
-    TIMER[Embedded Hub scheduler] -->|timers / durable runnable tasks| PG
-    PG -.->|committed notifications + reconciliation| OWN
+    API[Clients and monitor] -->|Private REST| GW[Hub A or B]
+    PR[Remote processor] <-->|"Two duplex RPCs, restricted HTTPS, mTLS"| LB[L4 worker ingress]
+    LB --> GW
+    GW -->|Local call or private peer gRPC| OWN[Matching owner]
+    OWN --> BUF[Bounded candidate metadata]
+    BUF --> MATCH[Match capability to credits]
+    MATCH --> ADMIT[Concurrent fenced admission]
+    ADMIT -->|Atomic lease and history| PG[(PostgreSQL)]
+    ADMIT -->|Committed assignments| GW
+    GW -->|Fenced completion / commit| PG
+    TIMER[Embedded scheduler] -->|Durable readiness| PG
+    PG -.->|Notifications and reconciliation| OWN
 ```
 
-The Gateway hosts generic REST management and coordination, **not business
-workflow handlers**. The embedded scheduler is a distinct internal module; it
-persists timers and makes work runnable. A Provisioner or processor process
-registers C# workflow definitions and typed activity handlers. It receives
-workflow and activity assignments over one SSE stream per owner and commits
-results through Hub REST. Database credentials stay with Hub infrastructure.
+The Hub hosts generic infrastructure, not business workflow handlers.
+Processors register versioned definitions and activities, open one logical
+channel with two duplex streams to the public worker endpoint, and never
+resolve private owner addresses. The control stream handles credits and
+assignments; the execution stream handles snapshot load, completion and
+commit. Remaining operations use restricted HTTPS. Both streams share one
+session and global slot ledger. Each Hub can route local or remote admission.
 
 ### Clear ownership boundary
 
 | Component | Authoritative for | Not authoritative for |
 | --- | --- | --- |
 | PostgreSQL | Task state, owner/lease epoch, attempts, workflow revisions, history | Worker connections |
-| Matching owner `(hub, partition, owner epoch)` | Live demand, advisory candidates, bounded reservations, SSE sessions | Durable task existence or permission to execute |
+| Matching owner `(hub, partition, owner epoch)` | Live demand, advisory candidates, bounded reservations, logical owner sessions | Durable task existence or permission to execute |
 | Processor | Independent activity and workflow credit budgets, side-effect idempotency, heartbeat progress | Task scheduling or overriding a stale lease |
 | Scheduler | Making persisted timers and workflow work eligible | Worker matching or delivery |
 
@@ -67,7 +63,7 @@ gate bounds concurrent admission SQL. Hub quotas and strict ordering are retired
 2. **Discover once, share across workers:** the current owner reads paginated,
    index-backed task identity, routing and deadlines, with cached workflow pins. It holds bounded candidate buffers and cursors per
    owner generation. No task is leased just for appearing in memory.
-3. **Match to available demand:** each connected worker SSE session advertises
+3. **Match to available demand:** each connected worker control stream advertises
    sequenced free-slot credits. The matcher pairs a compatible buffered
    candidate with **one** credit. Capability and workflow-definition version
    checks are repeated in PostgreSQL. Sequence is a preference across currently
@@ -76,18 +72,18 @@ gate bounds concurrent admission SQL. Hub quotas and strict ordering are retired
    validates matching ownership and task eligibility in PostgreSQL. A batch of
    one or more selected task IDs is claimed atomically. The transaction writes
    the new task lease epoch, attempts and workflow history before committing.
-5. **Push committed leases in bounded batches:** the partition owner reserves
-   up to **four worker credits per acquisition turn**, matches eligible
-   candidates, then sends an individual `task.assigned` SSE event for every
-   committed lease in that batch. **One-shot candidate credits are retired
-   after confirmed admission**; SSE session delivery IDs continue to account
-   for leased worker slots until worker progress/release. An uncertain COMMIT
-   remains quarantined instead. Completion/failure acknowledgements also retire
-   any matching credits still retained for a resolved lease.
-6. **Execute and complete:** the worker checks its local semaphore, deduplicates
-   `(taskId, epoch)`, executes handlers and uses REST to heartbeat and
-   submit the fenced result or native workflow commit. Completion can make
-   dependent work ready and notify the owner.
+5. **Deliver committed leases:** the owner returns grant results through the
+   connectivity gateway, using in-process dispatch or batched private gRPC.
+   The gateway forwards assignments over the control stream. The processor
+   retains opaque owner-session and grant-sequence identities for recovery.
+   Uncertain grants retain reservations until retirement is proven.
+6. **Execute and complete:** the processor deduplicates task ID/epoch, runs
+   business code and submits fenced operations on the execution stream.
+   Heartbeats remain restricted HTTPS. Completion can atomically lease the
+   next native workflow task (direct continuation) and return it in the
+   same acknowledgment, otherwise normal matching resumes. A lost response
+   is reconciled or retried with the frozen request, never by replaying the
+   business body in the same attempt.
 
 The candidate reader runs independently of bounded admission workers and the
 uncertainty reaper. The admission path and discovery each have bounded concurrency. `WFC_HUB_CANDIDATE_ADMISSION_CONCURRENCY`
@@ -184,92 +180,46 @@ require reversing 032 or touching task data; retaining 032 preserves the old
 notification contract. If reverting the migration is required, restore the
 030 function/trigger only after old application instances are running.
 
-## SSE sessions and capacity
+## Distributed connectivity, capacity and failover
 
-A native processor holds one persistent SSE connection to each reachable Hub
-owner that serves its registered namespaces. That stream carries assignments
-from all relevant matching shards on the owner, for both task kinds.
-Processors discover the current owner and epoch per shard, validate the direct
-origin against `WFC_HUB_PUSH_TRUSTED_OWNERS`, and use authenticated REST to offer
-credits. Shard movement within an existing owner's connection requires no new
-stream. Gateway process incarnations have distinct matching owner identities,
-including when they restart with the same configured node name and URL.
+The connectivity backend is embedded in each Hub. All remote processors use
+one worker-facing address, with control and execution streams bound to one
+session. Gateway topology exposes only logical owner IDs, partitions and
+epochs. The gateway maintains a cached directory, local logical sessions and
+one reusable mTLS gRPC channel per peer, not one physical connection per worker
+per remote owner. Remote admission batches are serialized per logical session.
+PostgreSQL fences every admission. Worker budget is global across owners and
+task kinds have separate capacities. Direct continuation reserves a workflow
+slot before an activity completes.
 
-The native endpoints are under `/api/hub/workers/multiplexed-push`. The topology
-endpoints discover and elect shard owners. `POST /sessions` registers
-capabilities and independent execution limits, `GET /sessions/{id}/events`
-streams results, and `PUT /sessions/{id}/grants` submits sequenced credit
-grants. `DELETE /sessions/{id}` stops further admission. `POST /retired` checks
-whether a specific uncertain grant can be released. The authenticated
-compatibility claim, readiness and single-shard push routes remain available
-for existing callers. Deploy Gateway support before updating native processors.
+On disconnect, unreceived grants remain uncertain; admitted leases survive.
+The processor reconnects to any surviving gateway and uses original opaque
+recovery identities to prove retirement. A Hub crash relies on owner expiry;
+SIGTERM releases owned matching partitions. An unfinished worker task relies
+on task-lease expiry, even when shutdown is cooperative. All six lifecycle
+faults passed the golden CI; observed recovery was roughly 51–68 seconds in
+the earlier run. At-least-once external effects require downstream idempotency.
 
-The coordinator reserves each credit against one task-kind budget and one
-shard until a grant result accounts for it. A grant requests up to four tasks
-under one captured owner epoch. A successful result returns committed leases
-and releases unused credits. A short, empty result acknowledges that the
-owner stopped trying to admit that grant. Slots stay reserved while assigned
-tasks execute or their completion is uncertain. The coordinator probes idle
-shards in rotation and prioritizes spare credits for shards returning work.
-An idle shard with outstanding demand only holds its probe credit, allowing
-busy shards to use the remaining slots. Activity and workflow capacity stay
-independent, including across namespaces.
-
-PostgreSQL admits tasks under the matching-owner fence and commits before the
-Gateway writes the SSE frame. REST heartbeats and results use the independent
-task epoch and the grant's lease owner. Sequenced grants prevent repeated
-admission, and the processor processes a result only once for the matching
-session and grant. Candidate credit pressure may use the same owner-fenced
-SQL fallback.
-
-Set `WFC_HUB_PUSH_ENABLED=true` on native processors and Hub replicas.
-Every worker incarnation starts with a fresh ephemeral processor identity and
-registers its execution slots on new Hub SSE sessions. **Workers are stateless
-across process restart and pod rescheduling**: no credit journal, persistent
-volume, or prior identity is required. In-flight grants and running assignments
-are accounted for in memory only during that live worker incarnation.
-
-When a worker disappears, the Hub closes its old SSE session and cancels
-uncommitted matching credits. PostgreSQL task leases already committed against
-that session remain fenced until completion or expiry. A replacement can offer
-fresh capacity immediately, but cannot reclaim tasks with an unexpired lease.
-A worker that remains alive after a transient SSE disconnect retains its
-in-memory grants and reconciles uncertain outcomes via the Hub's `/retired`
-endpoint. This does not grant exactly-once external side-effect semantics.
-
-## Failover and delivery uncertainty
-
-| Failure point | Recovery and safety |
-| --- | --- |
-| Owner lost before claim | New owner re-reads durable candidates and receives fresh worker credits |
-| Owner lost after commit, before SSE send | Lease survives; no replay is assumed; expiry and fenced reclaim recover task |
-| SSE stream disconnect | Running tasks keep their slots and can finish over REST. For unaccounted grants, the processor closes the old session and waits for proof of retirement |
-| Old Gateway unreachable | A reachable Gateway waits for a changed or expired PostgreSQL owner epoch and checks the grant's durable task leases |
-| Commit result ambiguous | The grant holds its credits. Retirement waits behind any admission transaction that holds the owner lock and checks for live task leases |
-| Processor restarts or misses heartbeat | New incarnation registers with no prior worker state. Old uncommitted credits are cancelled by the Hub; expired committed leases remain eligible for fenced reclaim under a later task epoch |
-| Notification dropped | Cursor-based bounded reconciliation restores discovery |
-| Database unavailable | No in-memory-only task admission or result commit is permitted |
-
-A failed SSE send can still consume an attempt without execution, because
-the current implementation increments `attempts` when PostgreSQL grants the
-lease. Receipt-versus-execution attempt accounting is **not yet separated**.
-The runtime provides at-least-once execution, not exactly-once external side
-effects. Activity handlers must use the stable dispatch key or equivalent
-downstream idempotency.
+The owner-directed control retains the earlier SSE/REST protocol and
+owner-directed dual gRPC. See [distributed connectivity](distributed-connectivity-experiment.md),
+[dual-stream transport](grpc-dual-stream-experiment.md), and
+[historical SSE design](hub-multi-hub-sse-admission-mvp.md) for implementation history.
 
 ## Standard development deployment
 
-The supported main development preset layers the base stack, HA owner routing
-and matching shards together:
+Canonical settings: [golden.mk](../observability/golden.mk).
+
+The primary launcher layers base, HA, matching shards, owner recovery and connectivity overlays; it provisions lab certificates automatically:
 
 ```bash
 make obs-setup
-make ups-16
+make ups-4
+# make ups-16  # same profile with sixteen processors
 ```
 
 The standard preset configures two Hub replicas, four matching partitions,
 the existing in-memory candidate matcher, PostgreSQL claim admission and
-worker SSE push; experimental exact-ID hydration is off unless explicitly
+distributed dual-stream gRPC and direct continuation; experimental exact-ID hydration is off unless explicitly
 enabled. The
 important environment settings are:
 
@@ -282,15 +232,18 @@ important environment settings are:
 | `WFC_HUB_MATCHING_PARTITIONS` | `4`, consistent on Hub and worker |
 | `WFC_HUB_CANDIDATE_ADMISSION_CONCURRENCY` | `2` (per Hub) |
 | `WFC_HUB_CLAIM_ADMISSION_LIMIT` | `3`, DB-pool protection |
-| `WFC_HUB_MATCHING_ADVERTISE_URL`, `WFC_HUB_MATCHING_PEERS` | Direct reachable and trusted owner URLs |
-| `WFC_HUB_PUSH_TRUSTED_OWNERS` | Exact permitted worker-to-owner origins |
+| `WFC_HUB_MATCHING_ADVERTISE_URL`, `WFC_HUB_MATCHING_PEERS` | Private trusted peer URLs (not worker endpoints) |
+| `WFC_HUB_PUSH_TRUSTED_OWNERS` | Empty for isolated workers; used only by owner-directed controls |
+| `WFC_HUB_TRANSPORT` / `WFC_HUB_CONNECTIVITY_MODE` | `grpc` / `distributed` |
+| `WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION` | `true` |
+| `WORKFLOW_WORKERS` / `ACTIVITY_WORKERS` | `8` / `8` |
 | `WFC_HUB_TASK_SSE_PUSH`, `WFC_HUB_WORKER_CAPACITY_FANOUT` | `false` in the primary preset; retained worker modes are independent, with SSE taking precedence |
 | `WFC_HUB_PG_OPTIONS` | `-c wfc.hub_notification_outbox=on` on both Hubs |
 | `WFC_HUB_OUTBOX_ENABLED` | `true` (dispatcher on both Hubs) |
 
 For a two-Hub stack, verify both instances have the same partition count,
-migration 029 is installed, direct owner URLs resolve from processors, and
-the load balancer does not buffer SSE. `WFC_HUB_AUTH_TOKEN` and database
+migration 029 is installed, processors can reach only the worker ingress,
+and both duplex streams connect to the same gateway. `WFC_HUB_AUTH_TOKEN` and database
 secrets remain necessary for local setup; production authentication and
 tenant isolation require separate security review.
 
@@ -301,8 +254,7 @@ The authenticated `GET /api/hub/workers/transport-diagnostics` reports
 `candidateUncertain`, `candidateBuffered`, `candidateAdmissionsActive`,
 connected push sessions and claim/delivery counters. A processor can offer
 credits to multiple shards on one connected session. Compare connected
-sessions to reachable owners and candidate credit counts to offered execution
-capacity. Failover tests verify bounded credits and sessions after completion.
+gRPC control/execution streams to processor count and candidate credits to offered execution capacity. Failover tests verify bounded credits and sessions after completion.
 
 Track workflow/task backlog, schedule-to-start p95/p99, actual lease
 expiries, attempt exhaustion, owner epoch changes, admission wait, active PostgreSQL connections and activity completion p95/p99. Avoid

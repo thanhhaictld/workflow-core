@@ -2,11 +2,16 @@
 
 ## Start here — primary architecture
 
-**[Hub-native architecture: partition candidate matching + fenced SSE push](current-runtime.md)** is the canonical description of the current distributed runtime, its configuration, failure recovery and tests. PostgreSQL is the sole lease authority; in-memory matching is advisory.
+**[Golden state](golden-state.md)** records the selected configuration,
+run commands and verified evidence. [Current runtime](current-runtime.md)
+describes distributed gRPC connectivity, owner-fenced candidate matching and
+direct continuation. PostgreSQL is the sole lease authority; in-memory
+matching is advisory.
 
 Native processors share independent activity and workflow slot budgets across
-matching shards. Each reachable owner gets one SSE connection per processor.
-The development preset uses two Hub replicas.
+matching shards using one public endpoint and two duplex RPCs. The default
+development presets use two Hubs and four or sixteen processors.
+Owner-directed SSE is retained as a comparison control.
 
 ## Build and operate the Hub runtime
 

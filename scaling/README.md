@@ -28,16 +28,18 @@ are unchanged. Build/deployment paths in CI, scripts, and Compose are updated.
 
 
 > **Start here:** [Primary distributed Hub architecture](docs/current-runtime.md).
-> Hub-owned bounded candidate matching and owner-fenced SSE lease delivery
-> are the selected runtime; PostgreSQL remains the durable authority.
+> Distributed dual-stream gRPC, Hub-owned bounded candidate matching and direct
+> continuation are the [selected golden state](docs/golden-state.md);
+> PostgreSQL remains the durable authority.
 
 ## Main architecture
 
 ```mermaid
 flowchart LR
     API[Client and monitor] --> HUB[Hub Gateway replicas]
-    WORKER[Provisioner / processor] <-->|Multiplexed SSE leases; REST grants and results| HUB
-    HUB --> OWNER[Per-partition matching owner]
+    WORKER[Provisioner / processor] <-->|Dual gRPC streams; restricted HTTPS; mTLS| LB[L4 worker ingress]
+    LB --> HUB
+    HUB -->|Local call or private peer gRPC| OWNER[Per-partition matching owner]
     OWNER --> BUF[Bounded in-memory candidates]
     BUF --> ADMIT[Concurrent fenced admission]
     ADMIT --> PG[(PostgreSQL tasks, leases, history)]
@@ -45,15 +47,17 @@ flowchart LR
     SCHED[Embedded scheduler] --> PG
 ```
 
-The default development target uses **two Hub replicas, four matching shards,
-PostgreSQL-backed fenced claims and SSE worker assignments**. Older claim
-polling code remains an emergency rollback path rather than a parallel
-recommended design.
+The default development targets use **two Hub replicas, four matching shards,
+PostgreSQL-backed fenced claims, distributed gRPC and direct continuation**.
+Workers need only one public worker endpoint and no private Hub addresses.
+Owner-directed SSE and gRPC are explicit comparison controls.
 
 ```bash
 make obs-setup
-make ups-16              # primary owner-recovery stack, 16 processors
-make obs-matcher-failover # three owner-crash windows, isolated test databases
+make ups-4               # golden stack, four processors
+make obs-test-light OBS_PROCESSOR_COUNT=4
+# make ups-16            # same baseline, sixteen processors
+# make obs-matcher-failover  # historical candidate/SSE control suite
 ```
 
 Detailed [runtime behavior and failure recovery](docs/current-runtime.md),
