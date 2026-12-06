@@ -22,7 +22,7 @@ jobs:
       - run: |
           dotnet build scaling/src/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release
           dotnet build scaling/sample/offboarding/WorkflowCore.Offboarding.Processor/WorkflowCore.Offboarding.Processor.csproj -c Release
-          python3 -m py_compile scaling/observability/benchmark/connectivity_*.py
+          python3 -m py_compile scaling/observability/benchmark/connectivity_*.py scaling/observability/benchmark/direct_continuation_failover.py
   isolated:
     needs: compile
     runs-on: ubuntu-latest
@@ -74,19 +74,24 @@ jobs:
     needs: compile
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        stop-mode: [crash, graceful]
     env:
+      STOP_MODE: ${{ matrix.stop-mode }}
       OWNER_PROJECT: wfc-connectivity-fault-${{ github.run_id }}
       OWNER_RESULTS: artifacts/connectivity-fault
       WFC_HUB_CONNECTIVITY_TEST_FAULT_WINDOW: remote-after-admit
     steps:
       - uses: actions/checkout@v4
       - run: make ups-16
-      - name: Gateway dies after a remote lease commits
-        run: python3 scaling/observability/benchmark/connectivity_admission_failover.py --project "$OWNER_PROJECT" --env-file "$OBS_ENV_FILE" --output artifacts/connectivity-fault/evidence.json
+      - name: Gateway stops after a remote lease commits
+        run: python3 scaling/observability/benchmark/connectivity_admission_failover.py --project "$OWNER_PROJECT" --env-file "$OBS_ENV_FILE" --output artifacts/connectivity-fault/evidence.json --stop-mode "$STOP_MODE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: connectivity-admission-fault
+          name: connectivity-admission-${{ matrix.stop-mode }}
           path: artifacts/connectivity-fault/
       - if: failure()
         run: make obs-logs
@@ -100,19 +105,21 @@ jobs:
       fail-fast: false
       matrix:
         window: [hub-before-ack,processor-after-ack]
+        stop-mode: [crash,graceful]
     env:
+      STOP_MODE: ${{ matrix.stop-mode }}
       OWNER_PROJECT: wfc-direct-fault-${{ github.run_id }}
       OWNER_RESULTS: artifacts/connectivity-direct
       WFC_HUB_DIRECT_TEST_FAULT_WINDOW: ${{ matrix.window }}
     steps:
       - uses: actions/checkout@v4
       - run: make ups-16
-      - name: Crash in direct continuation window
-        run: python3 scaling/observability/benchmark/direct_continuation_failover.py --project "$OWNER_PROJECT" --env-file "$OBS_ENV_FILE" --output artifacts/connectivity-direct --transport grpc --connectivity distributed --window "$WFC_HUB_DIRECT_TEST_FAULT_WINDOW"
+      - name: Stop Hub or processor in direct continuation window
+        run: python3 scaling/observability/benchmark/direct_continuation_failover.py --project "$OWNER_PROJECT" --env-file "$OBS_ENV_FILE" --output artifacts/connectivity-direct --transport grpc --connectivity distributed --window "$WFC_HUB_DIRECT_TEST_FAULT_WINDOW" --stop-mode "$STOP_MODE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: connectivity-direct-${{ matrix.window }}
+          name: connectivity-direct-${{ matrix.window }}-${{ matrix.stop-mode }}
           path: artifacts/connectivity-direct/
       - if: failure()
         run: make obs-logs

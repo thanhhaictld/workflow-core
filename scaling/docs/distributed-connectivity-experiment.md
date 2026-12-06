@@ -57,3 +57,48 @@ delivery. Two additional crash tests reuse direct-continuation scenarios.
 Tests require recovery with a newer task epoch, stale heartbeat rejection and
 no incomplete/duplicate durable workflow events. Performance is not yet
 measured. The owner-directed baseline and SSE remain untouched by default.
+
+## Lifecycle fault matrix
+
+CI executes six destructive tests against independent golden stacks: Hub crash,
+Hub graceful shutdown, processor crash and processor graceful shutdown at the
+direct-continuation boundary, plus connectivity gateway crash and graceful
+shutdown after a remote owner's admission commits but before task delivery.
+
+Crash uses zero-grace Docker stop and requires exit 137. Graceful uses SIGTERM
+with 45 seconds of grace and requires exit 0 (forced termination fails).
+The Hub streaming and peer handlers observe ApplicationStopping. Matching
+partition release is logged only after the existing SQL release succeeds.
+Processor graceful stop cancels cooperative execution and waits for its
+connection/execution loops; this is not a promise to finish every activity
+before shutdown. The processor's unfinished continuation is recovered by
+normal durable lease expiry.
+
+Both modes require survivor-only completion before restarting the victim,
+a newer task epoch, stale heartbeat/commit rejection (direct continuation),
+and the existing durable history/inbox/task audits. The remote-admission
+test validates the actual committed lease while the matching owner remains
+alive. Evidence includes stop mode, exit code, shutdown duration, pre/post
+lease state, recovery duration and survivor-only cohort summary. No SQL writes,
+forced lease expiration or lowered TTL. Preserve CI-only fault hooks and use
+dedicated wfc-direct-fault-* / wfc-connectivity-fault-* Compose projects.
+
+To reproduce a Hub graceful shutdown case in a dedicated local lab (bash):
+```sh
+export OWNER_PROJECT=wfc-direct-fault-local
+export OBS_ENV_FILE=scaling/observability/.env
+export OWNER_PYTHON=python3
+export WFC_HUB_TRANSPORT=grpc WFC_HUB_CONNECTIVITY_MODE=distributed
+export WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true
+export WFC_HUB_DIRECT_TEST_FAULT_WINDOW=hub-before-ack
+make ups-16
+python3 scaling/observability/benchmark/direct_continuation_failover.py \
+  --project "$OWNER_PROJECT" --env-file "$OBS_ENV_FILE" \
+  --window "$WFC_HUB_DIRECT_TEST_FAULT_WINDOW" --transport grpc \
+  --connectivity distributed --stop-mode graceful --output artifacts/lifecycle-local
+make obs-clean
+```
+
+Use processor-after-ack for worker lifecycle and crash for SIGKILL. Stop and
+clean the dedicated lab between scenarios. Existing non-distributed tests
+default to crash mode.

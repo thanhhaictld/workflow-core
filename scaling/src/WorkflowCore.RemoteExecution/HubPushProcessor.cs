@@ -113,6 +113,7 @@ internal sealed class HubPushProcessor(
             lock (_gate) executions = _executions.Values.ToArray();
             await Task.WhenAll(executions);
             foreach (var connection in _connections.Values) connection.Dispose();
+            logger.LogInformation("PROCESSOR_GRACEFUL_STOPPED");
         }
     }
 
@@ -511,6 +512,10 @@ internal sealed class HubPushProcessor(
                 await Task.Delay(TimeSpan.FromSeconds(30),ct);
             }
             retired=await workflows.Run(lease,offer.LeaseOwner,ct,grpc:grpc);
+        }
+        catch(OperationCanceledException)when(ct.IsCancellationRequested)
+        {
+            logger.LogInformation("PROCESSOR_DIRECT_CANCELLED {Task} {Epoch}",lease.Id,lease.Epoch);
         }
         catch(Exception ex){logger.LogError(ex,"Direct continuation failed for {Task}",lease.Id);}
         finally

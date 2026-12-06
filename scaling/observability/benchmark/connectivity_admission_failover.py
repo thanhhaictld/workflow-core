@@ -12,16 +12,17 @@ p=argparse.ArgumentParser()
 p.add_argument("--project",required=True)
 p.add_argument("--env-file",required=True)
 p.add_argument("--output",required=True)
+p.add_argument("--stop-mode",choices=["crash","graceful"],default="crash")
 a=p.parse_args()
 assert re.fullmatch(r"wfc-connectivity-fault-[a-z0-9-]+",a.project)
 out=Path(a.output);out.parent.mkdir(parents=True,exist_ok=True)
 run_id="connectivity-fault-"+uuid.uuid4().hex
 token=next(x.split("=",1)[1].strip() for x in Path(a.env_file).read_text().splitlines() if x.startswith("WFC_HUB_AUTH_TOKEN="))
-evidence={"runId":run_id,"submitted":[]}
+evidence={"runId":run_id,"stopMode":a.stop_mode,"submitted":[]}
 def save():
     out.write_text(json.dumps(evidence,indent=2)+"\n")
 def docker(*args):
-    return subprocess.run(["docker",*args],check=True,capture_output=True,text=True,timeout=30).stdout.strip()
+    return subprocess.run(["docker",*args],check=True,capture_output=True,text=True,timeout=65).stdout.strip()
 def ids(service):
     return docker("ps","-q","--filter",f"label=com.docker.compose.project={a.project}","--filter",f"label=com.docker.compose.service={service}").splitlines()
 def inspect(cid):
@@ -86,8 +87,19 @@ try:
     save()
     # The gateway crashes, not the remote matching owner.
     start=time.monotonic()
-    docker("stop","--time","0",victim)
-    assert inspect(victim)["State"]["ExitCode"]==137
+    if a.stop_mode=="crash":
+        docker("stop","--time","0",victim)
+    else:
+        docker("stop","--signal","SIGTERM","--time","45",victim)
+    stopped=inspect(victim)["State"]
+    assert not stopped["Running"]
+    evidence["victimExitCode"]=stopped["ExitCode"]
+    evidence["stopSeconds"]=round(time.monotonic()-start,3)
+    assert stopped["ExitCode"]==(137 if a.stop_mode=="crash" else 0),stopped
+    logs=docker("logs",victim)
+    assert ("MATCHING_GRACEFUL_RELEASE" in logs)==(a.stop_mode=="graceful"),"Expected lifecycle-specific matching cleanup"
+    evidence["gracefulCleanupObserved"]=a.stop_mode=="graceful"
+    save()
     assert all(inspect(h)["State"]["Running"] for h in hubs if h!=victim)
     for i in range(len(evidence["submitted"]),len(evidence["submitted"])+8):submit(i)
     def recovered():
@@ -98,12 +110,16 @@ try:
     assert after["lastOwner"]!=before["owner"]
     code,_=http(f"/api/hub/tasks/{task}/heartbeat",{"workerId":before["owner"],"epoch":before["epoch"]})
     assert code==409
-    docker("start",victim)
-    submit(len(evidence["submitted"]))
     expected=len(evidence["submitted"])
     def completed():
         code,s=http(f"/api/hub/runs/{run_id}/summary")
         return s if code==200 and s["total"]==s["completed"]==expected and s["failed"]==0 else None
+    evidence["survivorSummary"]=eventually(completed,180)
+    assert not inspect(victim)["State"]["Running"]
+    save()
+    docker("start",victim)
+    submit(len(evidence["submitted"]))
+    expected=len(evidence["submitted"])
     evidence["summary"]=eventually(completed,180)
     audit=sql(f"""SELECT json_build_object('workflows',count(*),
       'completed',count(*) FILTER(WHERE w.state=2 AND w.native_status='Complete'),

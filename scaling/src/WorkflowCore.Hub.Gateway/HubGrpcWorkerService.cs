@@ -5,6 +5,7 @@ using System.Threading.Channels;
 using Grpc.Core;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using WorkflowCore.Hub;
 using WorkflowCore.Hub.Grpc;
 
@@ -52,7 +53,8 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
         var session=Push.Enabled?Push.Register(registration):null;
         if(session is null)throw Reject("Cannot register matching session");
         var id=session.Identity.SessionId;
-        using var stop=CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken,session.Stop.Token);
+        using var stop=CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken,session.Stop.Token,
+            Get<IHostApplicationLifetime>().ApplicationStopping);
         try
         {
             session.Distributed=distributed;
@@ -107,7 +109,8 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
         var session=Push.AttachExecution(identity)??throw Reject("Execution stream must attach to live control session");
         if(session.Distributed!=(context.GetHttpContext().Connection.LocalPort==5102))
         {Push.Close(identity.SessionId);throw Reject("Session listener mismatch");}
-        using var stop=CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken,session.Stop.Token);
+        using var stop=CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken,session.Stop.Token,
+            Get<IHostApplicationLifetime>().ApplicationStopping);
         var queue=Channel.CreateBounded<Frame>(16);
         var results=Channel.CreateBounded<Frame>(16);
         HubTelemetry.GrpcWorkerStreams.Add(1,new KeyValuePair<string,object?>("lane","execution"));

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Grpc.Core;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using WorkflowCore.Hub.Grpc;
 
 namespace WorkflowCore.Hub.Gateway;
@@ -16,6 +17,8 @@ public sealed class HubMatchingPeerService(IServiceProvider services) : Matching
             !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes("Bearer "+token),
                 Encoding.UTF8.GetBytes(context.RequestHeaders.GetValue("authorization")??"")))
             throw new RpcException(new Status(StatusCode.PermissionDenied,"Private matching transport"));
-        return await services.GetRequiredService<HubConnectivityRouter>().LocalAsync(request,context.CancellationToken);
+        using var stop=CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken,
+            services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping);
+        return await services.GetRequiredService<HubConnectivityRouter>().LocalAsync(request,stop.Token);
     }
 }

@@ -22,6 +22,7 @@ p.add_argument("--env-file", required=True)
 p.add_argument("--output", required=True)
 p.add_argument("--transport", choices=["sse","grpc"],default="sse")
 p.add_argument("--connectivity",choices=["owner","distributed"],default="owner")
+p.add_argument("--stop-mode",choices=["crash","graceful"],default="crash")
 a = p.parse_args()
 assert re.fullmatch(r"wfc-direct-fault-[a-z0-9-]+", a.project), "Dedicated CI lab required"
 out = Path(a.output)
@@ -29,7 +30,7 @@ out.mkdir(parents=True, exist_ok=True)
 token = next(x.split("=", 1)[1].strip() for x in Path(a.env_file).read_text().splitlines()
              if x.startswith("WFC_HUB_AUTH_TOKEN="))
 run_id = "direct-fault-" + uuid.uuid4().hex
-evidence = {"window": a.window, "runId": run_id, "submitted": []}
+evidence = {"window": a.window, "stopMode": a.stop_mode, "runId": run_id, "submitted": []}
 
 def save():
     (out / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")
@@ -94,7 +95,7 @@ def state(task, activity):
         'live',t.lease_until>clock_timestamp(),'dbUtc',clock_timestamp(),
         'revision',w.revision,'workflowState',w.state,'partition',t.partition_id,
         'matchingPartition',t.partition_id%c.partition_count,
-        'ownerEpoch',o.epoch,'matchingOwner',o.owner_id,
+        'ownerEpoch',o.epoch,'matchingOwner',o.owner_id,'ownerLeaseUntil',o.lease_until,
         'activityState',act.state,'activityEpoch',act.epoch,'activityAttempts',act.attempts,
         'activityResult',act.result_json,
         'resultEvents',(SELECT count(*) FROM wfc_scale.hub_workflow_event e
@@ -166,12 +167,33 @@ try:
     victim, task, activity, before = found
     evidence.update(victim=victim, task=task, activity=activity, before=before, transport=a.transport)
     save()
-    # Abrupt stop, not graceful drain. The victim stays down until recovery.
+    # SIGKILL bypasses cleanup. SIGTERM allows the actual .NET host
+    # shutdown handlers to run; a fallback SIGKILL is a test failure.
     fault_start = time.monotonic()
-    docker("stop", "--time", "0", victim)
-    assert not inspect(victim)["State"]["Running"], "Victim did not stop"
-    evidence["victimExitCode"] = inspect(victim)["State"]["ExitCode"]
-    assert evidence["victimExitCode"] == 137, evidence
+    if a.stop_mode == "crash":
+        docker("stop", "--time", "0", victim)
+    else:
+        docker("stop", "--signal", "SIGTERM", "--time", "45", victim, timeout=55)
+    stopped=inspect(victim)["State"]
+    assert not stopped["Running"], "Victim did not stop"
+    evidence["victimExitCode"] = stopped["ExitCode"]
+    evidence["stopSeconds"] = round(time.monotonic()-fault_start,3)
+    evidence["stoppedAt"] = stopped["FinishedAt"]
+    assert evidence["victimExitCode"] == (137 if a.stop_mode=="crash" else 0), evidence
+    logs=docker("logs",victim)
+    if a.window=="hub-before-ack":
+        witness=f"MATCHING_GRACEFUL_RELEASE policy-benchmark {before['matchingPartition']} {before['ownerEpoch']} {before['matchingOwner']}"
+        assert (witness in logs)==(a.stop_mode=="graceful"),("matching owner release",witness)
+    else:
+        witness="PROCESSOR_GRACEFUL_STOPPED"
+        assert (witness in logs)==(a.stop_mode=="graceful"),witness
+        if a.stop_mode=="graceful":
+            assert f"PROCESSOR_DIRECT_CANCELLED {task} 1" in logs,"Expected cooperative cancellation of in-flight continuation"
+    evidence["gracefulCleanupObserved"]=a.stop_mode=="graceful"
+    evidence["survivingHubs"]=sum(inspect(h)["State"]["Running"] for h in hubs)
+    evidence["survivingWorkers"]=sum(inspect(w)["State"]["Running"] for w in workers)
+    assert evidence["survivingHubs"]==(1 if a.window=="hub-before-ack" else 2)
+    assert evidence["survivingWorkers"]==(16 if a.window=="hub-before-ack" else 15)
     save()
 
     # Keep the survivor(s) busy while the abandoned lease is outstanding.
@@ -207,9 +229,8 @@ try:
     assert code == 409, code
     evidence["staleHeartbeatRejected"] = evidence["staleCommitRejected"] = True
     save()
-    # Restart the dead service and ensure new workflows complete too.
-    docker("start", victim)
-    submit(len(evidence["submitted"]))
+    # All pre-fault and during-fault work must finish on survivors before
+    # restarting the victim; otherwise this is restart, not failover.
     expected = len(evidence["submitted"])
     def all_complete():
         code, summary = http(f"/api/hub/runs/{run_id}/summary")
@@ -217,7 +238,13 @@ try:
             return None
         assert summary["failed"] == 0, summary
         return summary if summary["total"] == summary["completed"] == expected else None
-    evidence["summary"] = eventually(all_complete, 180, "Incomplete workflow cohort")
+    evidence["survivorSummary"] = eventually(all_complete, 180, "Incomplete cohort while victim stopped")
+    assert not inspect(victim)["State"]["Running"]
+    save()
+    docker("start", victim)
+    submit(len(evidence["submitted"]))
+    expected = len(evidence["submitted"])
+    evidence["summary"] = eventually(all_complete, 180, "Incomplete workflow cohort after restart")
     audit = sql(f"""
       SELECT json_build_object('workflows',count(*),'completed',count(*) FILTER(WHERE w.state=2 AND w.native_status='Complete'),
           'businessCompleted',count(*) FILTER(WHERE w.native_snapshot#>>'{{Data,value,Completed}}'='true'),
