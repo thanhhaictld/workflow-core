@@ -255,7 +255,17 @@ public sealed class HubOperationsStore(HubTaskStore tasks)
     }
 }
 
-public sealed record HubOperationsSnapshot(DateTime ObservedAt, int WindowMinutes,
-    JsonElement Database, JsonElement Workflows, JsonElement Tasks, JsonElement Latency,
-    JsonElement Partitions, JsonElement Activities, JsonElement[] Policies,
-    JsonElement Workers, JsonElement Timers, JsonElement Trends);
+// Explicit names preserve the original anonymous projection under both default and web JSON options.
+public sealed record HubOperationsSnapshot(
+    [property: System.Text.Json.Serialization.JsonPropertyName("observedAt")] DateTime ObservedAt,
+    [property: System.Text.Json.Serialization.JsonPropertyName("windowMinutes")] int WindowMinutes,
+    [property: System.Text.Json.Serialization.JsonPropertyName("database")] JsonElement Database,
+    [property: System.Text.Json.Serialization.JsonPropertyName("workflows")] JsonElement Workflows,
+    [property: System.Text.Json.Serialization.JsonPropertyName("tasks")] JsonElement Tasks,
+    [property: System.Text.Json.Serialization.JsonPropertyName("latency")] JsonElement Latency,
+    [property: System.Text.Json.Serialization.JsonPropertyName("partitions")] JsonElement Partitions,
+    [property: System.Text.Json.Serialization.JsonPropertyName("activities")] JsonElement Activities,
+    [property: System.Text.Json.Serialization.JsonPropertyName("policies")] JsonElement[] Policies,
+    [property: System.Text.Json.Serialization.JsonPropertyName("workers")] JsonElement Workers,
+    [property: System.Text.Json.Serialization.JsonPropertyName("timers")] JsonElement Timers,
+    [property: System.Text.Json.Serialization.JsonPropertyName("trends")] JsonElement Trends);
