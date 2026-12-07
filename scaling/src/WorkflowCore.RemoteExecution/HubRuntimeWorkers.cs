@@ -220,21 +220,61 @@ internal abstract class HubRuntimeWorker(HubRestClient client, ILogger logger, H
 
     private async Task Heartbeat(HubLeasedTask task,string owner,CancellationTokenSource execution,CancellationToken ct)
     {
-        using var timer=new PeriodicTimer(TimeSpan.FromSeconds(10));
+        using var stop=CancellationTokenSource.CreateLinkedTokenSource(ct,execution.Token);
+        var token=stop.Token;
         try
         {
-            while(await timer.WaitForNextTickAsync(ct))
+            var delay=TimeSpan.FromSeconds(10);
+            var failures=0;
+            while(true)
             {
+                await Task.Delay(delay,token);
                 var renewalStarted=Stopwatch.GetTimestamp();
-                using var response=await client.Http.PostAsJsonAsync($"api/hub/tasks/{task.Id}/heartbeat",
-                    new HubTaskHeartbeatRequest(owner,task.Epoch),ct);
-                if(!response.IsSuccessStatusCode){await execution.CancelAsync();return;}
-                // Include response latency in the deadline; a delayed ACK must
-                // not extend local execution beyond the lease it renewed.
-                execution.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(1,29000-Stopwatch.GetElapsedTime(renewalStarted).TotalMilliseconds)));
+                try
+                {
+                    using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(3));
+                    using var response=await client.Http.PostAsJsonAsync($"api/hub/tasks/{task.Id}/heartbeat",
+                        new HubTaskHeartbeatRequest(owner,task.Epoch),timeout.Token);
+                    if(response.StatusCode==HttpStatusCode.Conflict)
+                    {
+                        // The Hub returns 409 only when the durable lease is lost.
+                        await execution.CancelAsync();
+                        return;
+                    }
+                    if(response.StatusCode==HttpStatusCode.NoContent)
+                    {
+                        // Preserve the existing conservative 29s local renewal
+                        // window (the Hub grants 45s). Never extend on an unknown ACK.
+                        token.ThrowIfCancellationRequested();
+                        var remaining=TimeSpan.FromSeconds(29)-Stopwatch.GetElapsedTime(renewalStarted);
+                        if(remaining<=TimeSpan.Zero){await execution.CancelAsync();return;}
+                        execution.CancelAfter(remaining);
+                        failures=0;
+                        delay=TimeSpan.FromSeconds(10);
+                        continue;
+                    }
+                    logger.LogWarning("Hub lease renewal unconfirmed for {Task}: {Status}",task.Id,response.StatusCode);
+                }
+                catch(OperationCanceledException) when(token.IsCancellationRequested) { return; }
+                catch(Exception ex) when(ex is HttpRequestException or OperationCanceledException or IOException)
+                {
+                    logger.LogWarning(ex,"Hub lease renewal unconfirmed for {Task}",task.Id);
+                }
+
+                // The independent execution timer remains armed at the last
+                // confirmed deadline; it also interrupts a blocked renewal.
+                delay=HeartbeatRetryDelay(failures);
+                failures=Math.Min(failures+1,4);
             }
         }
-        catch(OperationCanceledException)when(ct.IsCancellationRequested) { }
-        catch(Exception ex){logger.LogWarning(ex,"Hub lease renewal failed");await execution.CancelAsync();}
+        catch(OperationCanceledException) when(token.IsCancellationRequested) { }
+        catch(Exception ex)
+        {
+            logger.LogWarning(ex,"Unexpected Hub heartbeat failure for {Task}; retaining confirmed deadline",task.Id);
+        }
     }
+
+    internal static TimeSpan HeartbeatRetryDelay(int failures) =>
+        TimeSpan.FromMilliseconds(Math.Min(3000,250*(1<<Math.Clamp(failures,0,4)))*(0.8+Random.Shared.NextDouble()*0.2));
 }
