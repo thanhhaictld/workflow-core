@@ -76,6 +76,12 @@ jobs:
             "$ASPNETCORE_URLS/api/hub/definitions" | jq -e 'type == "array"'
           curl -fsS -H "Authorization: Bearer $WFC_HUB_AUTH_TOKEN" \
             "$ASPNETCORE_URLS/api/hub/workers/transport-diagnostics" | jq -e 'type == "object"'
+          curl -fsS -H "Authorization: Bearer $WFC_HUB_AUTH_TOKEN" \
+            "$ASPNETCORE_URLS/api/hub/operations" | jq -e '.windowMinutes == 60 and (.policies == []) and (.workflows | type == "object")'
+          curl -fsS -H "Authorization: Bearer $WFC_HUB_AUTH_TOKEN" \
+            "$ASPNETCORE_URLS/api/hub/workflows" | jq -e 'type == "object"'
+          curl -fsS -H "Authorization: Bearer $WFC_HUB_AUTH_TOKEN" \
+            "$ASPNETCORE_URLS/api/hub/hubs" | jq -e 'type == "array"'
       - name: Print native runtime logs on failure
         if: failure()
         run: |

@@ -39,3 +39,7 @@ Local baseline command (Linux, .NET 10 SDK, clang, zlib development headers):
 ## Baseline CI (3a71705)
 
 Run [47881983058](https://github.com/thanhhaictld/workflow-core/actions/runs/47881983058): Linux x64 ELF publish and PostgreSQL migrations passed; native readiness repeatedly returned HTTP 500. Publish emitted IL2026/IL3050 for reflection serialization. Publish directory was 85 MiB (includes debug symbols and other files, not an image size). Existing .NET and distributed PostgreSQL CI passed. First corrective iteration adds generated HTTP/SSE contracts for the smoke and common worker paths; internal persistence serialization and remaining dynamic monitor responses still need migration and regression validation. Missing published definition steps are represented as JSON null instead of an undefined JsonElement that cannot be serialized.
+
+## Persistence and HTTP follow-up
+
+At a5c66c4, all eight CI workflows passed, including [native publish/startup](https://github.com/thanhhaictld/workflow-core/actions/runs/47886529217) and [distributed PostgreSQL](https://github.com/thanhhaictld/workflow-core/actions/runs/47886529172). No IL/RDG/SYSLIB diagnostics were observed in the retrieved native job log. This is not evidence of native workload or failover success. The next iteration replaces anonymous operations and matching-monitor projections with typed contracts, preserving the HTTP camelCase shape and empty policies array, and expands native smoke coverage. Full native workload, deployment and performance gates remain open.

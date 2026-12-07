@@ -18,6 +18,16 @@ public sealed record HubTransportDiagnosticsResponse(int PushConnected, int Read
     int CandidateBuffered, int CandidateAdmissionsActive, long PullClaims, long PullEmptyClaims,
     long PullFailedClaims, long PushClaims, long PushEmptyClaims, long PushDeliveries, long PushEndedSessions);
 
+public sealed record HubMatchingOwnerResponse(string HubId, string OwnerId, string OwnerUrl,
+    long Epoch, DateTime LeaseUntil, string ThisNode);
+public sealed record HubMatchingPartitionResponse(int Partition, string OwnerId, string OwnerUrl,
+    long Epoch, DateTime LeaseUntil, bool Active);
+public sealed record HubMatchingPartitionsResponse(string Hub, int Partitions, string ThisNode,
+    HubMatchingPartitionResponse[] Owners);
+
+[JsonSerializable(typeof(HubOperationsSnapshot))]
+[JsonSerializable(typeof(HubMatchingOwnerResponse))]
+[JsonSerializable(typeof(HubMatchingPartitionsResponse))]
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web, GenerationMode = JsonSourceGenerationMode.Metadata)]
 [JsonSerializable(typeof(HubHealthResponse))]
 [JsonSerializable(typeof(HubPublishedDefinitionResponse))]

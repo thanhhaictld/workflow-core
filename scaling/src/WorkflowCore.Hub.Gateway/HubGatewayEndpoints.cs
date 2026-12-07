@@ -462,8 +462,8 @@ public static class HubGatewayEndpoints
             if (!ownership.Enabled) return Results.NotFound();
             var lease = await ownership.ReadAsync(hub, ct);
             return lease is null ? Results.NotFound() :
-                Results.Ok(new { lease.HubId, lease.OwnerId, lease.OwnerUrl,
-                    lease.Epoch, lease.LeaseUntil, ThisNode = ownership.NodeId });
+                Results.Ok(new HubMatchingOwnerResponse(lease.HubId, lease.OwnerId, lease.OwnerUrl,
+                    lease.Epoch, lease.LeaseUntil, ownership.NodeId));
         });
 
         routes.MapGet("/matching/partitions/{hub}", async (string hub,
@@ -473,12 +473,10 @@ public static class HubGatewayEndpoints
             if (string.IsNullOrWhiteSpace(hub) || hub.Length > 80)
                 return Results.BadRequest(new HubErrorResponse("Invalid hub"));
             var leases = await ownership.ListPartitionsAsync(hub, ct);
-            return Results.Ok(new { hub, partitions = ownership.PartitionCount,
-                thisNode = ownership.NodeId,
-                owners = leases.Select(l => new {
+            return Results.Ok(new HubMatchingPartitionsResponse(hub, ownership.PartitionCount,
+                ownership.NodeId, leases.Select(l => new HubMatchingPartitionResponse(
                     l.Partition, l.OwnerId, l.OwnerUrl, l.Epoch, l.LeaseUntil,
-                    Active = l.LeaseUntil > DateTime.UtcNow
-                }) });
+                    l.LeaseUntil > DateTime.UtcNow)).ToArray()));
         });
 
         routes.MapPost("/workers/tasks:claim", async (HubClaimRequest request,
