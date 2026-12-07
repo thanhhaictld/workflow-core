@@ -17,7 +17,7 @@ internal static class HubMultiplexedPushEndpoints
             var owners = (await ownership.ListPartitionsAsync(hub, ct, activeOnly: true))
                 .ToDictionary(lease => lease.Partition);
             return Results.Ok(Enumerable.Range(0, partitionCount).Select(partition =>
-                new HubPushShardLocation(partition, ownership.PreferredUrl(partition), owners.GetValueOrDefault(partition))));
+                new HubPushShardLocation(partition, ownership.PreferredUrl(partition), owners.GetValueOrDefault(partition))).ToArray());
         });
         routes.MapPost("/topology/{partition:int}", async (string hub, int partition, int partitionCount,
             HubMultiplexedPush push, HubMatchingOwnership ownership, CancellationToken ct) =>
@@ -37,7 +37,7 @@ internal static class HubMultiplexedPushEndpoints
                 var session = push.Register(registration);
                 return session is null ? Results.Conflict() : Results.Ok(session.Identity);
             }
-            catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+            catch (ArgumentException ex) { return Results.BadRequest(new HubErrorResponse(ex.Message)); }
         });
         routes.MapPut("/sessions/{id:guid}/grants", (Guid id, HubPushGrant[] grants, HubMultiplexedPush push) =>
             push.Offer(id, grants) ? Results.NoContent() : Results.Conflict());
@@ -50,7 +50,7 @@ internal static class HubMultiplexedPushEndpoints
         {
             if (!push.Enabled) return Results.NotFound();
             try { return Results.Ok(await push.IsRetiredAsync(recovery, ct)); }
-            catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+            catch (ArgumentException ex) { return Results.BadRequest(new HubErrorResponse(ex.Message)); }
         });
         routes.MapGet("/sessions/{id:guid}/events", StreamAsync);
     }
@@ -85,7 +85,7 @@ internal static class HubMultiplexedPushEndpoints
                 }
                 await push.SendAsync(frame, async (result, token) =>
                 {
-                    await WriteAsync("event: grant.result\ndata: " + JsonSerializer.Serialize(result) + "\n\n", token);
+                    await WriteAsync("event: grant.result\ndata: " + JsonSerializer.Serialize(result, HubSseJsonContext.Default.HubPushGrantResult) + "\n\n", token);
                     if (result.Tasks.Length == 0) return;
                     HubTelemetry.SseTasksDispatched.Add(result.Tasks.Length);
                     if (firstDispatch)

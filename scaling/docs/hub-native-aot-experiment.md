@@ -35,3 +35,7 @@ constitute AOT runtime compatibility.
 Local baseline command (Linux, .NET 10 SDK, clang, zlib development headers):
 
     dotnet publish scaling/src/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release -r linux-x64 -p:PublishAot=true -p:EnableRequestDelegateGenerator=true -p:EnableConfigurationBindingGenerator=true -p:TrimmerSingleWarn=false
+
+## Baseline CI (3a71705)
+
+Run [47881983058](https://github.com/thanhhaictld/workflow-core/actions/runs/47881983058): Linux x64 ELF publish and PostgreSQL migrations passed; native readiness repeatedly returned HTTP 500. Publish emitted IL2026/IL3050 for reflection serialization. Publish directory was 85 MiB (includes debug symbols and other files, not an image size). Existing .NET and distributed PostgreSQL CI passed. First corrective iteration adds generated HTTP/SSE contracts for the smoke and common worker paths; internal persistence serialization and remaining dynamic monitor responses still need migration and regression validation. Missing published definition steps are represented as JSON null instead of an undefined JsonElement that cannot be serialized.

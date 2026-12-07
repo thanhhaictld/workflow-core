@@ -14,7 +14,6 @@ public static class HubGatewayEndpoints
 {
     private static long _pullClaims, _pullEmptyClaims, _pullFailedClaims;
 
-    private static readonly JsonSerializerOptions RegistrationJson = new(JsonSerializerDefaults.Web);
     private static readonly HashSet<string> ActivityRegistrationFields = new(StringComparer.OrdinalIgnoreCase)
         { "hubId", "activityType", "version", "partitions", "contract" };
 
@@ -88,26 +87,27 @@ public static class HubGatewayEndpoints
             HubDefinitionStore published, CancellationToken ct) =>
         {
             var remote=await published.DefinitionsAsync(ct);
-            return Results.Ok(registry.Describe().Cast<object>().Concat(
-                remote.Select(d=> (object)new {
-                    d.HubId,d.DefinitionId,d.Version,d.Partitions,d.StepCount,
-                    ExecutionMode=d.Metadata.TryGetProperty("executionMode",out var mode)
-                        ? mode.GetString() : "remote",
-                    Metadata=d.Metadata,
-                    Steps=d.Metadata.TryGetProperty("steps",out var steps)
-                        ? steps : default(System.Text.Json.JsonElement)
-                })));
+            // The two definition variants intentionally retain their existing wire shapes.
+            var local = registry.Describe().Select(d =>
+                JsonSerializer.SerializeToElement(d, HubHttpJsonContext.Default.HubWorkflowDefinition));
+            var publishedDefinitions = remote.Select(d => JsonSerializer.SerializeToElement(
+                new HubPublishedDefinitionResponse(d.HubId, d.DefinitionId, d.Version, d.Partitions,
+                    d.StepCount, d.Metadata.TryGetProperty("executionMode", out var mode)
+                        ? mode.GetString() : "remote", d.Metadata,
+                    d.Metadata.TryGetProperty("steps", out var steps) ? steps : null),
+                HubHttpJsonContext.Default.HubPublishedDefinitionResponse));
+            return Results.Ok(local.Concat(publishedDefinitions).ToArray());
         });
         routes.MapPost("/definitions", async (HubDefinitionRegistration definition,
             HubDefinitionStore store, CancellationToken ct) =>
         {
             try {
                 var created=await store.RegisterAsync(definition,ct);
-                return created?Results.Created("/api/hub/definitions",new{registered=true}):
-                    Results.Ok(new{registered=true});
+                return created?Results.Created("/api/hub/definitions",new HubRegisteredResponse(true)):
+                    Results.Ok(new HubRegisteredResponse(true));
             }
-            catch(ArgumentException ex){return Results.BadRequest(new{error=ex.Message});}
-            catch(InvalidOperationException ex){return Results.Conflict(new{error=ex.Message});}
+            catch(ArgumentException ex){return Results.BadRequest(new HubErrorResponse(ex.Message));}
+            catch(InvalidOperationException ex){return Results.Conflict(new HubErrorResponse(ex.Message));}
         });
         routes.MapPost("/activity-registrations", async (System.Text.Json.JsonElement body,
             HubDefinitionStore store, HubReadinessBroadcaster readiness, CancellationToken ct) =>
@@ -115,17 +115,17 @@ public static class HubGatewayEndpoints
             try {
                 if (body.ValueKind != JsonValueKind.Object ||
                     body.EnumerateObject().Any(p => !ActivityRegistrationFields.Contains(p.Name)))
-                    return Results.BadRequest(new { error = "Activity registration accepts hubId, activityType, version, partitions and contract" });
+                    return Results.BadRequest(new HubErrorResponse("Activity registration accepts hubId, activityType, version, partitions and contract"));
                 HubActivityRegistration activity;
-                try { activity = body.Deserialize<HubActivityRegistration>(RegistrationJson)!; }
-                catch (JsonException) { return Results.BadRequest(new { error = "Invalid activity registration" }); }
+                try { activity = body.Deserialize(HubHttpJsonContext.Default.HubActivityRegistration)!; }
+                catch (JsonException) { return Results.BadRequest(new HubErrorResponse("Invalid activity registration")); }
                 var created=await store.RegisterActivityAsync(activity,ct);
                 readiness.PublishMatchingHint(activity.HubId, null, 0);
-                return created?Results.Created("/api/hub/activity-registrations",new{registered=true}):
-                    Results.Ok(new{registered=true});
+                return created?Results.Created("/api/hub/activity-registrations",new HubRegisteredResponse(true)):
+                    Results.Ok(new HubRegisteredResponse(true));
             }
-            catch(ArgumentException ex){return Results.BadRequest(new{error=ex.Message});}
-            catch(InvalidOperationException ex){return Results.Conflict(new{error=ex.Message});}
+            catch(ArgumentException ex){return Results.BadRequest(new HubErrorResponse(ex.Message));}
+            catch(InvalidOperationException ex){return Results.Conflict(new HubErrorResponse(ex.Message));}
         });
         routes.MapPut("/activity-registrations/capacity", () => Results.Problem(
             "Activity capacity updates are retired", statusCode: StatusCodes.Status410Gone));
@@ -133,7 +133,7 @@ public static class HubGatewayEndpoints
             HubOperationsStore operations, CancellationToken ct) =>
         {
             try { return Results.Ok(await operations.SnapshotAsync(hub, windowMinutes ?? 60, ct)); }
-            catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+            catch (ArgumentException ex) { return Results.BadRequest(new HubErrorResponse(ex.Message)); }
         });
         routes.MapGet("/diagnostics", async (HubTaskStore store, CancellationToken ct) =>
             Results.Ok(await store.DiagnosticsAsync(ct)));
@@ -149,19 +149,19 @@ public static class HubGatewayEndpoints
                 var id = def is null ? await workflows.StartAsync(request, ct)
                     : await remote.StartAsync(request,ct);
                 readiness.PublishFallback(request.HubId);
-                return Results.Accepted($"/api/hub/workflows/{id}", new { workflowId = id });
+                return Results.Accepted($"/api/hub/workflows/{id}", new HubWorkflowStartedResponse(id));
             }
             catch (KeyNotFoundException)
             {
-                return Results.NotFound(new { error = "Unknown code-first Hub workflow" });
+                return Results.NotFound(new HubErrorResponse("Unknown code-first Hub workflow"));
             }
             catch (ArgumentException ex)
             {
-                return Results.BadRequest(new { error = ex.Message });
+                return Results.BadRequest(new HubErrorResponse(ex.Message));
             }
             catch (InvalidOperationException ex)
             {
-                return Results.Conflict(new { error = ex.Message });
+                return Results.Conflict(new HubErrorResponse(ex.Message));
             }
         });
 
@@ -178,21 +178,21 @@ public static class HubGatewayEndpoints
             try
             {
                 var outcome = await native.CommitWithRoutingAsync(id,request,ct);
-                if(outcome is null)return Results.Conflict(new{error="Stale native lease or revision"});
+                if(outcome is null)return Results.Conflict(new HubErrorResponse("Stale native lease or revision"));
                 candidate.ReleaseCompletedLease(request.TaskId,request.Epoch);
                 readiness.PublishFallback(outcome.HubId);
                 return Results.Ok(outcome.Result);
             }
-            catch(ArgumentException ex){return Results.BadRequest(new{error=ex.Message});}
-            catch(KeyNotFoundException ex){return Results.NotFound(new{error=ex.Message});}
-            catch(InvalidOperationException ex){return Results.Conflict(new{error=ex.Message});}
+            catch(ArgumentException ex){return Results.BadRequest(new HubErrorResponse(ex.Message));}
+            catch(KeyNotFoundException ex){return Results.NotFound(new HubErrorResponse(ex.Message));}
+            catch(InvalidOperationException ex){return Results.Conflict(new HubErrorResponse(ex.Message));}
         });
         routes.MapPost("/hubs/{hub}/events", async (string hub, HubNativeEvent request,
             HubNativeWorkflowStore native, HubReadinessBroadcaster readiness, CancellationToken ct) =>
         {
             try { await native.PublishEventAsync(hub,request,ct); readiness.PublishFallback(hub); return Results.NoContent(); }
-            catch(ArgumentException ex){return Results.BadRequest(new{error=ex.Message});}
-            catch(InvalidOperationException ex){return Results.Conflict(new{error=ex.Message});}
+            catch(ArgumentException ex){return Results.BadRequest(new HubErrorResponse(ex.Message));}
+            catch(InvalidOperationException ex){return Results.Conflict(new HubErrorResponse(ex.Message));}
         });
         routes.MapPost("/workflows/{id:guid}/status", async (Guid id, HubNativeStatusChange request,
             HubNativeWorkflowStore native, HubReadinessBroadcaster readiness, CancellationToken ct) =>
@@ -204,8 +204,8 @@ public static class HubGatewayEndpoints
                 if(runtime is not null)readiness.PublishFallback(runtime.HubId);
                 return Results.NoContent();
             }
-            catch(ArgumentException ex){return Results.BadRequest(new{error=ex.Message});}
-            catch(InvalidOperationException ex){return Results.Conflict(new{error=ex.Message});}
+            catch(ArgumentException ex){return Results.BadRequest(new HubErrorResponse(ex.Message));}
+            catch(InvalidOperationException ex){return Results.Conflict(new HubErrorResponse(ex.Message));}
         });
         routes.MapGet("/workflows/{id:guid}/runtime", async (Guid id,
             HubRemoteWorkflowStore remote, CancellationToken ct) =>
@@ -220,15 +220,15 @@ public static class HubGatewayEndpoints
             try
             {
                 var result=await remote.CommitAsync(id,request,ct);
-                if(result is null)return Results.Conflict(new{error="Stale task lease or workflow revision"});
+                if(result is null)return Results.Conflict(new HubErrorResponse("Stale task lease or workflow revision"));
                 candidate.ReleaseCompletedLease(request.TaskId,request.Epoch);
                 var runtime=await remote.GetRuntimeAsync(id,ct);
                 if(runtime is not null)readiness.PublishFallback(runtime.HubId);
                 return Results.Ok(result);
             }
-            catch(ArgumentException ex){return Results.BadRequest(new{error=ex.Message});}
-            catch(KeyNotFoundException ex){return Results.NotFound(new{error=ex.Message});}
-            catch(InvalidOperationException ex){return Results.Conflict(new{error=ex.Message});}
+            catch(ArgumentException ex){return Results.BadRequest(new HubErrorResponse(ex.Message));}
+            catch(KeyNotFoundException ex){return Results.NotFound(new HubErrorResponse(ex.Message));}
+            catch(InvalidOperationException ex){return Results.Conflict(new HubErrorResponse(ex.Message));}
         });
 
         routes.MapGet("/workflows", async (string? hub, string? search,
@@ -242,7 +242,7 @@ public static class HubGatewayEndpoints
             }
             catch (ArgumentException ex)
             {
-                return Results.BadRequest(new { error = ex.Message });
+                return Results.BadRequest(new HubErrorResponse(ex.Message));
             }
         });
 
@@ -250,7 +250,7 @@ public static class HubGatewayEndpoints
             HubWorkflowStore workflows, CancellationToken ct) =>
         {
             if (hub?.Length > 80)
-                return Results.BadRequest(new { error = "Invalid hub" });
+                return Results.BadRequest(new HubErrorResponse("Invalid hub"));
             return Results.Ok(await workflows.OverviewAsync(hub, ct));
         });
 
@@ -283,7 +283,7 @@ public static class HubGatewayEndpoints
             HubWorkflowStore workflows, CancellationToken ct) =>
         {
             if (take is < 1 or > 100)
-                return Results.BadRequest(new { error = "take must be 1..100" });
+                return Results.BadRequest(new HubErrorResponse("take must be 1..100"));
             return Results.Ok(await workflows.RecentRunsAsync(take ?? 20, ct));
         });
 
@@ -291,7 +291,7 @@ public static class HubGatewayEndpoints
             HubWorkflowStore workflows, CancellationToken ct) =>
         {
             if (runId.Length is < 1 or > 100)
-                return Results.BadRequest(new { error = "Invalid run identifier" });
+                return Results.BadRequest(new HubErrorResponse("Invalid run identifier"));
             return Results.Ok(await workflows.SummaryAsync(runId, ct));
         });
 
@@ -302,7 +302,7 @@ public static class HubGatewayEndpoints
             if (request.Payload.ValueKind != JsonValueKind.Object ||
                 request.Payload.GetRawText().Length > 65536 ||
                 request.IdempotencyKey?.Length > 128)
-                return Results.BadRequest(new { error = "Invalid payload or idempotency key" });
+                return Results.BadRequest(new HubErrorResponse("Invalid payload or idempotency key"));
             HubTaskRoute route;
             try {
                 route=await published.ResolveAsync(request.HubId,request.TaskType,
@@ -310,20 +310,20 @@ public static class HubGatewayEndpoints
                     ?? registry.Resolve(request.HubId, request.TaskType,
                         request.Version);
             }
-            catch (KeyNotFoundException) { return Results.NotFound(new { error = "Unknown registered task" }); }
-            catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+            catch (KeyNotFoundException) { return Results.NotFound(new HubErrorResponse("Unknown registered task")); }
+            catch (ArgumentException ex) { return Results.BadRequest(new HubErrorResponse(ex.Message)); }
 
             try
             {
                 var id = await store.EnqueueAsync(route, request.Payload.GetRawText(),
                     request.WorkflowId, request.IdempotencyKey, ct);
                 readiness.PublishFallback(request.HubId, request.TaskType, request.Version);
-                return Results.Accepted($"/api/hub/tasks/{id}", new { taskId = id });
+                return Results.Accepted($"/api/hub/tasks/{id}", new HubTaskEnqueuedResponse(id));
             }
-            catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+            catch (ArgumentException ex) { return Results.BadRequest(new HubErrorResponse(ex.Message)); }
             catch (InvalidOperationException ex)
             {
-                return Results.Conflict(new { error = ex.Message });
+                return Results.Conflict(new HubErrorResponse(ex.Message));
             }
         });
 
@@ -337,19 +337,14 @@ public static class HubGatewayEndpoints
         routes.MapMultiplexedPush();
         routes.MapGet("/workers/transport-diagnostics", (HubPushSessions sessions, HubMultiplexedPush multiplexed,
             HubCandidateAcquisition candidates, HubReadinessBroadcaster readiness) =>
-            Results.Ok(new { pushConnected = sessions.ConnectedCount + multiplexed.ConnectedCount,
-                readinessConnected = readiness.ConnectedCount,
-                candidateEnabled = candidates.Enabled, candidateCredits = candidates.CandidateCredits,
-                candidateReservations = candidates.CandidateReservations,
-                candidateUncertain = candidates.CandidateUncertain,
-                candidateBuffered = candidates.CandidateBuffered,
-                candidateAdmissionsActive = candidates.AdmissionActive,
-                pullClaims = Interlocked.Read(ref _pullClaims), pullEmptyClaims = Interlocked.Read(ref _pullEmptyClaims),
-                pullFailedClaims = Interlocked.Read(ref _pullFailedClaims),
-                pushClaims = sessions.Claims + multiplexed.Claims,
-                pushEmptyClaims = sessions.EmptyClaims + multiplexed.EmptyClaims,
-                pushDeliveries = sessions.Deliveries + multiplexed.Deliveries,
-                pushEndedSessions = sessions.EndedSessions + multiplexed.EndedSessions }));
+            Results.Ok(new HubTransportDiagnosticsResponse(
+                sessions.ConnectedCount + multiplexed.ConnectedCount, readiness.ConnectedCount,
+                candidates.Enabled, candidates.CandidateCredits, candidates.CandidateReservations,
+                candidates.CandidateUncertain, candidates.CandidateBuffered, candidates.AdmissionActive,
+                Interlocked.Read(ref _pullClaims), Interlocked.Read(ref _pullEmptyClaims),
+                Interlocked.Read(ref _pullFailedClaims), sessions.Claims + multiplexed.Claims,
+                sessions.EmptyClaims + multiplexed.EmptyClaims, sessions.Deliveries + multiplexed.Deliveries,
+                sessions.EndedSessions + multiplexed.EndedSessions)));
 
         routes.MapPost("/workers/push-sessions", async (HubPushRegistration registration,
             HubPushSessions sessions, CancellationToken ct) =>
@@ -359,10 +354,10 @@ public static class HubGatewayEndpoints
             {
                 var (session, owner) = await sessions.RegisterAsync(registration, ct);
                 return session is null
-                    ? Results.Conflict(new { ownerUrl = owner.OwnerUrl, ownerEpoch = owner.Epoch })
+                    ? Results.Conflict(new HubOwnerRedirectResponse(owner.OwnerUrl, owner.Epoch))
                     : Results.Ok(new HubPushSession(session.Id, owner.OwnerUrl, owner.Epoch, HubPushSessions.TtlSeconds));
             }
-            catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+            catch (ArgumentException ex) { return Results.BadRequest(new HubErrorResponse(ex.Message)); }
             catch (InvalidOperationException) { return Results.StatusCode(503); }
         });
 
@@ -438,7 +433,7 @@ public static class HubGatewayEndpoints
                 {
                     await sessions.RunAsync(session, async (assignment, token) =>
                     {
-                        await WriteFrame("event: task.assigned\ndata: " + JsonSerializer.Serialize(assignment) + "\n\n", token);
+                        await WriteFrame("event: task.assigned\ndata: " + JsonSerializer.Serialize(assignment, HubSseJsonContext.Default.HubPushAssignment) + "\n\n", token);
                         HubTelemetry.SseTasksDispatched.Add(1);
                         if (firstDispatch)
                         {
@@ -476,7 +471,7 @@ public static class HubGatewayEndpoints
         {
             if (!ownership.Sharded) return Results.NotFound();
             if (string.IsNullOrWhiteSpace(hub) || hub.Length > 80)
-                return Results.BadRequest(new { error = "Invalid hub" });
+                return Results.BadRequest(new HubErrorResponse("Invalid hub"));
             var leases = await ownership.ListPartitionsAsync(hub, ct);
             return Results.Ok(new { hub, partitions = ownership.PartitionCount,
                 thisNode = ownership.NodeId,
@@ -495,7 +490,7 @@ public static class HubGatewayEndpoints
                 request.Capabilities.Any(x => x.Version < 1 || string.IsNullOrWhiteSpace(x.HubId) ||
                     string.IsNullOrWhiteSpace(x.TaskType) || x.HubId.Length > 80 ||
                     x.TaskType.Length > 80))
-                return Results.BadRequest(new { error = "Invalid worker capabilities" });
+                return Results.BadRequest(new HubErrorResponse("Invalid worker capabilities"));
             try
             {
                 var items = await store.ClaimAsync(request.WorkerId,
@@ -507,7 +502,7 @@ public static class HubGatewayEndpoints
             }
             catch (ArgumentException ex)
             {
-                return Results.BadRequest(new { error = ex.Message });
+                return Results.BadRequest(new HubErrorResponse(ex.Message));
             }
             catch
             {
@@ -520,7 +515,7 @@ public static class HubGatewayEndpoints
             Guid id, HubTaskHeartbeatRequest request, HubTaskStore store, CancellationToken ct) =>
             await store.HeartbeatAsync(id, request.WorkerId, request.Epoch,
                 TimeSpan.FromSeconds(45), ct)
-                ? Results.NoContent() : Results.Conflict(new { error = "Lease was lost" }));
+                ? Results.NoContent() : Results.Conflict(new HubErrorResponse("Lease was lost")));
 
         routes.MapPost("/tasks/{id:guid}/complete", async (
             Guid id, HubTaskResultRequest request, HubTaskStore store,
@@ -529,7 +524,7 @@ public static class HubGatewayEndpoints
         {
             if (request.Result.ValueKind is JsonValueKind.Undefined or
                 JsonValueKind.Null || request.Result.GetRawText().Length > 65536)
-                return Results.BadRequest(new { error = "Invalid activity result" });
+                return Results.BadRequest(new HubErrorResponse("Invalid activity result"));
             using var completionSpan = HubTelemetry.Traces.StartActivity("hub.gateway.activity.complete");
             var routingStarted = Stopwatch.GetTimestamp();
             // Keep the legacy classification as an A/B control for the p95 experiment.
@@ -556,7 +551,7 @@ public static class HubGatewayEndpoints
                     { "route.kind", route?.Kind.ToString() ?? "NotFound" },
                     { "route.optimized", fastPath } }));
             if (route is null)
-                return Results.Conflict(new { error = "Task is stale or lease expired" });
+                return Results.Conflict(new HubErrorResponse("Task is stale or lease expired"));
             var done = route.Kind switch
             {
                 HubCompletionKind.Native => await native.CompleteActivityAsync(
@@ -579,7 +574,7 @@ public static class HubGatewayEndpoints
                 }
             }
             return done ? Results.NoContent() :
-                Results.Conflict(new { error = "Task is stale or lease expired" });
+                Results.Conflict(new HubErrorResponse("Task is stale or lease expired"));
         });
 
         routes.MapPost("/tasks/{id:guid}/fail", async (
@@ -589,7 +584,7 @@ public static class HubGatewayEndpoints
         {
             if (string.IsNullOrWhiteSpace(request.Error) ||
                 request.RetryDelaySeconds is < 0 or > 3600)
-                return Results.BadRequest(new { error = "Invalid retry request" });
+                return Results.BadRequest(new HubErrorResponse("Invalid retry request"));
             var managed = await store.IsManagedWorkflowStepAsync(id, ct);
             var failed = managed
                 ? await workflows.FailAsync(id, request.WorkerId, request.Epoch,
@@ -603,7 +598,7 @@ public static class HubGatewayEndpoints
                 if (task is not null) readiness.PublishFallback(task.HubId);
             }
             return failed ? Results.NoContent() :
-                Results.Conflict(new { error = "Task is stale or lease expired" });
+                Results.Conflict(new HubErrorResponse("Task is stale or lease expired"));
         });
 
         routes.MapGet("/workers/events", async (
@@ -625,7 +620,7 @@ public static class HubGatewayEndpoints
             await foreach (var hub in readiness.Subscribe(hubs, context.RequestAborted))
             {
                 var text = hub.Length == 0 ? ": keepalive\n\n" :
-                    $"event: tasks.available\ndata: {JsonSerializer.Serialize(new { hubId = hub })}\n\n";
+                    $"event: tasks.available\ndata: {JsonSerializer.Serialize(new HubReadyEvent(hub), HubSseJsonContext.Default.HubReadyEvent)}\n\n";
                 await context.Response.WriteAsync(text, context.RequestAborted);
                 await context.Response.Body.FlushAsync(context.RequestAborted);
             }
