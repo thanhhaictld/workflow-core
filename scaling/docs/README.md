@@ -2,6 +2,8 @@
 
 ## Start here — primary architecture
 
+New to the codebase? Follow the **[Day 1–Day 2 development guide](developer-guide.md)** for a source-linked walkthrough of every core runtime boundary, a local lab and a regression-test checklist. It is grounded in master and calls out migration/policy differences from older documents.
+
 **[Hub-native architecture: partition candidate matching + fenced SSE push](current-runtime.md)** is the canonical description of the current distributed runtime, its configuration, failure recovery and tests. PostgreSQL is the sole lease authority; in-memory matching is advisory.
 
 Native processors share independent activity and workflow slot budgets across
