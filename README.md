@@ -15,6 +15,8 @@ https://github.com/danielgerlag/conductor
 
 ### Distributed Workflow Core (this fork)
 
+**New developers:** Start with the [Day 1–Day 2 development guide](scaling/docs/developer-guide.md) for the data model, scheduling, matching, admission, execution, debugging and first-change exercises.
+
 **Primary distributed architecture:** [Hub-native candidate matching and fenced
 SSE task delivery](scaling/docs/current-runtime.md).
 
