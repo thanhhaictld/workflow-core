@@ -1,4 +1,4 @@
-# Next.js workflow monitor, with its existing .NET monitor API reverse proxy.
+# Next.js workflow monitor, with server-side Hub API queries.
 ARG NODE_IMAGE=node:22-alpine
 FROM ${NODE_IMAGE} AS build
 WORKDIR /app

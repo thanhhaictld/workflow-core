@@ -36,7 +36,7 @@ For performance investigations, these are retained as reference evidence rather 
 
 ## Other engines and archived plans
 
-The direct-PostgreSQL `DistributedWorkPump` path is a **different runtime** whose workers have database credentials. Its [architecture](architecture.md), [persistence](persistence.md), [operations](operations.md), [execution semantics](execution-semantics.md), [testing](testing-and-benchmarks.md) and [deployment](deployment.md) are retained for historical/reference use. It must not run against Hub-managed workflow state.
+The direct-PostgreSQL `DistributedWorkPump` path is **retired from master**; historical source remains in Git history. Its [architecture](architecture.md), [persistence](persistence.md), [operations](operations.md), [execution semantics](execution-semantics.md), [testing](testing-and-benchmarks.md) and [deployment](deployment.md) are retained for historical/reference use. Do not deploy this retired runtime against Hub-managed workflow state. See [retirement notes](retire-direct-postgres-runtime.md).
 
 Older alternative designs—including [event-gated drain](hub-matching-event-gated-drain.md), [task SSE distributor](sse-task-distributor.md), [batch matching draft](hub-batch-sse-dispatch-plan.md), [PostgreSQL notification rollout](hub-postgres-notify-sse.md) and the [original embedded scheduler plan](hub-embedded-scheduler-final-plan.md)—remain accessible for decision history, but do **not** override the canonical Hub architecture.
 

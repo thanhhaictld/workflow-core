@@ -21,6 +21,10 @@ Two Hubs, four matching partitions, four or sixteen processors (8 workflow and 8
 
 [Latest verified runtime CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47668157066) (9/9 jobs passed), including the [corrected direct-SIGKILL suite](https://github.com/thanhhaictld/workflow-core/actions/runs/47667045451).
 
+## Master branch scope
+
+The old direct-PostgreSQL runtime is retired on master. The monitor reads Hub-native APIs; only Hub infrastructure needs database credentials. The [master retirement notes](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/docs/retire-direct-postgres-runtime.md) explain the compatibility boundary and retained migration history. This does not change the experimental golden branch described above.
+
 ## Choose a starting point
 
 | Goal | Guide |
