@@ -2,6 +2,8 @@ name: Distributed connectivity isolation and durability
 on:
   push:
     branches: ['experiment/distributed-connectivity']
+  pull_request:
+    branches: ['experiment/distributed-connectivity']
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,6 +25,23 @@ jobs:
           dotnet build scaling/src/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release
           dotnet build scaling/sample/offboarding/WorkflowCore.Offboarding.Processor/WorkflowCore.Offboarding.Processor.csproj -c Release
           python3 -m py_compile scaling/observability/benchmark/connectivity_*.py scaling/observability/benchmark/direct_continuation_failover.py
+  heartbeat-regression:
+    needs: compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Validate processor lease renewal and cancellation
+        run: |
+          dotnet test scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release --filter 'FullyQualifiedName~HubWorkerHeartbeatTests' --logger "console;verbosity=normal" --logger "trx;LogFileName=heartbeat.trx" --results-directory artifacts/heartbeat
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: processor-heartbeat-regression
+          path: artifacts/heartbeat/
   isolated:
     needs: compile
     runs-on: ubuntu-latest
