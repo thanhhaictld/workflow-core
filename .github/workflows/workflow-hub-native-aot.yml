@@ -1,0 +1,91 @@
+name: Workflow Hub Native AOT Experiment
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/workflow-hub-native-aot.yml'
+      - 'scaling/src/**'
+      - 'scaling/observability/**'
+      - 'scaling/sql/**'
+      - 'scaling/tests/**'
+      - 'src/Directory.Build.props'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hub-native-aot-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-aot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      PROJECT: scaling/src/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj
+      COMPOSE: scaling/observability/compose.yaml
+      ENVFILE: scaling/observability/.env.example
+      ASPNETCORE_URLS: http://127.0.0.1:5100
+      WFC_HUB_AUTH_TOKEN: local-native-aot-experiment-token
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install Native AOT toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang zlib1g-dev
+      - name: Publish Linux x64 Native AOT executable
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/native-aot
+          dotnet publish "$PROJECT" -c Release -r linux-x64 \
+            -p:PublishAot=true -p:EnableRequestDelegateGenerator=true \
+            -p:EnableConfigurationBindingGenerator=true -p:TrimmerSingleWarn=false \
+            -o artifacts/native-aot/publish 2>&1 | tee artifacts/native-aot/publish.log
+          file artifacts/native-aot/publish/WorkflowCore.Hub.Server | tee artifacts/native-aot/binary.txt
+          test -x artifacts/native-aot/publish/WorkflowCore.Hub.Server
+          grep -q ELF artifacts/native-aot/binary.txt
+          du -sh artifacts/native-aot/publish | tee artifacts/native-aot/size.txt
+      - name: Start PostgreSQL and apply the existing migrations
+        run: |
+          set -euo pipefail
+          docker compose -f "$COMPOSE" --env-file "$ENVFILE" up -d --wait postgres
+          docker compose -f "$COMPOSE" --env-file "$ENVFILE" run --rm --no-deps migrate
+          id="$(docker compose -f "$COMPOSE" --env-file "$ENVFILE" ps -q postgres)"
+          host="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$id")"
+          test -n "$host"
+          echo "WFC_PG=Host=$host;Port=5432;Database=workflow;Username=workflow;Password=workflow_dev_only" >> "$GITHUB_ENV"
+      - name: Native executable smoke test
+        run: |
+          set -euo pipefail
+          artifacts/native-aot/publish/WorkflowCore.Hub.Server > artifacts/native-aot/hub.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          for i in {1..60}; do
+            if curl -fsS "$ASPNETCORE_URLS/health/ready" > artifacts/native-aot/ready.json; then break; fi
+            kill -0 "$pid" || { cat artifacts/native-aot/hub.log; exit 1; }
+            sleep 1
+          done
+          curl -fsS "$ASPNETCORE_URLS/health/live" | jq -e '.status == "live"'
+          curl -fsS "$ASPNETCORE_URLS/health/ready" | jq -e '.status == "ready"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$ASPNETCORE_URLS/api/hub/definitions")" = 401
+          curl -fsS -H "Authorization: Bearer $WFC_HUB_AUTH_TOKEN" \
+            "$ASPNETCORE_URLS/api/hub/definitions" | jq -e 'type == "array"'
+          curl -fsS -H "Authorization: Bearer $WFC_HUB_AUTH_TOKEN" \
+            "$ASPNETCORE_URLS/api/hub/workers/transport-diagnostics" | jq -e 'type == "object"'
+      - name: Upload Native AOT diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hub-native-aot-diagnostics
+          path: |
+            artifacts/native-aot/*.log
+            artifacts/native-aot/*.txt
+            artifacts/native-aot/*.json
+          if-no-files-found: warn
+      - name: Clean up PostgreSQL
+        if: always()
+        run: docker compose -f "$COMPOSE" --env-file "$ENVFILE" down -v --remove-orphans
