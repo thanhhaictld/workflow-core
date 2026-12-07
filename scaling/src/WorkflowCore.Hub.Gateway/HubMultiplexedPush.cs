@@ -46,6 +46,9 @@ internal sealed class HubMultiplexedPush(
 
     public Session? Register(HubPushProcessorRegistration registration)
     {
+        // Advertised topology is metadata only until authenticated pool
+        // authorization and durable affinity admission are implemented.
+        registration.Topology?.Validate();
         if (registration.ProcessorId == Guid.Empty || registration.PartitionCount != ownership.PartitionCount ||
             registration.ActivitySlots is < 0 or > 256 || registration.WorkflowSlots is < 0 or > 256 ||
             registration.ActivitySlots + registration.WorkflowSlots == 0 ||

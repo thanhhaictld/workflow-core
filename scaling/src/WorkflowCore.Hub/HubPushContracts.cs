@@ -16,7 +16,12 @@ public sealed record HubPushShardLocation(int Partition, string PreferredUrl, Hu
 public sealed record HubPushCapabilities(string HubId, HubPushTaskKind Kind,
     HubCapability[] Tasks, HubWorkflowCapability[]? Workflows = null);
 public sealed record HubPushProcessorRegistration(Guid ProcessorId, int PartitionCount,
-    int ActivitySlots, int WorkflowSlots, HubPushCapabilities[] Capabilities);
+    int ActivitySlots, int WorkflowSlots, HubPushCapabilities[] Capabilities)
+{
+    // Optional for compatibility with processors deployed before topology support.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HubProcessorTopology? Topology { get; init; }
+}
 public sealed record HubPushOwnerSession(Guid SessionId, Guid InstanceId, string OwnerId);
 public sealed record HubPushGrant(long Sequence, string HubId, int Partition, long OwnerEpoch,
     HubPushTaskKind Kind, int Credits);

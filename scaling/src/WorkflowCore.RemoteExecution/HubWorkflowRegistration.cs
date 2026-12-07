@@ -16,6 +16,7 @@ public sealed class HubRuntimeOptions
     public string HubUrl { get; set; } = Environment.GetEnvironmentVariable("WFC_HUB_URL") ?? "http://localhost:5100";
     public string Token { get; set; } = Environment.GetEnvironmentVariable("WFC_HUB_AUTH_TOKEN") ?? "";
     public bool AllowInsecureHttp { get; set; } = Environment.GetEnvironmentVariable("WFC_HUB_ALLOW_INSECURE_HTTP")=="true";
+    public HubProcessorTopology? Topology { get; set; } = HubProcessorTopology.FromEnvironment();
     public int WorkflowConcurrency { get; set; } = 8;
     public int ActivityConcurrency { get; set; } = 16;
     public string? WorkerHub { get; set; } = Environment.GetEnvironmentVariable("WFC_HUB_WORKER_HUB");
@@ -143,6 +144,7 @@ public static class HubWorkflowRuntimeExtensions
     public static HubRuntimeRegistrationBuilder AddHubWorkflowRuntime(this IServiceCollection services,Action<HubRuntimeOptions>? configure=null)
     {
         var options=new HubRuntimeOptions();configure?.Invoke(options);
+        options.Topology?.Validate();
         if(options.WorkflowConcurrency is <1 or >256 || options.ActivityConcurrency is <1 or >256 ||
            options.MatchingPartitions is < 1 or > 64)throw new ArgumentException("Invalid Hub worker options");
         services.AddSingleton(options);

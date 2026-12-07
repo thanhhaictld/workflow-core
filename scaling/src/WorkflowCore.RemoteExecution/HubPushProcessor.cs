@@ -72,7 +72,10 @@ internal sealed class HubPushProcessor(
         // A rescheduled worker has no prior files, identity, or grant ledger.
         // Only this live process needs to track its outstanding execution budget.
         var registration = new HubPushProcessorRegistration(Guid.NewGuid(), options.MatchingPartitions,
-            options.ActivityConcurrency, options.WorkflowConcurrency, capabilities);
+            options.ActivityConcurrency, options.WorkflowConcurrency, capabilities)
+        {
+            Topology = options.Topology
+        };
         var routes = capabilities.SelectMany(c => Enumerable.Range(0, options.MatchingPartitions)
             .Select(partition => new Route(c, partition))).ToArray();
         var discover = RefreshTopologyAsync(routes.GroupBy(r => r.Capabilities.HubId).ToArray(), stop.Token);
