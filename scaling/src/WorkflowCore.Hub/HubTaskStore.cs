@@ -363,7 +363,7 @@ public sealed class HubTaskStore : IAsyncDisposable
             }
 
         var supported = capabilities.Select(c => $"{c.HubId}|{c.TaskType}|{c.Version}").ToArray();
-        var pins=workflows is null?null:JsonSerializer.Serialize(workflows.Select(w=>new{hub=w.HubId,definition=w.DefinitionId,version=w.Version}));
+        var pins=workflows is null?null:JsonSerializer.Serialize(workflows.Select(w => new WorkflowPin(w.HubId, w.DefinitionId, w.Version)), HubPersistenceJsonContext.Default.IEnumerableWorkflowPin);
         var results = new List<HubLeasedTask>(maxTasks);
         var scannedCandidates = 0;
         var connectionStarted = Stopwatch.GetTimestamp();
@@ -549,9 +549,8 @@ public sealed class HubTaskStore : IAsyncDisposable
                 SELECT 1 FROM wfc_scale.hub_task t WHERE t.id=x.id AND t.hub_id=x.hub
                   AND t.state=1 AND t.owner=x.worker AND t.epoch=x.epoch AND t.lease_until>clock_timestamp())
             """);
-        cmd.Parameters.Add("leases", NpgsqlDbType.Jsonb).Value = JsonSerializer.Serialize(leases.Select(x => new {
-            id = x.Lease.Id, hub = x.Lease.HubId, worker = x.Worker, epoch = x.Lease.Epoch, deadline = x.Lease.LeaseUntil
-        }));
+        cmd.Parameters.Add("leases", NpgsqlDbType.Jsonb).Value = JsonSerializer.Serialize(leases.Select(x => new LeaseRow(x.Lease.Id, x.Lease.HubId,
+            x.Worker, x.Lease.Epoch, x.Lease.LeaseUntil)), HubPersistenceJsonContext.Default.IEnumerableLeaseRow);
         var result = new HashSet<(Guid, long)>();
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct)) result.Add((reader.GetGuid(0), reader.GetInt64(1)));
@@ -593,11 +592,11 @@ public sealed class HubTaskStore : IAsyncDisposable
             var claimed = new List<(HubLeasedTask Lease, bool HasStep)>();
             await using (var cmd = new NpgsqlCommand(CandidateBatchAdmissionSql,db,tx))
             {
-                cmd.Parameters.Add("selected",NpgsqlDbType.Jsonb).Value = JsonSerializer.Serialize(request.Items.Select(x => new {
-                    id=x.TaskId, epoch=x.ObservedEpoch, worker=x.WorkerId ?? request.WorkerId,
-                    capabilities=(x.Capabilities ?? request.Capabilities).Select(c => new { hub=c.HubId,task_type=c.TaskType,version=c.Version }),
-                    pins=(x.Capabilities is null ? request.Workflows : x.Workflows)?.Select(w => new { hub=w.HubId,definition=w.DefinitionId,version=w.Version })
-                }));
+                cmd.Parameters.Add("selected",NpgsqlDbType.Jsonb).Value = JsonSerializer.Serialize(request.Items.Select(x => new CandidateRow(
+                    x.TaskId, x.ObservedEpoch, x.WorkerId ?? request.WorkerId,
+                    (x.Capabilities ?? request.Capabilities).Select(c => new CapabilityRow(c.HubId, c.TaskType, c.Version)),
+                    (x.Capabilities is null ? request.Workflows : x.Workflows)?.Select(w => new WorkflowPin(w.HubId, w.DefinitionId, w.Version)))),
+                    HubPersistenceJsonContext.Default.IEnumerableCandidateRow);
                 cmd.Parameters.AddWithValue("hub",request.HubId); cmd.Parameters.AddWithValue("count",request.PartitionCount);
                 cmd.Parameters.AddWithValue("partition",request.Partition);
                 cmd.Parameters.Add("lease",NpgsqlDbType.Interval).Value=request.Lease;

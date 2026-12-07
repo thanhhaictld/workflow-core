@@ -97,7 +97,7 @@ public sealed class HubTimerStore(HubTaskStore tasks) : IHubTimerStore
             cancel.Parameters.AddWithValue("id",timerId);
             if(await cancel.ExecuteNonQueryAsync(ct)==1)
                 await HubRemoteWorkflowStore.JournalAsync(db,tx,workflowId,timerStep,null,
-                    timerKey,"TimerCancelled",JsonSerializer.Serialize(new{timerId}),ct);
+                    timerKey,"TimerCancelled",JsonSerializer.Serialize(new TimerJournal(timerId), HubPersistenceJsonContext.Default.TimerJournal),ct);
             await tx.CommitAsync(ct);
             return false;
         }
@@ -136,7 +136,7 @@ public sealed class HubTimerStore(HubTaskStore tasks) : IHubTimerStore
                 throw new InvalidOperationException("Workflow changed during timer firing");
         }
         await HubRemoteWorkflowStore.JournalAsync(db,tx,workflowId,step,null,timerKey,
-            "TimerFired",JsonSerializer.Serialize(new{timerId}),ct);
+            "TimerFired",JsonSerializer.Serialize(new TimerJournal(timerId), HubPersistenceJsonContext.Default.TimerJournal),ct);
         await HubRemoteWorkflowStore.WakeProcessorAsync(db,tx,workflowId,hub,
             partition,revision+1,ct);
         await tx.CommitAsync(ct);
