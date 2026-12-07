@@ -3,7 +3,7 @@ using WorkflowCore.Interface;
 using WorkflowCore.Models;
 using Xunit;
 using FluentAssertions;
-using System.Linq;
+using System.Threading.Tasks;
 using WorkflowCore.Testing;
 
 namespace WorkflowCore.IntegrationTests.Scenarios
@@ -48,12 +48,18 @@ namespace WorkflowCore.IntegrationTests.Scenarios
         }
                 
         [Fact]
-        public void Scenario()
+        public async Task Scenario()
         {
-            var workflowId = StartWorkflow(null);
-            WaitForWorkflowToComplete(workflowId, TimeSpan.FromSeconds(30));
+            var stepErrorReported = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Host.OnStepError += (workflow, step, exception) => stepErrorReported.TrySetResult(true);
 
-            GetStatus(workflowId).Should().Be(WorkflowStatus.Terminated);
+            var workflowId = await StartWorkflowAsync(null);
+            var timeout = TimeSpan.FromSeconds(30);
+            var status = await WaitForWorkflowToCompleteAsync(workflowId, timeout);
+
+            status.Should().Be(WorkflowStatus.Terminated);
+            // In-memory persistence can expose termination before the error callback runs.
+            await stepErrorReported.Task.WaitAsync(timeout);
             UnhandledStepErrors.Count.Should().Be(1);
             Workflow.Event1Fired.Should().Be(1);
             Workflow.Event2Fired.Should().Be(0);
