@@ -51,3 +51,7 @@ At a5c66c4, all eight CI workflows passed, including [native publish/startup](ht
 ## Opt-in native container
 
 Use `make hub-aot-up` (after `make obs-setup` and configuring the environment file), `make hub-aot-logs`, and `make hub-aot-down`. The separate Compose project defaults to workflow-hub-aot; choose a free HUB_PORT in its environment file if a JIT stack is running. The override targets only the single Hub service, uses Linux amd64 and runtime-deps, and does not change the JIT image or existing Make targets. CI builds the image and checks readiness and authenticated operations. Container telemetry, workload and failover are not yet proven. The legacy JIT failure at d47858c completed 551/1000 workflows; the admission correction did not resolve the timeout. [Failed run](https://github.com/thanhhaictld/workflow-core/actions/runs/47964236211/job/147134021139).
+
+## Native workload gate
+
+The container smoke passed in [48002998126](https://github.com/thanhhaictld/workflow-core/actions/runs/48002998126). The new native executable candidate E2E reuses the existing JIT load harness, 1000 starts, four DB-free processor processes, the same 360-second limit and verification assertions. It runs before the container smoke and retains logs and report. This is a correctness gate, not yet a matched benchmark. The legacy JIT arm remains independently failing (0/1000 in [48002998379](https://github.com/thanhhaictld/workflow-core/actions/runs/48002998379)); cause not confirmed.
