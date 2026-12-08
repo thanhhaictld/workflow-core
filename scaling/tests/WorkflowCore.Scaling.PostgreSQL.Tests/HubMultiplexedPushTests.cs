@@ -118,6 +118,51 @@ public sealed class HubMultiplexedPushTests
         Assert.False(await fixture.Store.CompleteAsync(retried.Id, recovery.LeaseOwner, 1, "{}", timeout.Token));
     }
 
+    [Fact]
+    public async Task LegacyAdmissionDeferredReturnsDefinitiveEmptyGrant()
+    {
+        await using var fixture = await Fixture.StartAsync(legacyAdmission: true);
+        var push = fixture.Push;
+        var session = push.Register(fixture.Registration)!;
+        Assert.Same(session, push.Connect(session.Identity.SessionId));
+
+        await fixture.SqlAsync("""
+            INSERT INTO wfc_scale.hub_task(id,hub_id,partition_id,task_type,task_version,payload)
+            VALUES (@workflow,@hub,0,'activity',1,'{}')
+            """);
+
+        // Saturate the actual admission semaphore deterministically without
+        // relying on SQL latency or scheduling. This reflection is test-only;
+        // the production Hub does not acquire a new reflection dependency.
+        var gate = (SemaphoreSlim)typeof(HubTaskStore)
+            .GetField("_claimGate", System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic)!.GetValue(fixture.Store)!;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await gate.WaitAsync(timeout.Token);
+        try
+        {
+            Assert.True(push.Offer(session.Identity.SessionId,
+                [fixture.Grant(1, 0, HubPushTaskKind.Activity)]));
+            var deferred = await session.Results.Reader.ReadAsync(timeout.Token);
+            Assert.Empty(deferred.Tasks);
+            Assert.False(deferred.Uncertain);
+            Assert.Equal(1L, push.EmptyClaims);
+        }
+        finally { gate.Release(); }
+
+        // No lease was taken and the same processor can immediately retry.
+        Assert.True(push.Offer(session.Identity.SessionId,
+            [fixture.Grant(2, 0, HubPushTaskKind.Activity)]));
+        var admitted = await session.Results.Reader.ReadAsync(timeout.Token);
+        Assert.False(admitted.Uncertain);
+        var task = Assert.Single(admitted.Tasks);
+        Assert.Equal(fixture.Workflow, task.Id);
+        Assert.Equal(1, task.Attempts);
+        Assert.True(await fixture.Store.IsCandidateLeaseCurrentAsync(task,
+            new HubPushGrantRecovery(session.Identity, admitted.Grant).LeaseOwner, timeout.Token));
+        push.Close(session.Identity.SessionId, streamEnded: true);
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly Dictionary<string, string?> _environment;
@@ -136,18 +181,25 @@ public sealed class HubMultiplexedPushTests
             [new(Hub, HubPushTaskKind.Activity, [new(Hub, "activity", 1)]),
              new(Hub, HubPushTaskKind.Workflow, [new(Hub, "__native_workflow__", 1)], [new(Hub, "definition", 1)])]);
 
-        private Fixture(HubCandidateClaimTestHooks? hooks)
+        private Fixture(HubCandidateClaimTestHooks? hooks, bool legacyAdmission)
         {
             var settings = new Dictionary<string, string>
             {
                 ["WFC_HUB_PUSH_ENABLED"] = "true",
                 ["WFC_HUB_MATCHING_ENABLED"] = "true",
-                ["WFC_HUB_MATCHING_CANDIDATES_ENABLED"] = "true",
+                ["WFC_HUB_MATCHING_CANDIDATES_ENABLED"] = legacyAdmission ? "false" : "true",
                 ["WFC_HUB_MATCHING_NODE_ID"] = "mux-test",
                 ["WFC_HUB_MATCHING_ADVERTISE_URL"] = "http://localhost:5100",
                 ["WFC_HUB_MATCHING_PEERS"] = "http://localhost:5100",
                 ["WFC_HUB_MATCHING_PARTITIONS"] = "4"
             };
+            if (legacyAdmission)
+            {
+                settings["WFC_HUB_CLAIM_ADMISSION_ENABLED"] = "true";
+                settings["WFC_HUB_CLAIM_ADMISSION_MODE"] = "demand";
+                settings["WFC_HUB_CLAIM_ADMISSION_LIMIT"] = "1";
+                settings["WFC_HUB_CLAIM_ADMISSION_MAX_WAITERS"] = "0";
+            }
             _environment = settings.Keys.ToDictionary(k => k, Environment.GetEnvironmentVariable);
             foreach (var setting in settings) Environment.SetEnvironmentVariable(setting.Key, setting.Value);
             Store = new HubTaskStore(_database);
@@ -161,9 +213,9 @@ public sealed class HubMultiplexedPushTests
             Push = CreatePush(Ownership);
         }
 
-        public static async Task<Fixture> StartAsync(HubCandidateClaimTestHooks? hooks = null)
+        public static async Task<Fixture> StartAsync(HubCandidateClaimTestHooks? hooks = null, bool legacyAdmission = false)
         {
-            var fixture = new Fixture(hooks);
+            var fixture = new Fixture(hooks, legacyAdmission);
             try
             {
                 await fixture.Ownership.StartAsync(default);
