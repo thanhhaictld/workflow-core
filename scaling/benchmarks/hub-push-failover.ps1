@@ -174,6 +174,15 @@ try {
             Wait-Until { (Test-Path $execLog) -and ((Get-Content $execLog -Raw) -match '"taskType":"provision-tenant"') } 45 'active provision execution'
         }
         $activeType = if ($Scenario -eq 'worker-during-execution' -or ($Affinity -ne 'none' -and $Scenario -eq 'during-execution')) { "AND t.task_type='provision-tenant'" } else { '' }
+        if ($Affinity -ne 'none') {
+            # Select the exact already-started lease rather than another task
+            # that happens to be durably granted but is still waiting for SSE.
+            $observed = Get-Content $execLog | ForEach-Object { $_ | ConvertFrom-Json } |
+                Where-Object { $_.taskType -eq 'provision-tenant' } | Select-Object -First 1
+            $observedId = [guid]$observed.taskId
+            $observedEpoch = [long]$observed.epoch
+            $activeType += " AND t.id='$observedId' AND t.epoch=$observedEpoch"
+        }
         $oldLease = Query "SELECT json_build_object('id',t.id,'owner',t.owner,'epoch',t.epoch) FROM wfc_scale.hub_task t JOIN wfc_scale.hub_workflow w ON w.id=t.workflow_id WHERE w.run_id='$run' AND t.state=1 $activeType ORDER BY t.sequence LIMIT 1" | ConvertFrom-Json
         if ($null -eq $oldLease) { throw 'Expected a live task lease before fault injection' }
         $result.oldTaskLease = $oldLease

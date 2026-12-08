@@ -62,7 +62,8 @@ case the replacement is westus/node-02, uses an independent pool credential,
 and must claim at least one provision task at a new lease epoch after the
 persisted deadline. Both provision tasks must finish with valid durable proof,
 the original fallback deadline must survive recovery, and stale heartbeat,
-completion, side-effect and reservation assertions remain in force. Linux
+side-effect and reservation assertions remain in force. Stale completion and
+failure reports are checked separately in the database tests. Linux
 SIGTERM cases require normal exit, not a forced kill after a timeout.
 
 Run one case after building the scaling solution and migrating PostgreSQL:
