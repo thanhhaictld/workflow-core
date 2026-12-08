@@ -223,3 +223,60 @@ single-Hub comparison; it is not evidence of 16-processor linear scaling,
 production capacity, multi-region network latency or real workload SLOs.
 The P4 failover checks remain mandatory. Record actual numbers from the
 benchmark artifact before declaring performance qualification complete.
+
+### P5 measured evidence (2026-12-08)
+
+[CI run 48095770295](https://github.com/thanhhaictld/workflow-core/actions/runs/48095770295)
+built pre-affinity `489c92f` and PR #75 test merge `4590f43` (head `6ed9e18`).
+The artifact `processor-affinity-performance` contains raw logs and per-arm
+reports. All 6,000 measured workflows completed; no extra attempts, unfinished
+tasks or invalid placements were reported.
+
+| Mode | Workflows/s | p95 (ms) | p99 (ms) |
+| --- | ---: | ---: | ---: |
+| Baseline (median of two) | 32.37 | 29219.45 | 29811.50 |
+| Affinity disabled (median of two) | 30.21 | 31743.42 | 32160.02 |
+| Required | 28.95 | 32876.53 | 33285.83 |
+| Preferred | 29.19 | 32624.36 | 33322.89 |
+
+Disabled-path throughput was 6.7% lower, p95 8.6% higher and p99 7.9%
+higher. The provisional CI regression screen passed, but this is not
+zero overhead. The active-policy arms were sampled once each; further
+controlled 16-processor/16k-workflow testing is not yet qualified.
+
+## P6: affinity observability
+
+The Workflow Hub runtime Grafana dashboard includes three new counters
+(rate per second, grouped by a fixed outcome label):
+
+| Prometheus counter | Outcomes |
+| --- | --- |
+| workflow_hub_affinity_candidate_checks_total | hard_mismatch, before_fallback, preferred_credit_available |
+| workflow_hub_affinity_candidate_admissions_total | required, preferred, fallback |
+| workflow_hub_affinity_topology_registrations_total | verified, unverified, rejected |
+
+A mismatch is a candidate/credit comparison, not a distinct blocked task.
+Admission observations count confirmed candidate reservations, including
+confirmed uncertain outcomes; they exclude compatibility pull-only leases
+and are classified from the matched candidate snapshot. Registration counts
+are cumulative and are not unique processors. The ordinary path emits no
+affinity matching/admission observations. No raw node, region, custom label,
+tenant, credential, or workflow identifier is a metric dimension.
+
+The authenticated `GET /api/hub/workers/affinity-diagnostics` returns
+one Hub process's connected verified/unverified multiplexed session counts
+and cumulative counters. The development monitor exposes this under
+Operations > Workers via its existing query enablement gate and server-only
+bearer token. Requests through a load balancer may reach different Hubs;
+counters reset on process restart. Use Prometheus rates across instances
+for fleet-level trends; missing data is not zero. No new PostgreSQL scans
+are performed. A durable backlog per affinity pool is not provided.
+
+Investigate rising hard-mismatch checks with existing candidate ready age,
+credit and queue metrics. A high fallback rate can indicate unavailable
+preferred capacity, but alone is not an error. Rejected topology credentials
+can indicate configuration drift; verify secret provisioning and trusted
+transport without logging credential values. Review P4 failover evidence
+before enabling production submissions. P7 sticky placement is deliberately
+deferred pending a separate design for durable ownership, expiry, and
+failover semantics; it is not implied by preferred affinity.
