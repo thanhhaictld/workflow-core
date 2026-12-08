@@ -42,12 +42,14 @@ internal sealed record HubCandidateClaimTestHooks(
 internal sealed record HubCandidateClaim(Guid TaskId, long ObservedEpoch,
     string WorkerId, string HubId, int Partition, int PartitionCount,
     IReadOnlyList<HubCapability> Capabilities, IReadOnlyList<HubWorkflowCapability>? Workflows,
-    HubMatchingPartitionLease Owner, TimeSpan Lease);
+    HubMatchingPartitionLease Owner, TimeSpan Lease, HubProcessorTopology? Topology = null);
 internal sealed record HubCandidateBatchItem(Guid TaskId, long ObservedEpoch, string? WorkerId = null,
-    IReadOnlyList<HubCapability>? Capabilities = null, IReadOnlyList<HubWorkflowCapability>? Workflows = null);
+    IReadOnlyList<HubCapability>? Capabilities = null, IReadOnlyList<HubWorkflowCapability>? Workflows = null,
+    HubProcessorTopology? Topology = null);
 internal sealed record HubCandidateBatchClaim(IReadOnlyList<HubCandidateBatchItem> Items, string WorkerId,
     string HubId, int Partition, int PartitionCount, IReadOnlyList<HubCapability> Capabilities,
-    IReadOnlyList<HubWorkflowCapability>? Workflows, HubMatchingPartitionLease Owner, TimeSpan Lease);
+    IReadOnlyList<HubWorkflowCapability>? Workflows, HubMatchingPartitionLease Owner, TimeSpan Lease,
+    HubProcessorTopology? Topology = null);
 internal sealed record HubCandidateBatchResult(HubCandidateClaimStatus Status, IReadOnlyList<HubLeasedTask> Leases);
 public sealed record HubEnqueueRequest(string HubId, string TaskType, int Version,
     JsonElement Payload, Guid? WorkflowId = null, string? IdempotencyKey = null);
@@ -82,9 +84,9 @@ public sealed class HubTaskStore : IAsyncDisposable
     internal const string CandidateBatchAdmissionSql = """
         WITH selected AS MATERIALIZED (
             SELECT * FROM jsonb_to_recordset(@selected)
-                AS s(id uuid,epoch bigint,worker text,capabilities jsonb,pins jsonb)
+                AS s(id uuid,epoch bigint,worker text,capabilities jsonb,pins jsonb,region text,node_id text)
         ), ordered_ids AS MATERIALIZED (
-            SELECT s.id,s.epoch,s.worker,s.capabilities,s.pins,t.sequence
+            SELECT s.id,s.epoch,s.worker,s.capabilities,s.pins,s.region,s.node_id,t.sequence
             FROM selected s
             CROSS JOIN LATERAL (
                 SELECT t.sequence
@@ -94,7 +96,7 @@ public sealed class HubTaskStore : IAsyncDisposable
             ) t
             ORDER BY t.sequence
         ), picked AS MATERIALIZED (
-            SELECT t.id,t.sequence,o.worker
+            SELECT t.id,t.sequence,o.worker,o.region,o.node_id
             FROM ordered_ids o
             CROSS JOIN LATERAL (
                 SELECT t.id,t.sequence
@@ -111,6 +113,7 @@ public sealed class HubTaskStore : IAsyncDisposable
                   -- The registry is advisory; durable admission is a requirement.
                   -- Residual constraints invalidate even a stale "fast" descriptor.
                   AND t.admission=1
+                  AND (t.required_region IS NULL OR (t.required_region COLLATE "C"=o.region COLLATE "C" AND (t.required_node_id IS NULL OR t.required_node_id COLLATE "C"=o.node_id COLLATE "C")))
                   AND NOT EXISTS (SELECT 1 FROM wfc_scale.hub_task_constraint c WHERE c.task_id=t.id)
                   AND NOT EXISTS (SELECT 1 FROM wfc_scale.hub_workflow w WHERE w.id=t.workflow_id AND w.execution_mode='native' AND w.native_status<>'Runnable')
                   AND (t.task_type NOT IN ('__workflow__','__native_workflow__') OR o.pins IS NULL OR o.pins = 'null'::jsonb OR EXISTS (
@@ -123,7 +126,10 @@ public sealed class HubTaskStore : IAsyncDisposable
             ORDER BY t.sequence
         )
         UPDATE wfc_scale.hub_task t SET state=1,owner=p.worker,last_owner=p.worker,epoch=t.epoch+1,
-            attempts=t.attempts+1,lease_until=now()+@lease,updated_at=now()
+            attempts=t.attempts+1,lease_until=now()+@lease,updated_at=now(),
+            affinity_lease_epoch=CASE WHEN t.required_region IS NOT NULL THEN t.epoch+1 END,
+            affinity_lease_region=CASE WHEN t.required_region IS NOT NULL THEN p.region END,
+            affinity_lease_node_id=CASE WHEN t.required_region IS NOT NULL THEN p.node_id END
         -- Give the update target an indexable ID predicate independent of the
         -- join so a small queue does not get scanned for each batch.
         FROM picked p WHERE t.id=p.id AND t.id=ANY(ARRAY(SELECT id FROM picked))
@@ -268,8 +274,9 @@ public sealed class HubTaskStore : IAsyncDisposable
         int maxTasks, TimeSpan lease, CancellationToken ct, IReadOnlyList<HubWorkflowCapability>? workflows = null,
         int? matchingPartition = null, int? matchingPartitionCount = null,
         bool deferWhenBusy = false, HubMatchingPartitionLease? matchingOwner = null,
-        HubClaimOwnerFence? ownerFence = null)
+        HubClaimOwnerFence? ownerFence = null, HubProcessorTopology? topology = null)
     {
+        topology?.Validate();
         using var span = HubTelemetry.Traces.StartActivity("hub.task.claim");
         var claimStarted = Stopwatch.GetTimestamp();
         if (string.IsNullOrWhiteSpace(workerId) || workerId.Length > 128 ||
@@ -380,7 +387,7 @@ public sealed class HubTaskStore : IAsyncDisposable
         {
             var batchLeases = await ClaimUnconstrainedBatchAsync(db, workerId,
                 hubs, supported, pins, maxTasks, lease, matchPartition, matchCount, matchingBuckets, ct,
-                matchingOwner, ownerFence);
+                matchingOwner, ownerFence, topology);
             results.AddRange(batchLeases);
             span?.SetTag("tasks.batch_claimed", batchLeases.Count);
         }
@@ -411,6 +418,7 @@ public sealed class HubTaskStore : IAsyncDisposable
                   SELECT id,sequence,hub_id,task_type,workflow_id FROM wfc_scale.hub_task
                   WHERE state IN (0,1) AND attempts < max_attempts
                     AND admission=1
+                    AND (required_region IS NULL OR (required_region COLLATE "C"=@region AND (required_node_id IS NULL OR required_node_id COLLATE "C"=@node)))
                     AND NOT EXISTS (SELECT 1 FROM wfc_scale.hub_task_constraint c WHERE c.task_id=hub_task.id)
                     AND /*hub_filter*/
                     AND /*partition_filter*/
@@ -439,6 +447,7 @@ public sealed class HubTaskStore : IAsyncDisposable
                 candidateQuery.Parameters.AddWithValue("matchPartition", matchPartition);
                 candidateQuery.Parameters.AddWithValue("matchingBuckets", matchingBuckets ?? Array.Empty<int>());
                 candidateQuery.Parameters.AddWithValue("types", supported);
+                AddAffinityParameters(candidateQuery, topology);
                 candidateQuery.Parameters.Add("pins",NpgsqlDbType.Jsonb).Value=(object?)pins??DBNull.Value;
                 await using var reader = await candidateQuery.ExecuteReaderAsync(ct);
                 while (await reader.ReadAsync(ct)) candidates.Add(reader.GetGuid(0));
@@ -453,7 +462,7 @@ public sealed class HubTaskStore : IAsyncDisposable
             foreach (var taskId in candidates)
             {
                 found = await ClaimPullCandidateAsync(db, taskId, hubs[0], workerId, lease,
-                    matchPartition, matchCount, matchingBuckets, supported, pins, ownerFence, ct);
+                    matchPartition, matchCount, matchingBuckets, supported, pins, ownerFence, ct, topology);
                 if (found is not null) break;
             }
 
@@ -505,9 +514,9 @@ public sealed class HubTaskStore : IAsyncDisposable
         HubCandidateClaim request, CancellationToken ct, HubCandidateClaimTestHooks? testHooks = null)
     {
         var result = await ClaimCandidateBatchAsync(new(
-            [new(request.TaskId, request.ObservedEpoch)], request.WorkerId, request.HubId,
+            [new(request.TaskId, request.ObservedEpoch, Topology: request.Topology)], request.WorkerId, request.HubId,
             request.Partition, request.PartitionCount, request.Capabilities, request.Workflows,
-            request.Owner, request.Lease), ct, testHooks);
+            request.Owner, request.Lease, request.Topology), ct, testHooks);
         return new(result.Status, result.Leases.SingleOrDefault());
     }
 
@@ -601,7 +610,9 @@ public sealed class HubTaskStore : IAsyncDisposable
                 cmd.Parameters.Add("selected",NpgsqlDbType.Jsonb).Value = JsonSerializer.Serialize(request.Items.Select(x => new {
                     id=x.TaskId, epoch=x.ObservedEpoch, worker=x.WorkerId ?? request.WorkerId,
                     capabilities=(x.Capabilities ?? request.Capabilities).Select(c => new { hub=c.HubId,task_type=c.TaskType,version=c.Version }),
-                    pins=(x.Capabilities is null ? request.Workflows : x.Workflows)?.Select(w => new { hub=w.HubId,definition=w.DefinitionId,version=w.Version })
+                    pins=(x.Capabilities is null ? request.Workflows : x.Workflows)?.Select(w => new { hub=w.HubId,definition=w.DefinitionId,version=w.Version }),
+                    region=(x.WorkerId is null ? request.Topology : x.Topology)?.Region,
+                    node_id=(x.WorkerId is null ? request.Topology : x.Topology)?.NodeId
                 }));
                 cmd.Parameters.AddWithValue("hub",request.HubId); cmd.Parameters.AddWithValue("count",request.PartitionCount);
                 cmd.Parameters.AddWithValue("partition",request.Partition);
@@ -669,7 +680,7 @@ public sealed class HubTaskStore : IAsyncDisposable
     private static async Task<HubLeasedTask?> ClaimPullCandidateAsync(
         NpgsqlConnection db, Guid taskId, string ownerHub, string workerId, TimeSpan lease,
         int matchPartition, int matchCount, int[]? matchingBuckets, string[] supported, string? pins,
-        HubClaimOwnerFence? ownerFence, CancellationToken ct)
+        HubClaimOwnerFence? ownerFence, CancellationToken ct, HubProcessorTopology? topology)
     {
         HubLeasedTask found;
         await using var tx = await db.BeginTransactionAsync(ct);
@@ -694,6 +705,7 @@ public sealed class HubTaskStore : IAsyncDisposable
               -- turn this primary-key lookup into an active-queue scan.
               AND attempts::bigint < max_attempts
               AND t.admission=1
+              AND (t.required_region IS NULL OR (t.required_region COLLATE "C"=@region AND (t.required_node_id IS NULL OR t.required_node_id COLLATE "C"=@node)))
               AND NOT EXISTS (SELECT 1 FROM wfc_scale.hub_task_constraint c WHERE c.task_id=t.id)
               AND ((state = 0 AND due_at <= now()) OR
                    (state = 1 AND lease_until < now()))
@@ -704,6 +716,7 @@ public sealed class HubTaskStore : IAsyncDisposable
                     : "partition_id % @matchCount = @matchPartition"), db, tx))
         {
             row.Parameters.AddWithValue("id", taskId);
+            AddAffinityParameters(row, topology);
             row.Parameters.AddWithValue("types", supported);
             row.Parameters.AddWithValue("matchCount", matchCount);
             row.Parameters.AddWithValue("matchPartition", matchPartition);
@@ -726,11 +739,15 @@ public sealed class HubTaskStore : IAsyncDisposable
             UPDATE wfc_scale.hub_task
             SET state = 1, owner = @owner, last_owner = @owner,
                 epoch = epoch + 1, attempts = attempts + 1,
-                lease_until = now() + @lease, updated_at = now()
+                lease_until = now() + @lease, updated_at = now(),
+                affinity_lease_epoch=CASE WHEN required_region IS NOT NULL THEN epoch+1 END,
+                affinity_lease_region=CASE WHEN required_region IS NOT NULL THEN @region END,
+                affinity_lease_node_id=CASE WHEN required_region IS NOT NULL THEN @node END
             WHERE id = @id
             RETURNING epoch, lease_until
             """, db, tx);
         claim.Parameters.AddWithValue("id", id);
+        AddAffinityParameters(claim, topology);
         claim.Parameters.AddWithValue("owner", workerId);
         claim.Parameters.Add("lease", NpgsqlDbType.Interval).Value = lease;
         await using (var reader = await claim.ExecuteReaderAsync(ct))
@@ -812,7 +829,10 @@ public sealed class HubTaskStore : IAsyncDisposable
         )
         UPDATE wfc_scale.hub_task t
         SET state=1, owner=@owner, last_owner=@owner, epoch=t.epoch+1,
-            attempts=t.attempts+1, lease_until=now()+@lease, updated_at=now()
+            attempts=t.attempts+1, lease_until=now()+@lease, updated_at=now(),
+                affinity_lease_epoch=CASE WHEN t.required_region IS NOT NULL THEN t.epoch+1 END,
+                affinity_lease_region=CASE WHEN t.required_region IS NOT NULL THEN @region END,
+                affinity_lease_node_id=CASE WHEN t.required_region IS NOT NULL THEN @node END
         FROM candidates c WHERE t.id=c.id
         RETURNING t.id,t.hub_id,t.partition_id,t.task_type,t.task_version,
                   t.workflow_id,t.payload::text,t.epoch,t.attempts,t.lease_until,
@@ -824,6 +844,7 @@ public sealed class HubTaskStore : IAsyncDisposable
             AND t.hub_id || '|' || t.task_type || '|' || t.task_version::text = ANY(@types)
             AND t.attempts < t.max_attempts
             AND t.admission=1
+            AND (t.required_region IS NULL OR (t.required_region COLLATE "C"=@region AND (t.required_node_id IS NULL OR t.required_node_id COLLATE "C"=@node)))
             AND NOT EXISTS (SELECT 1 FROM wfc_scale.hub_task_constraint c WHERE c.task_id=t.id)
             AND NOT EXISTS (SELECT 1 FROM wfc_scale.hub_workflow w
                             WHERE w.id=t.workflow_id AND w.execution_mode='native'
@@ -836,12 +857,19 @@ public sealed class HubTaskStore : IAsyncDisposable
                        AND w.definition_id=p.definition AND w.definition_version=p.version))
             """;
 
+    private static void AddAffinityParameters(NpgsqlCommand command, HubProcessorTopology? topology)
+    {
+        command.Parameters.Add("region", NpgsqlDbType.Text).Value = (object?)topology?.Region ?? DBNull.Value;
+        command.Parameters.Add("node", NpgsqlDbType.Text).Value = (object?)topology?.NodeId ?? DBNull.Value;
+    }
+
     // Single-round-trip pull selection and lease update.
     private async Task<IReadOnlyList<HubLeasedTask>> ClaimUnconstrainedBatchAsync(
         NpgsqlConnection db, string workerId, IReadOnlyList<string> hubs,
         string[] supported, string? pins, int maxTasks, TimeSpan lease,
         int matchingPartition, int matchingCount, int[]? matchingBuckets, CancellationToken ct,
-        HubMatchingPartitionLease? matchingOwner = null, HubClaimOwnerFence? ownerFence = null)
+        HubMatchingPartitionLease? matchingOwner = null, HubClaimOwnerFence? ownerFence = null,
+        HubProcessorTopology? topology = null)
     {
         var started = Stopwatch.GetTimestamp();
         await using var tx = await db.BeginTransactionAsync(ct);
@@ -861,6 +889,7 @@ public sealed class HubTaskStore : IAsyncDisposable
                   AND t.hub_id || '|' || t.task_type || '|' || t.task_version::text = ANY(@types)
                   AND t.attempts < t.max_attempts
                   AND t.admission=1
+                  AND (t.required_region IS NULL OR (t.required_region COLLATE "C"=@region AND (t.required_node_id IS NULL OR t.required_node_id COLLATE "C"=@node)))
                   AND NOT EXISTS (SELECT 1 FROM wfc_scale.hub_task_constraint c WHERE c.task_id=t.id)
                   AND ((t.state=0 AND t.due_at<=now()) OR
                        (t.state=1 AND t.lease_until<now()))
@@ -880,7 +909,10 @@ public sealed class HubTaskStore : IAsyncDisposable
             )
             UPDATE wfc_scale.hub_task t
             SET state=1, owner=@owner, last_owner=@owner, epoch=t.epoch+1,
-                attempts=t.attempts+1, lease_until=now()+@lease, updated_at=now()
+                attempts=t.attempts+1, lease_until=now()+@lease, updated_at=now(),
+                affinity_lease_epoch=CASE WHEN t.required_region IS NOT NULL THEN t.epoch+1 END,
+                affinity_lease_region=CASE WHEN t.required_region IS NOT NULL THEN @region END,
+                affinity_lease_node_id=CASE WHEN t.required_region IS NOT NULL THEN @node END
             FROM candidates c WHERE t.id=c.id
             RETURNING t.id,t.hub_id,t.partition_id,t.task_type,t.task_version,
                       t.workflow_id,t.payload::text,t.epoch,t.attempts,t.lease_until,
@@ -902,6 +934,7 @@ public sealed class HubTaskStore : IAsyncDisposable
                 (object?)pins ?? DBNull.Value;
             command.Parameters.AddWithValue("limit", maxTasks);
             command.Parameters.AddWithValue("owner", workerId);
+            AddAffinityParameters(command, topology);
             command.Parameters.Add("lease", NpgsqlDbType.Interval).Value = lease;
             await using var reader = await command.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))

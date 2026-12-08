@@ -8,9 +8,10 @@ internal sealed class HubMultiplexedPush(
     HubPushSessions legacy, HubMatchingOwnership ownership, HubMatchingPartitionLeaseStore partitions,
     HubTaskStore tasks, HubCandidateAcquisition candidate, ILogger<HubMultiplexedPush> logger)
 {
-    internal sealed class Session(HubPushProcessorRegistration registration, HubPushOwnerSession identity)
+    internal sealed class Session(HubPushProcessorRegistration registration, HubPushOwnerSession identity, HubProcessorTopology? verifiedTopology = null)
     {
         public HubPushProcessorRegistration Registration { get; } = registration;
+        public HubProcessorTopology? VerifiedTopology { get; } = verifiedTopology;
         public HubPushOwnerSession Identity { get; } = identity;
         public Dictionary<(string, HubPushTaskKind), HubPushCapabilities> Capabilities { get; } =
             registration.Capabilities.ToDictionary(c => (c.HubId, c.Kind));
@@ -44,11 +45,11 @@ internal sealed class HubMultiplexedPush(
         get { lock (_gate) return _sessions.Values.Count(s => s.Connected); }
     }
 
-    public Session? Register(HubPushProcessorRegistration registration)
+    public Session? Register(HubPushProcessorRegistration registration, string? credential = null)
     {
-        // Advertised topology is metadata only until authenticated pool
-        // authorization and durable affinity admission are implemented.
         registration.Topology?.Validate();
+        var verifiedTopology = HubTopologyAuthorization.Verify(registration.Topology, credential,
+            Environment.GetEnvironmentVariable("WFC_HUB_PROCESSOR_TOPOLOGY_CREDENTIALS"));
         if (registration.ProcessorId == Guid.Empty || registration.PartitionCount != ownership.PartitionCount ||
             registration.ActivitySlots is < 0 or > 256 || registration.WorkflowSlots is < 0 or > 256 ||
             registration.ActivitySlots + registration.WorkflowSlots == 0 ||
@@ -71,7 +72,7 @@ internal sealed class HubMultiplexedPush(
             }
             if (_sessions.Count >= 8192 || !_processors.Add(registration.ProcessorId)) return null;
             var identity = new HubPushOwnerSession(Guid.NewGuid(), _instance, ownership.NodeId);
-            var result = new Session(registration, identity);
+            var result = new Session(registration, identity, verifiedTopology);
             _sessions.Add(identity.SessionId, result);
             return result;
         }
@@ -153,7 +154,7 @@ internal sealed class HubMultiplexedPush(
                 var worker = new HubPushGrantRecovery(session.Identity, grant).LeaseOwner;
                 var request = new HubClaimRequest(worker, [grant.HubId], capabilities.Tasks, grant.Credits,
                     capabilities.Workflows, grant.Partition, ownership.PartitionCount)
-                 { ProcessorTopology = session.Registration.Topology };
+                 { ProcessorTopology = session.VerifiedTopology };
                 Interlocked.Increment(ref _claims);
                 if (candidate.Enabled)
                 {
@@ -191,7 +192,7 @@ internal sealed class HubMultiplexedPush(
         tasks.ClaimAsync(request.WorkerId, request.Hubs, request.Capabilities, 1, TimeSpan.FromSeconds(45),
             CancellationToken.None, request.Workflows, request.MatchingPartition,
             request.MatchingPartitionCount, deferWhenBusy: true,
-            ownerFence: new HubClaimOwnerFence(owner.OwnerId, owner.Epoch));
+            ownerFence: new HubClaimOwnerFence(owner.OwnerId, owner.Epoch), topology: request.ProcessorTopology);
 
     public bool IsExpired(Session session)
     {

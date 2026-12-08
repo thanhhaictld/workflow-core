@@ -173,6 +173,9 @@ function Apply-DatabaseSchema {
     Write-Host 'Applying 041_hub_processor_affinity.sql...'
     Invoke-Compose -ComposeArgs @('exec', '-T', 'postgres', 'psql', '-U', $PgUser,
         '-d', $PgDatabase, '-v', 'ON_ERROR_STOP=1', '-f', '/migrations/041_hub_processor_affinity.sql')
+    Write-Host 'Applying 042_hub_affinity_lease_fence.sql...'
+    Invoke-Compose -ComposeArgs @('exec', '-T', 'postgres', 'psql', '-U', $PgUser,
+        '-d', $PgDatabase, '-v', 'ON_ERROR_STOP=1', '-f', '/migrations/042_hub_affinity_lease_fence.sql')
 }
 
 function Install-Monitor {

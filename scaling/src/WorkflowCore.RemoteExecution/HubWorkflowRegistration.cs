@@ -17,6 +17,7 @@ public sealed class HubRuntimeOptions
     public string Token { get; set; } = Environment.GetEnvironmentVariable("WFC_HUB_AUTH_TOKEN") ?? "";
     public bool AllowInsecureHttp { get; set; } = Environment.GetEnvironmentVariable("WFC_HUB_ALLOW_INSECURE_HTTP")=="true";
     public HubProcessorTopology? Topology { get; set; } = HubProcessorTopology.FromEnvironment();
+    public string? TopologyCredential { get; set; } = Environment.GetEnvironmentVariable("WFC_PROCESSOR_TOPOLOGY_KEY");
     public int WorkflowConcurrency { get; set; } = 8;
     public int ActivityConcurrency { get; set; } = 16;
     public string? WorkerHub { get; set; } = Environment.GetEnvironmentVariable("WFC_HUB_WORKER_HUB");
