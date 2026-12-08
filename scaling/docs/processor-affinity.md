@@ -67,3 +67,59 @@ Absent topology is ineligible for required placement; unconstrained tasks remain
 eligible. Wire and managed memory budgets include placement metadata. No lease
 predicates, FIFO or resource admission rules change. Topology remains untrusted
 until P2 authenticates it and enforces placement across all claim routes.
+
+## P2: atomic required placement
+
+Apply migration 042 **before** deploying P2 binaries. It atomically replaces the
+P1 disabled constraint with a lease-epoch proof constraint. A required-affinity
+task cannot enter the leased state without matching region/node evidence bound
+to its current epoch. Older SQL claim code cannot reuse the proof from a prior
+lease; its attempted update rolls back. Upgrade every Hub before enabling
+submission because old batch claim queries can fail on pinned rows (safe but
+not available). Existing ordinary tasks remain compatible. Disabling new
+submission does not remove constraints from existing tasks.
+
+Keep `WFC_HUB_PROCESSOR_AFFINITY_ENABLED` off until all admitting Hubs run P2.
+Set it to true only after schema and binary rollout and configuring authorized
+processor pools. A topology claim alone has no placement authority. Configure
+`WFC_HUB_PROCESSOR_TOPOLOGY_CREDENTIALS` on each Hub as a JSON object mapping
+each independently generated high-entropy credential's SHA-256 hex digest to
+its exact topology, for example:
+
+```json
+{
+  "<64-character SHA-256 hex digest>": {"region":"eastus","nodeId":"node-01","zone":"zone-1"}
+}
+```
+
+Supply the corresponding secret through `WFC_PROCESSOR_TOPOLOGY_KEY` in the
+processor's secret store. It is sent only in the registration header through
+the existing trusted-owner transport. Use TLS in production, do not log the
+header, do not reuse the shared Hub bearer token, and rotate the credential
+by reconnecting sessions. This verifies a configured pool credential, not
+physical location attestation or full per-tenant authorization.
+
+Native typed activity registration can resolve a required placement from mapped
+activity input (which can include workflow data):
+
+```csharp
+activity.Affinity = new HubProcessorAffinity("eastus");
+activity.ResolveAffinity = input => new HubProcessorAffinity(
+    "eastus", input.GetProperty("nodeId").GetString());
+```
+
+The resolver must not relax a static required constraint. Both typed and named
+native activity dispatches persist the resolved placement in the same transaction
+as the workflow commit. Constrained commits use protocol 2; older Hub binaries
+reject the protocol rather than dropping metadata. Sequential v1 compatibility
+does not support affinity and is rejected when configured together.
+
+Standalone tasks use POST /api/hub/affinity-tasks with an explicit affinity
+object. The older endpoint does not accept placement; the new endpoint is
+absent on old Hubs. Affinity is part of idempotent enqueue identity.
+
+The actual baseline's migration 034 disallows admission of residual resource
+constraints; this change does not restore or weaken that removed behavior.
+There is no direct continuation lease grant in the selected master baseline.
+The PostgreSQL proof constraint protects any future writer that would omit
+the required epoch proof. P3 will add preferred policy and bounded labels.

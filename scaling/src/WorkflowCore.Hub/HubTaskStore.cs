@@ -53,6 +53,8 @@ internal sealed record HubCandidateBatchClaim(IReadOnlyList<HubCandidateBatchIte
 internal sealed record HubCandidateBatchResult(HubCandidateClaimStatus Status, IReadOnlyList<HubLeasedTask> Leases);
 public sealed record HubEnqueueRequest(string HubId, string TaskType, int Version,
     JsonElement Payload, Guid? WorkflowId = null, string? IdempotencyKey = null);
+public sealed record HubAffinityEnqueueRequest(string HubId, string TaskType, int Version,
+    JsonElement Payload, HubProcessorAffinity Affinity, Guid? WorkflowId = null, string? IdempotencyKey = null);
 public sealed record HubTaskResultRequest(string WorkerId, long Epoch,
     JsonElement Result);
 public sealed record HubTaskHeartbeatRequest(string WorkerId, long Epoch);
@@ -215,8 +217,11 @@ public sealed class HubTaskStore : IAsyncDisposable
     }
 
     public async Task<Guid> EnqueueAsync(HubTaskRoute route, string payload,
-        Guid? workflowId, string? requestKey, CancellationToken ct)
+        Guid? workflowId, string? requestKey, CancellationToken ct, HubProcessorAffinity? affinity = null)
     {
+        affinity?.Validate();
+        if (affinity?.RequiredRegion is not null && !HubAffinityRollout.Enabled)
+            throw new InvalidOperationException("Required processor affinity is disabled");
         var id = Guid.NewGuid();
         var partition = HubPartitionRouter.ForWorkflow(workflowId ?? id, route.PartitionCount);
         await using var db = await _dataSource.OpenConnectionAsync(ct);
@@ -224,8 +229,8 @@ public sealed class HubTaskStore : IAsyncDisposable
 
         await using (var insert = new NpgsqlCommand("""
             INSERT INTO wfc_scale.hub_task
-                (id,hub_id,partition_id,task_type,task_version,workflow_id,payload,request_key,admission)
-            VALUES (@id,@hub,@partition,@type,@version,@workflow,@payload,@request,1)
+                (id,hub_id,partition_id,task_type,task_version,workflow_id,payload,request_key,admission,required_region,required_node_id)
+            VALUES (@id,@hub,@partition,@type,@version,@workflow,@payload,@request,1,@requiredRegion,@requiredNode)
             ON CONFLICT DO NOTHING RETURNING id
             """, db, tx))
         {
@@ -239,6 +244,8 @@ public sealed class HubTaskStore : IAsyncDisposable
             insert.Parameters.Add("payload", NpgsqlDbType.Jsonb).Value = payload;
             insert.Parameters.Add("request", NpgsqlDbType.Text).Value =
                 (object?)requestKey ?? DBNull.Value;
+            insert.Parameters.Add("requiredRegion", NpgsqlDbType.Text).Value = (object?)affinity?.RequiredRegion ?? DBNull.Value;
+            insert.Parameters.Add("requiredNode", NpgsqlDbType.Text).Value = (object?)affinity?.RequiredNodeId ?? DBNull.Value;
             var inserted = await insert.ExecuteScalarAsync(ct);
             if (inserted is null)
             {
@@ -249,6 +256,8 @@ public sealed class HubTaskStore : IAsyncDisposable
                     WHERE hub_id = @hub AND request_key = @request
                       AND task_type = @type AND task_version = @version
                       AND payload = @payload AND workflow_id IS NOT DISTINCT FROM @workflow
+                      AND required_region COLLATE "C" IS NOT DISTINCT FROM @requiredRegion
+                      AND required_node_id COLLATE "C" IS NOT DISTINCT FROM @requiredNode
                     """, db, tx);
                 existing.Parameters.AddWithValue("hub", route.HubId);
                 existing.Parameters.AddWithValue("request", requestKey);
@@ -257,6 +266,8 @@ public sealed class HubTaskStore : IAsyncDisposable
                 existing.Parameters.Add("payload", NpgsqlDbType.Jsonb).Value = payload;
                 existing.Parameters.Add("workflow", NpgsqlDbType.Uuid).Value =
                     (object?)workflowId ?? DBNull.Value;
+                existing.Parameters.Add("requiredRegion", NpgsqlDbType.Text).Value = (object?)affinity?.RequiredRegion ?? DBNull.Value;
+                existing.Parameters.Add("requiredNode", NpgsqlDbType.Text).Value = (object?)affinity?.RequiredNodeId ?? DBNull.Value;
                 var previous = await existing.ExecuteScalarAsync(ct);
                 if (previous is null)
                     throw new InvalidOperationException(
