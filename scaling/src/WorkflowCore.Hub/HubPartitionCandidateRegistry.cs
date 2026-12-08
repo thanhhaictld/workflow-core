@@ -383,6 +383,8 @@ internal sealed class HubPartitionCandidateRegistry : IDisposable
                 return;
             }
             if (result == HubCandidateResolution.AdmissionDeferred) r.Entry.DeferredUntil = now + _options.Cooldown;
+            if (result == HubCandidateResolution.Leased)
+                HubTelemetry.RecordAffinityAdmission(r.Value.Candidate,r.Value.Credit.Topology);
             FinishLocked(r, result == HubCandidateResolution.AdmissionDeferred,
                 result == HubCandidateResolution.Leased);
             if (r.Partition.Active) MatchLocked(r.Partition, now);
@@ -396,6 +398,8 @@ internal sealed class HubPartitionCandidateRegistry : IDisposable
         lock (_sync)
         {
             if (!_reservations.TryGetValue(id, out var r) || !r.Uncertain) throw new InvalidOperationException("Reservation is not uncertain");
+            if (resolution == HubCandidateUncertainResolution.LeaseConfirmed)
+                HubTelemetry.RecordAffinityAdmission(r.Value.Candidate,r.Value.Credit.Topology);
             FinishLocked(r, false, resolution is HubCandidateUncertainResolution.LeaseConfirmed or HubCandidateUncertainResolution.RetireExpiredCredit);
             if (r.Partition.Active) MatchLocked(r.Partition, now);
         }
@@ -829,6 +833,7 @@ internal sealed class HubPartitionCandidateRegistry : IDisposable
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var checkedEntries = 0;
         var compatibilityChecks = 0;
+        var hardMismatch = 0; var beforeFallback = 0; var preferredDeferred = 0;
         Entry? best = null;
         foreach (var capability in credit.Capabilities)
         {
@@ -845,7 +850,12 @@ internal sealed class HubPartitionCandidateRegistry : IDisposable
                 compatibilityChecks++;
                 if (!CompatibleWorkflow(credit, entry.Candidate)) continue;
                 if (entry.Candidate.Affinity is { } affinity &&
-                    !affinity.Eligible(credit.Topology, entry.Candidate.AffinityFallbackAt, now)) continue;
+                    !affinity.Eligible(credit.Topology, entry.Candidate.AffinityFallbackAt, now))
+                {
+                    if (!affinity.Matches(credit.Topology)) hardMismatch++;
+                    else beforeFallback++;
+                    continue;
+                }
                 // After fallback, prefer a currently available compatible credit in
                 // this partition, without delaying the task for unseen processors.
                 if (entry.Candidate.Affinity is { PreferredRegion: not null } preference &&
@@ -853,7 +863,7 @@ internal sealed class HubPartitionCandidateRegistry : IDisposable
                         !other.Granted && other.Reservation is null && preference.Prefers(other.Value.Topology) &&
                         preference.Matches(other.Value.Topology) && CompatibleWorkflow(other.Value, entry.Candidate) &&
                         other.Value.Capabilities.Any(c => c.HubId == entry.Candidate.HubId &&
-                            c.TaskType == entry.Candidate.TaskType && c.Version == entry.Candidate.Version))) continue;
+                            c.TaskType == entry.Candidate.TaskType && c.Version == entry.Candidate.Version))) { preferredDeferred++; continue; }
                 best = entry;
                 break;
             }
@@ -861,6 +871,8 @@ internal sealed class HubPartitionCandidateRegistry : IDisposable
         HubTelemetry.CandidateMatcherLockDuration.Record(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds);
         HubTelemetry.CandidateMatcherEntriesChecked.Record(checkedEntries);
         HubTelemetry.CandidateMatcherCompatibilityChecks.Record(compatibilityChecks);
+        if (hardMismatch != 0 || beforeFallback != 0 || preferredDeferred != 0)
+            HubTelemetry.RecordAffinityChecks(hardMismatch,beforeFallback,preferredDeferred);
         if (best is null) HubTelemetry.CandidateMatcherUnmatchedCredits.Record(1);
         return best;
     }
