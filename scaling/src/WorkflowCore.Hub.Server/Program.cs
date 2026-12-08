@@ -11,16 +11,18 @@ var connectionString = builder.Configuration.GetConnectionString("Workflow")
     ?? throw new InvalidOperationException("Standalone Hub requires WFC_PG");
 builder.Services.AddWorkflowHubOpenTelemetry("workflow-hub", httpServer: true, enableProcessCpuSampling: true);
 builder.Services.AddHubGateway(connectionString);
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.TypeInfoResolverChain.Insert(0, HubHttpJsonContext.Default));
 builder.Services.AddHubScheduling(builder.Configuration.GetSection("WorkflowHub:Scheduler"));
 var app = builder.Build();
 app.MapHubGateway();
-app.MapGet("/health/live", () => Results.Ok(new { status = "live" }));
+app.MapGet("/health/live", () => Results.Ok(new HubHealthResponse("live")));
 app.MapGet("/health/ready", async (HubTaskStore store, CancellationToken ct) =>
 {
     try
     {
         await store.PingAsync(ct);
-        return Results.Ok(new { status = "ready" });
+        return Results.Ok(new HubHealthResponse("ready"));
     }
     catch { return Results.StatusCode(503); }
 });

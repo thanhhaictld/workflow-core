@@ -163,6 +163,11 @@ internal sealed class HubMultiplexedPush(
         // Candidate cancellation waits for any active admission. Only its
         // demand token can prove that a timeout returned no committed leases.
         catch (OperationCanceledException e) when (e.CancellationToken == deadline.Token) { }
+        // Demand admission rejects before opening a database connection or
+        // starting a claim transaction. No lease can have been committed.
+        // Return a definitive empty grant so the processor can release credit
+        // without an unnecessary durable retirement/reconciliation round trip.
+        catch (HubClaimAdmissionDeferredException) { }
         catch (Exception e)
         {
             uncertain = true;

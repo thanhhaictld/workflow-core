@@ -76,18 +76,9 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
 
     private static string SerializeHistoryChunk(HubNativeCommit request, int offset) =>
         JsonSerializer.Serialize(request.History.Skip(offset).Take(HistoryBatchChunkSize)
-            .Select(history => new
-            {
-                step = history.StepId,
-                task = request.TaskId,
-                activity = history.ActivityType,
-                eventType = history.EventType,
-                pointer = history.PointerId,
-                parent = history.ParentId,
-                scope = history.Scope,
-                attempt = history.Attempt,
-                payload = history.Payload
-            }));
+            .Select(history => new HistoryRow(history.StepId, request.TaskId, history.ActivityType,
+                history.EventType, history.PointerId, history.ParentId, history.Scope,
+                history.Attempt, history.Payload)), HubPersistenceJsonContext.Default.IEnumerableHistoryRow);
     private static KeyValuePair<string, object?> HistoryModeTag =>
         new("history_mode", BatchHistoryEnabled ? "batch" : "legacy");
 
@@ -193,7 +184,7 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
         // The full active set defines commit identity. Keep the same receipt format
         // on both Hub versions so another replica can acknowledge a lost response.
         var receiptRequest = request.ObsoleteDispatches is null ? request : request with { ObsoleteDispatches = null };
-        var canonical = JsonSerializer.Serialize(receiptRequest);
+        var canonical = JsonSerializer.Serialize(receiptRequest, HubPersistenceJsonContext.Default.HubNativeCommit);
         // Compute the digest outside the row-locked transaction when enabled.
         // Disabled replicas can still verify v2 receipts on exact replay.
         var canonicalHash = CompactReceiptEnabled ? HashCommit(canonical) : null;
@@ -346,12 +337,9 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
         {
             // A single typed set-based INSERT, still protected by the same Hub
             // event lane + workflow row + fenced task transaction.
-            var bulkSubscriptions=JsonSerializer.Serialize(request.Subscriptions.Select(subscription=>new {
-                pointer_id=subscription.PointerId,
-                event_name=subscription.EventName,
-                event_key=subscription.EventKey,
-                as_of=subscription.AsOf.ToUniversalTime()
-            }));
+            var bulkSubscriptions=JsonSerializer.Serialize(request.Subscriptions.Select(subscription => new SubscriptionRow(
+                subscription.PointerId, subscription.EventName, subscription.EventKey,
+                subscription.AsOf.ToUniversalTime())), HubPersistenceJsonContext.Default.IEnumerableSubscriptionRow);
             await Execute(db,tx,"""
                 INSERT INTO wfc_scale.hub_native_subscription
                     (workflow_id,pointer_id,event_name,event_key,as_of)
@@ -421,7 +409,7 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
                         activity.Input.GetRawText(),ct,activity.PointerId,activity.DispatchKey,
                         activity.StepId,activity.NotBefore);
                     await HubRemoteWorkflowStore.JournalAsync(db,tx,id,activity.StepId,task,activity.ActivityType,"ActivityScheduled",
-                        JsonSerializer.Serialize(new{executionPointerId=activity.PointerId,activity.DispatchKey}),ct);
+                        JsonSerializer.Serialize(new ScheduledActivityJournal(activity.PointerId, activity.DispatchKey), HubPersistenceJsonContext.Default.ScheduledActivityJournal),ct);
                 }
             }
             if (!SkipEmptySubscriptionSql || request.Subscriptions.Length > 0)
@@ -480,7 +468,7 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
                         execution_pointer_id,parent_pointer_id,scope,attempt,payload)
                     VALUES(@id,@step,@task,COALESCE(@activity,'__native_workflow__'),@event,@pointer,@parent,@scope::jsonb,@attempt,@payload::jsonb)
                     """,ct,("id",id),("step",history.StepId),("task",request.TaskId),("event",history.EventType),
-                    ("pointer",history.PointerId),("parent",history.ParentId),("scope",JsonSerializer.Serialize(history.Scope)),
+                    ("pointer",history.PointerId),("parent",history.ParentId),("scope",JsonSerializer.Serialize(history.Scope, HubPersistenceJsonContext.Default.StringArray)),
                     ("attempt",history.Attempt),("payload",history.Payload?.GetRawText()),("activity",history.ActivityType));
         }
         HubTelemetry.NativeHistoryWriteDuration.Record(
@@ -500,9 +488,9 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
         // SHA-256 of the same canonical request previously embedded as JSON.
         // The full snapshot/history remain in authoritative workflow tables.
         var receiptJson = CompactReceiptEnabled
-            ? JsonSerializer.Serialize(new {receiptVersion=2,commitHash=canonicalHash,
-                revision=revision+1,status=nextStatus})
-            : JsonSerializer.Serialize(new {commit=receiptRequest,revision=revision+1,status=nextStatus});
+            ? JsonSerializer.Serialize(new CompactCommitReceipt(2, canonicalHash, revision+1, nextStatus),
+                HubPersistenceJsonContext.Default.CompactCommitReceipt)
+            : JsonSerializer.Serialize(new LegacyCommitReceipt(receiptRequest, revision+1, nextStatus), HubPersistenceJsonContext.Default.LegacyCommitReceipt);
         await using(var ack=Command(db,tx,CompleteTaskSql,("task",request.TaskId),("owner",request.WorkerId),("epoch",request.Epoch),
             ("result",receiptJson)))
             if(await ack.ExecuteNonQueryAsync(ct)!=1)return null;
@@ -536,7 +524,7 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
         Dictionary<(string Activity,int Version),HubTaskRoute> routes,
         CancellationToken ct)
     {
-        var rows=new List<object>();
+        var rows=new List<ActivityRow>();
         foreach(var activity in activities)
         {
             if(!existingDispatchKeys.Add(activity.DispatchKey))continue;
@@ -549,25 +537,17 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
             }
             if(partition>=route.PartitionCount)
                 throw new InvalidOperationException("Activity partition mismatch");
-            rows.Add(new {
-                task_id=Guid.NewGuid(),
-                task_type=route.TaskType,
-                task_version=route.Version,
-                pointer=activity.PointerId,
-                dispatch=activity.DispatchKey,
-                step=activity.StepId,
-                payload=activity.Input,
-                due=activity.NotBefore?.ToUniversalTime(),
-                activity_type=activity.ActivityType,
-                journal=new {executionPointerId=activity.PointerId,activity.DispatchKey}
-            });
+            rows.Add(new ActivityRow(Guid.NewGuid(), route.TaskType, route.Version,
+                activity.PointerId, activity.DispatchKey, activity.StepId, activity.Input,
+                activity.NotBefore?.ToUniversalTime(), activity.ActivityType,
+                new ScheduledActivityJournal(activity.PointerId, activity.DispatchKey)));
         }
         // Keep statement size bounded even when a workflow schedules thousands
         // of branches. Each chunk persists the tasks before its history records.
         const int chunkSize=128;
         for(var start=0;start<rows.Count;start+=chunkSize)
         {
-            var data=JsonSerializer.Serialize(rows.Skip(start).Take(chunkSize));
+            var data=JsonSerializer.Serialize(rows.Skip(start).Take(chunkSize), HubPersistenceJsonContext.Default.IEnumerableActivityRow);
             await Execute(db,tx,"""
                 INSERT INTO wfc_scale.hub_task
                   (id,hub_id,partition_id,task_type,task_version,workflow_id,
@@ -860,7 +840,7 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
             VALUES(@id,@pointer,'Activity',@dispatch,@result::jsonb) ON CONFLICT DO NOTHING
             """,ct,("id",id),("pointer",pointer),("dispatch",dispatch),("result",result.GetRawText()));
         await HubRemoteWorkflowStore.JournalAsync(db,tx,id,step,task,"__native_activity__","ActivityResultReceived",
-            JsonSerializer.Serialize(new{executionPointerId=pointer,dispatchKey=dispatch}),ct);
+            JsonSerializer.Serialize(new ReceivedActivityJournal(pointer, dispatch), HubPersistenceJsonContext.Default.ReceivedActivityJournal),ct);
         await WakeAsync(db,tx,id,hub,partition,ct);
         return (true,true,hub);
     }
@@ -913,7 +893,7 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
         if(request.Status=="Runnable")await WakeAsync(db,tx,id,hub,partition,ct);
         if(request.Status=="Terminated")await RetireAsync(db,tx,id,ct);
         await HubRemoteWorkflowStore.JournalAsync(db,tx,id,0,null,"__native_workflow__","WorkflowStatusChanged",
-            JsonSerializer.Serialize(request),ct);
+            JsonSerializer.Serialize(request, HubPersistenceJsonContext.Default.HubNativeStatusChange),ct);
         await tx.CommitAsync(ct);return true;
     }
 }

@@ -81,7 +81,7 @@ public sealed class HubRemoteWorkflowStore(HubTaskStore tasks, HubDefinitionStor
         else
             await WakeProcessorAsync(db, tx, id, request.HubId, partition, 0, ct);
         await JournalAsync(db, tx, id, 0, null, "__workflow__",
-            "WorkflowStarted", JsonSerializer.Serialize(new { definition.Version }), ct);
+            "WorkflowStarted", JsonSerializer.Serialize(new StartedJournal(definition.Version), HubPersistenceJsonContext.Default.StartedJournal), ct);
         await tx.CommitAsync(ct);
         HubTelemetry.WorkflowsStarted.Add(1, HubTelemetry.HubTag(request.HubId));
         return id;
@@ -129,7 +129,7 @@ public sealed class HubRemoteWorkflowStore(HubTaskStore tasks, HubDefinitionStor
             request.ProcessorState?.GetRawText().Length > 65536)
             throw new ArgumentException("Invalid processor transition");
 
-        var canonical = JsonSerializer.Serialize(request);
+        var canonical = JsonSerializer.Serialize(request, HubPersistenceJsonContext.Default.HubTransitionRequest);
         HubTaskRoute? route = null;
         await using var db = await Source.OpenConnectionAsync(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
@@ -239,8 +239,7 @@ public sealed class HubRemoteWorkflowStore(HubTaskStore tasks, HubDefinitionStor
             }
             nextWait="timer:"+timerId.ToString("D");
             await JournalAsync(db,tx,id,step,null,request.TimerKey,
-                "TimerScheduled",JsonSerializer.Serialize(new { timerId,
-                    delayMilliseconds=request.DelayMilliseconds }),ct);
+                "TimerScheduled",JsonSerializer.Serialize(new TimerScheduledJournal(timerId, request.DelayMilliseconds), HubPersistenceJsonContext.Default.TimerScheduledJournal),ct);
         }
         else if (request.Command=="CompleteWorkflow")
         {
@@ -283,7 +282,7 @@ public sealed class HubRemoteWorkflowStore(HubTaskStore tasks, HubDefinitionStor
             if(await task.ExecuteNonQueryAsync(ct)!=1) return null;
         }
         await JournalAsync(db,tx,id,step,request.TaskId,"__workflow__",
-            "WorkflowTaskCommitted",JsonSerializer.Serialize(new{request.Command}),ct);
+            "WorkflowTaskCommitted",JsonSerializer.Serialize(new CommittedJournal(request.Command), HubPersistenceJsonContext.Default.CommittedJournal),ct);
         await tx.CommitAsync(ct);
         if(updateState==2)
         {

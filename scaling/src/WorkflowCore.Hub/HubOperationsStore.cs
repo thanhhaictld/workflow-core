@@ -25,7 +25,7 @@ public sealed class HubOperationsStore(HubTaskStore tasks)
         return doc.RootElement.Clone();
     }
 
-    public async Task<object> SnapshotAsync(string? hub, int windowMinutes, CancellationToken ct)
+    public async Task<HubOperationsSnapshot> SnapshotAsync(string? hub, int windowMinutes, CancellationToken ct)
     {
         if (hub is { Length: > 80 } || windowMinutes is not (60 or 360 or 1440))
             throw new ArgumentException("Invalid hub or windowMinutes (60, 360, 1440)");
@@ -208,9 +208,8 @@ public sealed class HubOperationsStore(HubTaskStore tasks)
                     WHERE datname=current_database() AND state='active')
             )::text FROM pg_stat_activity
             """, hub, windowMinutes, ct);
-        return new { observedAt=DateTime.UtcNow, windowMinutes, database,
-            workflows, tasks=tasksSummary, latency,
-            partitions, activities, policies=Array.Empty<object>(), workers, timers, trends };
+        return new HubOperationsSnapshot(DateTime.UtcNow, windowMinutes, database,
+            workflows, tasksSummary, latency, partitions, activities, [], workers, timers, trends);
     }
 
     public async Task PruneSamplesAsync(CancellationToken ct)
@@ -255,3 +254,18 @@ public sealed class HubOperationsStore(HubTaskStore tasks)
         await cmd.ExecuteNonQueryAsync(ct);
     }
 }
+
+// Explicit names preserve the original anonymous projection under both default and web JSON options.
+public sealed record HubOperationsSnapshot(
+    [property: System.Text.Json.Serialization.JsonPropertyName("observedAt")] DateTime ObservedAt,
+    [property: System.Text.Json.Serialization.JsonPropertyName("windowMinutes")] int WindowMinutes,
+    [property: System.Text.Json.Serialization.JsonPropertyName("database")] JsonElement Database,
+    [property: System.Text.Json.Serialization.JsonPropertyName("workflows")] JsonElement Workflows,
+    [property: System.Text.Json.Serialization.JsonPropertyName("tasks")] JsonElement Tasks,
+    [property: System.Text.Json.Serialization.JsonPropertyName("latency")] JsonElement Latency,
+    [property: System.Text.Json.Serialization.JsonPropertyName("partitions")] JsonElement Partitions,
+    [property: System.Text.Json.Serialization.JsonPropertyName("activities")] JsonElement Activities,
+    [property: System.Text.Json.Serialization.JsonPropertyName("policies")] JsonElement[] Policies,
+    [property: System.Text.Json.Serialization.JsonPropertyName("workers")] JsonElement Workers,
+    [property: System.Text.Json.Serialization.JsonPropertyName("timers")] JsonElement Timers,
+    [property: System.Text.Json.Serialization.JsonPropertyName("trends")] JsonElement Trends);
