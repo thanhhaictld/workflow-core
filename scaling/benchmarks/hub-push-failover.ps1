@@ -1,7 +1,10 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param([ValidateSet('before-claim','after-claim','during-execution','worker-before-claim','worker-during-execution')][string]$Scenario = 'before-claim',
-      [string]$Output = 'scaling/benchmarks/results/push-local/failover')
+      [string]$Output = 'scaling/benchmarks/results/push-local/failover',
+      [ValidateSet('none','required','preferred')][string]$Affinity = 'none',
+      [switch]$Graceful,
+      [switch]$BulkNativeActivities)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = (Get-Location).Path
@@ -10,9 +13,22 @@ New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $suffix = [guid]::NewGuid().ToString('N').Substring(0,8)
 $db = 'wfc_push_ha_' + $suffix
 $proxy = 'wfc-push-ha-' + $suffix
-$run = 'ha-' + $Scenario + '-' + $suffix
+$run = 'ha-' + $Scenario + '-' + $Affinity + '-' + $suffix
 $token = 'push-failover-local-token-20261114'
 $headers = @{ Authorization = "Bearer $token" }
+if ($Graceful -and -not $IsLinux) { throw 'Graceful fault injection requires Linux SIGTERM' }
+if ($Affinity -eq 'preferred' -and $Scenario -ne 'worker-during-execution') {
+    throw 'Preferred fallback scenario requires a worker fault during execution'
+}
+$primaryKey = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+$fallbackKey = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+function Get-KeyDigest([string]$Key) {
+    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($Key)))
+}
+$pools = @{}
+$pools[(Get-KeyDigest $primaryKey)] = @{ region='eastus'; nodeId='node-01'; labels=@{ network='private' } }
+$pools[(Get-KeyDigest $fallbackKey)] = @{ region='westus'; nodeId='node-02'; labels=@{ network='private' } }
+$poolConfig = $pools | ConvertTo-Json -Depth 5 -Compress
 $hubDll = Join-Path $root 'scaling/src/WorkflowCore.Hub.Server/bin/Release/net10.0/WorkflowCore.Hub.Server.dll'
 $workerDll = Join-Path $root 'scaling/sample/onboarding/WorkflowCore.Provisioner.Host/bin/Release/net10.0/WorkflowCore.Provisioner.Host.dll'
 $dotnet = (Get-Command dotnet).Source
@@ -48,7 +64,7 @@ $sideLog = Join-Path $outDir "$run-effects.jsonl"
 $hubA = $null; $hubB = $null; $worker = $null
 $workerFault = $Scenario.StartsWith('worker-')
 $beforeClaim = $Scenario -in @('before-claim','worker-before-claim')
-$result = [ordered]@{ scenario=$Scenario; database=$db; runId=$run; started=[DateTime]::UtcNow.ToString('O'); events=@(); errors=@() }
+$result = [ordered]@{ scenario=$Scenario; affinity=$Affinity; graceful=[bool]$Graceful; bulkNativeActivities=[bool]$BulkNativeActivities; database=$db; runId=$run; started=[DateTime]::UtcNow.ToString('O'); events=@(); errors=@() }
 function Mark([string]$Name) { $result.events += @{ name=$Name; at=[DateTime]::UtcNow.ToString('O') } }
 function Query([string]$Sql) {
     $value = & docker exec $pgContainer psql -U workflow -d $db -A -t -v ON_ERROR_STOP=1 -c $Sql
@@ -63,6 +79,19 @@ function Wait-Until([scriptblock]$Condition, [int]$Seconds, [string]$Label) {
     }
     throw "Timed out waiting for $Label after $Seconds seconds"
 }
+function Stop-FaultedProcess([Diagnostics.Process]$Process, [string]$Role) {
+    if ($Graceful) {
+        Mark "$Role-sigterm"
+        & kill -TERM $Process.Id
+        if ($LASTEXITCODE -ne 0) { throw "Could not signal $Role" }
+        if (-not $Process.WaitForExit(40000)) { throw "$Role did not exit after SIGTERM" }
+        if ($Process.ExitCode -ne 0) { throw "$Role graceful exit code $($Process.ExitCode)" }
+    } else {
+        Mark "$Role-hard-killed"
+        $Process.Kill()
+        if (-not $Process.WaitForExit(10000)) { throw "$Role did not exit after hard kill" }
+    }
+}
 function Start-Hub([int]$Port, [string]$Node, [int]$Delay) {
     $vars = @{
         ASPNETCORE_URLS="http://0.0.0.0:$Port"; WFC_PG=$conn; WFC_HUB_AUTH_TOKEN=$token
@@ -74,6 +103,12 @@ function Start-Hub([int]$Port, [string]$Node, [int]$Delay) {
         WFC_HUB_CANDIDATE_TASK_ID_HINTS_ENABLED='false'
         WFC_HUB_CLAIM_ADMISSION_ENABLED='true'; WFC_HUB_CLAIM_ADMISSION_LIMIT='3'
         WFC_HUB_PUSH_TEST_BEFORE_SEND_MS="$Delay"; Logging__LogLevel__Default='Warning'
+    }
+    if ($Affinity -ne 'none') {
+        $vars.WFC_HUB_PROCESSOR_AFFINITY_ENABLED='true'
+        $vars.WFC_HUB_EXTENDED_AFFINITY_ENABLED='true'
+        $vars.WFC_HUB_PROCESSOR_TOPOLOGY_CREDENTIALS=$poolConfig
+        $vars.WFC_HUB_NATIVE_BULK_ACTIVITIES=([bool]$BulkNativeActivities).ToString().ToLowerInvariant()
     }
     Start-Process @backgroundWindow -FilePath $dotnet -ArgumentList @($hubDll) -Environment $vars -PassThru `
         -RedirectStandardOutput (Join-Path $outDir "$run-$Node.stdout.log") `
@@ -107,6 +142,15 @@ try {
         WFC_HUB_EXECUTION_OBSERVATION_LOG=$execLog; WFC_HUB_SIDE_EFFECT_OBSERVATION_LOG=$sideLog
         Logging__LogLevel__Default='Warning'
     }
+    if ($Affinity -ne 'none') {
+        $workerVars.WFC_SAMPLE_FAILOVER_AFFINITY=$Affinity
+        $workerVars.WFC_PROCESSOR_REGION='eastus'
+        $workerVars.WFC_PROCESSOR_NODE_ID='node-01'
+        $workerVars.WFC_PROCESSOR_LABELS='{"network":"private"}'
+        $workerVars.WFC_PROCESSOR_TOPOLOGY_KEY=$primaryKey
+        # The old lease must be captured while the pinned activity is executing.
+        $workerVars.WFC_SAMPLE_PROVISION_DELAY_MS='20000'
+    }
     $worker = Start-Process @backgroundWindow -FilePath $dotnet -ArgumentList @($workerDll) -Environment $workerVars -PassThru `
         -RedirectStandardOutput (Join-Path $outDir "$run-worker.stdout.log") `
         -RedirectStandardError (Join-Path $outDir "$run-worker.stderr.log")
@@ -129,22 +173,29 @@ try {
         } else {
             Wait-Until { (Test-Path $execLog) -and ((Get-Content $execLog -Raw) -match '"taskType":"provision-tenant"') } 45 'active provision execution'
         }
-        $activeType = if ($Scenario -eq 'worker-during-execution') { "AND t.task_type='provision-tenant'" } else { '' }
+        $activeType = if ($Scenario -eq 'worker-during-execution' -or ($Affinity -ne 'none' -and $Scenario -eq 'during-execution')) { "AND t.task_type='provision-tenant'" } else { '' }
         $oldLease = Query "SELECT json_build_object('id',t.id,'owner',t.owner,'epoch',t.epoch) FROM wfc_scale.hub_task t JOIN wfc_scale.hub_workflow w ON w.id=t.workflow_id WHERE w.run_id='$run' AND t.state=1 $activeType ORDER BY t.sequence LIMIT 1" | ConvertFrom-Json
         if ($null -eq $oldLease) { throw 'Expected a live task lease before fault injection' }
         $result.oldTaskLease = $oldLease
+        if ($Affinity -ne 'none') {
+            $result.initialPlacement = Query "SELECT json_build_object('region',affinity_policy_lease_region,'node',affinity_policy_lease_node_id,'epoch',affinity_policy_lease_epoch,'fallbackAt',affinity_fallback_at) FROM wfc_scale.hub_task WHERE id='$($oldLease.id)'" | ConvertFrom-Json
+            if ($result.initialPlacement.region -ne 'eastus' -or $result.initialPlacement.node -ne 'node-01' -or
+                $result.initialPlacement.epoch -ne $oldLease.epoch) { throw 'Initial pinned execution had no matching durable proof' }
+        }
     }
     $owner = Query "SELECT split_part(owner_id, ':', 1) FROM wfc_scale.hub_matching_partition_owner WHERE hub_id='onboarding' AND matching_partition=0"
     if ($owner -ne 'hub-a') { throw "Unexpected initial matching owner: $owner" }
     $killTime = [DateTime]::UtcNow
     if ($workerFault) {
-        Mark 'worker-hard-killed'
-        # Process.Kill() deliberately skips graceful shutdown, credit release and drain.
-        $worker.Kill()
-        if (-not $worker.WaitForExit(10000)) { throw 'Worker process did not exit after hard kill' }
+        Stop-FaultedProcess $worker 'worker'
         # A new incarnation gets a fresh scratch filesystem, no journal or
         # mounted state. PostgreSQL leases and Hub session cleanup recover work.
         $workerVars.TMPDIR = $replacementScratch
+        if ($Affinity -eq 'preferred') {
+            $workerVars.WFC_PROCESSOR_REGION='westus'
+            $workerVars.WFC_PROCESSOR_NODE_ID='node-02'
+            $workerVars.WFC_PROCESSOR_TOPOLOGY_KEY=$fallbackKey
+        }
         $worker = Start-Process @backgroundWindow -FilePath $dotnet -ArgumentList @($workerDll) -Environment $workerVars -PassThru `
             -RedirectStandardOutput (Join-Path $outDir "$run-worker-restarted.stdout.log") `
             -RedirectStandardError (Join-Path $outDir "$run-worker-restarted.stderr.log")
@@ -155,10 +206,7 @@ try {
         Mark 'worker-restarted'
         $result.workerToReconnectSeconds = [Math]::Round(([DateTime]::UtcNow - $killTime).TotalSeconds, 2)
     } else {
-        Mark 'owner-hard-killed'
-        # Hard stop intentionally skips Hub ownership release and SSE drain.
-        $hubA.Kill()
-        if (-not $hubA.WaitForExit(10000)) { throw 'Hub process did not exit after hard kill' }
+        Stop-FaultedProcess $hubA 'owner'
         Wait-Until { (Query "SELECT split_part(owner_id, ':', 1) FROM wfc_scale.hub_matching_partition_owner WHERE hub_id='onboarding' AND matching_partition=0") -eq 'hub-b' } 120 'Hub B ownership takeover'
         Mark 'owner-takeover'
         $result.ownerTakeoverSeconds = [Math]::Round(([DateTime]::UtcNow - $killTime).TotalSeconds, 2)
@@ -206,6 +254,17 @@ try {
     # New onboarding v5 intentionally has no business-key FIFO policy.
     # Cross-workflow provisioning overlap is allowed and recorded for diagnosis.
     if ($result.taskSummary.tasks -ne $result.taskSummary.complete) { throw 'Incomplete tasks after failover' }
+    if ($Affinity -ne 'none') {
+        $result.placementSummary = Query "SELECT json_build_object('pinned',count(*),'invalid',count(*) FILTER (WHERE affinity_policy_lease_epoch IS DISTINCT FROM epoch OR affinity_policy_lease_labels IS NULL OR NOT (affinity_policy_lease_labels @> required_labels) OR required_labels IS DISTINCT FROM '{`"network`":`"private`"}'::jsonb OR (preferred_region IS NOT NULL AND (affinity_policy_lease_region,affinity_policy_lease_node_id) IS DISTINCT FROM (preferred_region,preferred_node_id) AND (affinity_policy_lease_at IS NULL OR affinity_policy_lease_at<affinity_fallback_at)) OR (required_region IS NOT NULL AND (affinity_lease_region,affinity_lease_node_id) IS DISTINCT FROM (required_region,required_node_id))), 'required',count(*) FILTER (WHERE required_region='eastus' AND required_node_id='node-01'), 'preferred',count(*) FILTER (WHERE preferred_region='eastus' AND preferred_node_id='node-01' AND affinity_fallback_seconds=30 AND affinity_fallback_at IS NOT NULL), 'fallback',count(*) FILTER (WHERE affinity_policy_lease_region='westus' AND affinity_policy_lease_node_id='node-02')) FROM wfc_scale.hub_task t JOIN wfc_scale.hub_workflow w ON w.id=t.workflow_id WHERE w.run_id='$run' AND t.task_type='provision-tenant'" | ConvertFrom-Json
+        if ($result.placementSummary.pinned -ne 2 -or $result.placementSummary.invalid -ne 0) { throw 'Invalid or missing durable placement evidence' }
+        if ($Affinity -eq 'required' -and ($result.placementSummary.required -ne 2 -or $result.placementSummary.fallback -ne 0)) { throw 'Required node affinity was relaxed' }
+        if ($Affinity -eq 'preferred') {
+            if ($result.placementSummary.preferred -ne 2 -or $result.placementSummary.fallback -lt 1) { throw 'Expected real preferred-node fallback' }
+            $result.finalPlacement = Query "SELECT json_build_object('region',affinity_policy_lease_region,'node',affinity_policy_lease_node_id,'epoch',epoch,'fallbackAt',affinity_fallback_at) FROM wfc_scale.hub_task WHERE id='$($oldLease.id)'" | ConvertFrom-Json
+            if ($result.finalPlacement.fallbackAt -ne $result.initialPlacement.fallbackAt -or $result.finalPlacement.epoch -le $oldLease.epoch -or $result.finalPlacement.region -ne 'westus') { throw 'Recovered task reset fallback deadline or did not acquire a new epoch on fallback processor' }
+        }
+        if ($workerFault -and -not $Graceful -and $result.taskSummary.retries -lt 1) { throw 'Expected a durable retry after abrupt pinned-worker loss' }
+    }
     $starts = @(Get-Content $execLog | ForEach-Object { $_ | ConvertFrom-Json })
     $effects = @(Get-Content $sideLog | ForEach-Object { $_ | ConvertFrom-Json })
     $result.executionStarts = $starts.Count
