@@ -300,6 +300,15 @@ try {
             if ($result.staleHeartbeatStatus -ne 409) { throw }
         }
     }
+    if ($Affinity -ne 'none') {
+        $result.affinityDiagnostics = Invoke-RestMethod "http://127.0.0.1:$survivorPort/api/hub/workers/affinity-diagnostics" -Headers $headers -TimeoutSec 10
+        if ($result.affinityDiagnostics.scope -ne 'hub-process' -or $result.affinityDiagnostics.sessions.verified -lt 1) {
+            throw 'Missing live verified topology session diagnostics'
+        }
+        if ($Affinity -eq 'preferred' -and $result.affinityDiagnostics.counters.fallbackAdmissions -lt 1) {
+            throw 'Confirmed fallback admission was not observed by affinity telemetry'
+        }
+    }
     $result.outcome='passed'
 } catch {
     $result.outcome='failed'; $result.errors += $_.ToString()
