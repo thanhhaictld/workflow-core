@@ -178,3 +178,48 @@ stale heartbeat/complete/fail, and mixed-worker batch topology isolation
 against real PostgreSQL. Both single and bulk native dispatch persistence
 are exercised by the process matrix. These are not throughput benchmarks
 or production disaster-recovery guarantees.
+
+## P5: performance and indexing qualification
+
+The `Hub Processor Affinity Performance` CI workflow builds both the exact
+pre-affinity baseline (`489c92f19e9fc56196482eeda162dce8ec017569`, the P0
+base) and the candidate. It runs a native onboarding v5 workload with four
+activities, one Hub, four matching partitions, four eight-slot workflow /
+activity processor processes and PostgreSQL 17. Provisioning delay is zero
+to expose runtime costs. The same runtime settings, warm-up, submission
+concurrency and fresh per-arm schema are used for each arm:
+
+1. Baseline / affinity-disabled / affinity-disabled / baseline (ABBA),
+   1000 completed workflows per arm.
+2. Required and preferred affinity arms with all processors authenticated
+   for the eligible location; only the provisioning activity is constrained.
+   These measure nominal placement overhead, not intentional fallback delay.
+
+Each arm must finish every workflow/task, with no extra attempts, and pass
+the durable placement audit. Raw logs, runtime identity, wall and durable
+throughput windows, workflow p95/p99, Hub/processor CPU seconds and database
+counter snapshots are uploaded. The DB counters include the brief statistics
+settling interval and background work; do not treat them as exact per-query
+measurements. The paired median disabled/baseline regression gate requires
+throughput >=80% and p95/p99 <=135%. These are provisional hosted-CI screening
+budgets, not a production performance SLO; tighter budgets require controlled
+runner evidence. Active affinity cost is separately reported, not hidden
+in the disabled-arm ratio.
+
+The candidate identity projection now skips extended byte accounting for
+ordinary rows without placement metadata. The existing partition/deadline
+candidate indexes and selected-ID primary-key admission probes remain
+authoritative. Extend the existing EXPLAIN assertions to mixed required,
+preferred and ordinary rows at 4k/25k backlog, with stale/fresh statistics
+and generic/custom plans. No speculative topology or GIN index is installed:
+such an index cannot help the existing selected-ID probe and would amplify
+writes. Reconsider only if measured backlog/selectivity identifies a new
+query shape that benefits from it.
+
+The PR CI uses four processors and 1000 workflows; manual dispatch can choose
+16 processors and 16000 workflows. The pinned baseline is the SSE master
+commit, not the later gRPC experimental golden path. This is a single-host,
+single-Hub comparison; it is not evidence of 16-processor linear scaling,
+production capacity, multi-region network latency or real workload SLOs.
+The P4 failover checks remain mandatory. Record actual numbers from the
+benchmark artifact before declaring performance qualification complete.
