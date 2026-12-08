@@ -96,6 +96,57 @@ public sealed class HubPartitionCandidateRegistryTests
     }
 
     [Fact]
+    public async Task PreferredPlacementFallsBackAtDeadlineWithoutRelaxingRequiredLabels()
+    {
+        var clock = new Clock(); var source = new Discovery(); var hub = "affinity-preferred";
+        var labels = new Dictionary<string,string> { ["network"] = "private" };
+        var pinned = Candidate(hub, 1) with {
+            Affinity = new HubProcessorAffinity { PreferredRegion = "eastus", PreferredNodeId = "node-01",
+                RequiredLabels = labels, FallbackAfterSeconds = 30 },
+            AffinityFallbackAt = clock.Now.AddSeconds(30)
+        };
+        source.Add(hub, 0, HubCandidateStream.ReadyDue, pinned);
+        using var registry = new HubPartitionCandidateRegistry(source, Options() with { PageWireBytes = 4096 }, clock);
+        registry.StartGeneration(Owner(hub), 64);
+        Assert.True(registry.NotifyTask(hub, 0, 1, pinned.Id));
+        await registry.RunOneTurnAsync(clock.Now, default);
+        Assert.True(registry.AddCredit(hub,0,1,Credit("no-label",hub) with { Topology = new("eastus","node-01") }));
+        Assert.True(registry.AddCredit(hub,0,1,Credit("fallback",hub) with {
+            Topology = new HubProcessorTopology("westeurope","node-02") { Labels = labels }
+        }));
+        Assert.Null(registry.TakeReservation(hub,0,1));
+        clock.Advance(TimeSpan.FromSeconds(29));
+        await registry.RunOneTurnAsync(clock.Now,default);
+        Assert.Null(registry.TakeReservation(hub,0,1));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await registry.RunOneTurnAsync(clock.Now,default);
+        var reservation = registry.TakeReservation(hub,0,1);
+        Assert.NotNull(reservation);
+        Assert.Equal(pinned.Id,reservation.Candidate.Id);
+        Assert.Equal("fallback",reservation.Credit.Id);
+    }
+
+    [Fact]
+    public async Task AvailablePreferredCreditWinsEvenAfterFallbackDeadline()
+    {
+        var clock = new Clock(); var source = new Discovery(); var hub = "affinity-priority";
+        var task = Candidate(hub, 1) with {
+            Affinity = new HubProcessorAffinity { PreferredRegion = "eastus", FallbackAfterSeconds = 0 },
+            AffinityFallbackAt = clock.Now
+        };
+        source.Add(hub,0,HubCandidateStream.ReadyDue,task);
+        using var registry = new HubPartitionCandidateRegistry(source,Options() with { PageWireBytes = 4096 },clock);
+        registry.StartGeneration(Owner(hub),64);
+        Assert.True(registry.AddCredit(hub,0,1,Credit("fallback-first",hub) with { Topology = new("westeurope") }));
+        Assert.True(registry.AddCredit(hub,0,1,Credit("preferred-second",hub) with { Topology = new("eastus") }));
+        Assert.True(registry.NotifyTask(hub,0,1,task.Id));
+        await registry.RunOneTurnAsync(clock.Now,default);
+        var reservation = registry.TakeReservation(hub,0,1);
+        Assert.NotNull(reservation);
+        Assert.Equal("preferred-second",reservation.Credit.Id);
+    }
+
+    [Fact]
     public async Task DemandGatingStopsDiscoveryAndResumesWhenCreditArrives()
     {
         var clock = new Clock(); var source = new Discovery(); var hub = "demand-gate";
