@@ -36,7 +36,11 @@ internal static class HubTopologyAuthorization
             catch (FormatException) { continue; }
             if (!CryptographicOperations.FixedTimeEquals(digest, expected)) continue;
             entry.Value.Validate();
-            if (entry.Value == advertised) return entry.Value;
+            if (entry.Value.Region == advertised.Region && entry.Value.NodeId == advertised.NodeId &&
+                entry.Value.Zone == advertised.Zone &&
+                HubAffinityLabels.Contains(entry.Value.Labels, advertised.Labels) &&
+                HubAffinityLabels.Contains(advertised.Labels, entry.Value.Labels))
+                return entry.Value with { Labels = HubAffinityLabels.Snapshot(entry.Value.Labels) };
         }
         throw new UnauthorizedAccessException("Invalid processor topology credential");
     }
