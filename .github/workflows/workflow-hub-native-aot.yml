@@ -6,6 +6,7 @@ on:
       - '.github/workflows/workflow-hub-native-aot.yml'
       - 'scaling/src/**'
       - 'scaling/observability/**'
+      - 'Makefile'
       - 'scaling/sql/**'
       - 'scaling/tests/**'
       - 'src/Directory.Build.props'
@@ -82,6 +83,19 @@ jobs:
             "$ASPNETCORE_URLS/api/hub/workflows" | jq -e 'type == "object"'
           curl -fsS -H "Authorization: Bearer $WFC_HUB_AUTH_TOKEN" \
             "$ASPNETCORE_URLS/api/hub/hubs" | jq -e 'type == "array"'
+      - name: Build and smoke test opt-in native Hub container
+        run: |
+          set -euo pipefail
+          export WFC_HUB_AUTH_TOKEN
+          dc=(docker compose -f "$COMPOSE" -f scaling/observability/compose.hub-native-aot.yaml --env-file "$ENVFILE")
+          "${dc[@]}" config --quiet
+          "${dc[@]}" up -d --build --wait hub
+          "${dc[@]}" exec -T hub test -x /app/WorkflowCore.Hub.Server
+          curl -fsS "$ASPNETCORE_URLS/health/ready" | jq -e '.status == "ready"'
+          curl -fsS -H "Authorization: Bearer $WFC_HUB_AUTH_TOKEN" \
+            "$ASPNETCORE_URLS/api/hub/operations" | jq -e '.windowMinutes == 60'
+          docker image inspect workflow-hub-native-aot:experiment --format '{{.Size}}' > artifacts/native-aot/container-size.txt
+          "${dc[@]}" logs --no-color hub > artifacts/native-aot/container-hub.log
       - name: Print native runtime logs on failure
         if: failure()
         run: |
@@ -98,4 +112,4 @@ jobs:
           if-no-files-found: warn
       - name: Clean up PostgreSQL
         if: always()
-        run: docker compose -f "$COMPOSE" --env-file "$ENVFILE" down -v --remove-orphans
+        run: docker compose -f "$COMPOSE" -f scaling/observability/compose.hub-native-aot.yaml --env-file "$ENVFILE" down -v --remove-orphans

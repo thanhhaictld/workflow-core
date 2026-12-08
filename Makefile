@@ -95,3 +95,14 @@ obs-matcher-failover:
 
 obs-test obs-test-light:
 	@$(PWSH) -NoProfile -File scripts/owner-recovery.ps1 stress-test -ComposeFile "$(OBS_COMPOSE_FILE)" -EnvFile "$(OBS_ENV_FILE)" -Project "$(OWNER_PROJECT)" -PortBase $(OWNER_PORT_BASE) -Processors 16 -Results "$(OWNER_RESULTS)" -Python "$(OWNER_PYTHON)" -Filter "$(OWNER_TEST_FILTER)" -Victim "$(OWNER_FAULT_VICTIM)" -Mode "$(OWNER_FAULT_MODE)" -Repeat $(OWNER_FAULT_REPEAT) -StressMode "$(K6_POLICY_MODE)" -Count $(K6_POLICY_COUNT) -Vus $(K6_POLICY_VUS) -TimeoutSeconds $(K6_POLICY_TIMEOUT_SECONDS)
+
+# Isolated single-Hub Native AOT experiment (Linux x64).
+AOT_PROJECT ?= workflow-hub-aot
+AOT_COMPOSE = docker compose -p "$(AOT_PROJECT)" -f "$(OBS_COMPOSE_FILE)" -f scaling/observability/compose.hub-native-aot.yaml --env-file "$(OBS_ENV_FILE)"
+.PHONY: hub-aot-up hub-aot-down hub-aot-logs
+hub-aot-up:
+	$(AOT_COMPOSE) up -d --build --wait hub
+hub-aot-down:
+	$(AOT_COMPOSE) down
+hub-aot-logs:
+	$(AOT_COMPOSE) logs -f hub

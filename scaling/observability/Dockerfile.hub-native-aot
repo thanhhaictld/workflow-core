@@ -1,0 +1,15 @@
+# Standalone Hub only; the generic JIT Dockerfile remains unchanged.
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+RUN apt-get update && apt-get install -y --no-install-recommends clang zlib1g-dev && rm -rf /var/lib/apt/lists/*
+COPY . .
+ARG PROJECT=scaling/src/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj
+RUN dotnet publish "$PROJECT" -c Release -r linux-x64 -p:PublishAot=true \
+    -p:EnableRequestDelegateGenerator=true -p:EnableConfigurationBindingGenerator=true \
+    -p:TrimmerSingleWarn=false -o /out
+
+FROM mcr.microsoft.com/dotnet/runtime-deps:10.0
+WORKDIR /app
+COPY --from=build /out/WorkflowCore.Hub.Server ./
+USER app
+ENTRYPOINT ["/app/WorkflowCore.Hub.Server"]

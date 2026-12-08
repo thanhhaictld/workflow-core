@@ -1,0 +1,8 @@
+# Opt-in single-Hub deployment; all other services retain their JIT images.
+services:
+  hub:
+    platform: linux/amd64
+    image: workflow-hub-native-aot:experiment
+    build:
+      dockerfile: scaling/observability/Dockerfile.hub-native-aot
+    command: []
