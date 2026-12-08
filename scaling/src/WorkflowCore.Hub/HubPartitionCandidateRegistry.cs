@@ -846,6 +846,14 @@ internal sealed class HubPartitionCandidateRegistry : IDisposable
                 if (!CompatibleWorkflow(credit, entry.Candidate)) continue;
                 if (entry.Candidate.Affinity is { } affinity &&
                     !affinity.Eligible(credit.Topology, entry.Candidate.AffinityFallbackAt, now)) continue;
+                // After fallback, prefer a currently available compatible credit in
+                // this partition, without delaying the task for unseen processors.
+                if (entry.Candidate.Affinity is { PreferredRegion: not null } preference &&
+                    !preference.Prefers(credit.Topology) && p.Credits.Any(other =>
+                        !other.Granted && other.Reservation is null && preference.Prefers(other.Value.Topology) &&
+                        preference.Matches(other.Value.Topology) && CompatibleWorkflow(other.Value, entry.Candidate) &&
+                        other.Value.Capabilities.Any(c => c.HubId == entry.Candidate.HubId &&
+                            c.TaskType == entry.Candidate.TaskType && c.Version == entry.Candidate.Version))) continue;
                 best = entry;
                 break;
             }

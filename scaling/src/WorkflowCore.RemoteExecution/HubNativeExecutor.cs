@@ -243,7 +243,8 @@ public sealed class HubNativeExecutor(IServiceProvider services,HubNativeCatalog
                 ? [] : previousDispatches.Except(activeDispatches, StringComparer.Ordinal).ToArray();
             var timerPointer=workflow.ExecutionPointers.FirstOrDefault(p=>p.Active && p.SleepUntil?.Ticks==workflow.NextExecution);
             // Protocol 2 prevents older Hubs silently dropping required placement.
-            var protocol = session.Dispatches.Any(d => d.Affinity is not null) ? 2 : 1;
+            var protocol = session.Dispatches.Any(d => d.Affinity?.HasExtendedPolicy == true) ? 3 :
+                session.Dispatches.Any(d => d.Affinity is not null) ? 2 : 1;
             return new HubNativeCommit(protocol,owner,lease.Epoch,runtime.Revision,lease.Id,codec.Encode(workflow),workflow.Status.ToString(),
                 workflow.Status==WorkflowStatus.Runnable && workflow.NextExecution is long next && next<=clock.UtcNow.Ticks,
                 workflow.NextExecution is >0 ? new DateTime(workflow.NextExecution.Value,DateTimeKind.Utc):null,

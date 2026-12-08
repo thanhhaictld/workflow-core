@@ -86,9 +86,9 @@ public sealed class HubTaskStore : IAsyncDisposable
     internal const string CandidateBatchAdmissionSql = """
         WITH selected AS MATERIALIZED (
             SELECT * FROM jsonb_to_recordset(@selected)
-                AS s(id uuid,epoch bigint,worker text,capabilities jsonb,pins jsonb,region text,node_id text)
+                AS s(id uuid,epoch bigint,worker text,capabilities jsonb,pins jsonb,region text,node_id text,labels jsonb)
         ), ordered_ids AS MATERIALIZED (
-            SELECT s.id,s.epoch,s.worker,s.capabilities,s.pins,s.region,s.node_id,t.sequence
+            SELECT s.id,s.epoch,s.worker,s.capabilities,s.pins,s.region,s.node_id,s.labels,t.sequence
             FROM selected s
             CROSS JOIN LATERAL (
                 SELECT t.sequence
@@ -98,7 +98,7 @@ public sealed class HubTaskStore : IAsyncDisposable
             ) t
             ORDER BY t.sequence
         ), picked AS MATERIALIZED (
-            SELECT t.id,t.sequence,o.worker,o.region,o.node_id
+            SELECT t.id,t.sequence,o.worker,o.region,o.node_id,o.labels
             FROM ordered_ids o
             CROSS JOIN LATERAL (
                 SELECT t.id,t.sequence
@@ -116,6 +116,7 @@ public sealed class HubTaskStore : IAsyncDisposable
                   -- Residual constraints invalidate even a stale "fast" descriptor.
                   AND t.admission=1
                   AND (t.required_region IS NULL OR (t.required_region COLLATE "C"=o.region COLLATE "C" AND (t.required_node_id IS NULL OR t.required_node_id COLLATE "C"=o.node_id COLLATE "C")))
+                  AND ((t.preferred_region IS NULL AND t.required_labels IS NULL) OR wfc_scale.hub_extended_affinity_matches(t.preferred_region,t.preferred_node_id,t.required_labels,t.affinity_fallback_at,o.region,o.node_id,o.labels,statement_timestamp()))
                   AND NOT EXISTS (SELECT 1 FROM wfc_scale.hub_task_constraint c WHERE c.task_id=t.id)
                   AND NOT EXISTS (SELECT 1 FROM wfc_scale.hub_workflow w WHERE w.id=t.workflow_id AND w.execution_mode='native' AND w.native_status<>'Runnable')
                   AND (t.task_type NOT IN ('__workflow__','__native_workflow__') OR o.pins IS NULL OR o.pins = 'null'::jsonb OR EXISTS (
@@ -131,7 +132,12 @@ public sealed class HubTaskStore : IAsyncDisposable
             attempts=t.attempts+1,lease_until=now()+@lease,updated_at=now(),
             affinity_lease_epoch=CASE WHEN t.required_region IS NOT NULL THEN t.epoch+1 END,
             affinity_lease_region=CASE WHEN t.required_region IS NOT NULL THEN p.region END,
-            affinity_lease_node_id=CASE WHEN t.required_region IS NOT NULL THEN p.node_id END
+            affinity_lease_node_id=CASE WHEN t.required_region IS NOT NULL THEN p.node_id END,
+            affinity_policy_lease_epoch=CASE WHEN t.preferred_region IS NOT NULL OR t.required_labels IS NOT NULL THEN t.epoch+1 END,
+            affinity_policy_lease_region=CASE WHEN t.preferred_region IS NOT NULL OR t.required_labels IS NOT NULL THEN p.region END,
+            affinity_policy_lease_node_id=CASE WHEN t.preferred_region IS NOT NULL OR t.required_labels IS NOT NULL THEN p.node_id END,
+            affinity_policy_lease_labels=CASE WHEN t.preferred_region IS NOT NULL OR t.required_labels IS NOT NULL THEN NULLIF(p.labels,'null'::jsonb) END,
+            affinity_policy_lease_at=CASE WHEN t.preferred_region IS NOT NULL OR t.required_labels IS NOT NULL THEN statement_timestamp() END
         -- Give the update target an indexable ID predicate independent of the
         -- join so a small queue does not get scanned for each batch.
         FROM picked p WHERE t.id=p.id AND t.id=ANY(ARRAY(SELECT id FROM picked))
@@ -220,8 +226,10 @@ public sealed class HubTaskStore : IAsyncDisposable
         Guid? workflowId, string? requestKey, CancellationToken ct, HubProcessorAffinity? affinity = null)
     {
         affinity?.Validate();
-        if (affinity?.RequiredRegion is not null && !HubAffinityRollout.Enabled)
+        if (affinity?.HasConstraints == true && !HubAffinityRollout.Enabled)
             throw new InvalidOperationException("Required processor affinity is disabled");
+        if (affinity?.HasExtendedPolicy == true && !HubAffinityRollout.ExtendedEnabled)
+            throw new InvalidOperationException("Extended processor affinity is disabled");
         var id = Guid.NewGuid();
         var partition = HubPartitionRouter.ForWorkflow(workflowId ?? id, route.PartitionCount);
         await using var db = await _dataSource.OpenConnectionAsync(ct);
@@ -229,8 +237,11 @@ public sealed class HubTaskStore : IAsyncDisposable
 
         await using (var insert = new NpgsqlCommand("""
             INSERT INTO wfc_scale.hub_task
-                (id,hub_id,partition_id,task_type,task_version,workflow_id,payload,request_key,admission,required_region,required_node_id)
-            VALUES (@id,@hub,@partition,@type,@version,@workflow,@payload,@request,1,@requiredRegion,@requiredNode)
+                (id,hub_id,partition_id,task_type,task_version,workflow_id,payload,request_key,admission,required_region,required_node_id,
+                 preferred_region,preferred_node_id,required_labels,affinity_fallback_seconds,affinity_fallback_at)
+            VALUES (@id,@hub,@partition,@type,@version,@workflow,@payload,@request,1,@requiredRegion,@requiredNode,
+                @preferredRegion,@preferredNode,@requiredLabels,@fallbackSeconds,
+                CASE WHEN @fallbackSeconds IS NOT NULL THEN now()+make_interval(secs=>@fallbackSeconds) END)
             ON CONFLICT DO NOTHING RETURNING id
             """, db, tx))
         {
@@ -246,6 +257,7 @@ public sealed class HubTaskStore : IAsyncDisposable
                 (object?)requestKey ?? DBNull.Value;
             insert.Parameters.Add("requiredRegion", NpgsqlDbType.Text).Value = (object?)affinity?.RequiredRegion ?? DBNull.Value;
             insert.Parameters.Add("requiredNode", NpgsqlDbType.Text).Value = (object?)affinity?.RequiredNodeId ?? DBNull.Value;
+            AddExtendedAffinityParameters(insert, affinity);
             var inserted = await insert.ExecuteScalarAsync(ct);
             if (inserted is null)
             {
@@ -258,6 +270,10 @@ public sealed class HubTaskStore : IAsyncDisposable
                       AND payload = @payload AND workflow_id IS NOT DISTINCT FROM @workflow
                       AND required_region COLLATE "C" IS NOT DISTINCT FROM @requiredRegion
                       AND required_node_id COLLATE "C" IS NOT DISTINCT FROM @requiredNode
+                      AND preferred_region COLLATE "C" IS NOT DISTINCT FROM @preferredRegion
+                      AND preferred_node_id COLLATE "C" IS NOT DISTINCT FROM @preferredNode
+                      AND required_labels IS NOT DISTINCT FROM @requiredLabels
+                      AND affinity_fallback_seconds IS NOT DISTINCT FROM @fallbackSeconds
                     """, db, tx);
                 existing.Parameters.AddWithValue("hub", route.HubId);
                 existing.Parameters.AddWithValue("request", requestKey);
@@ -268,6 +284,7 @@ public sealed class HubTaskStore : IAsyncDisposable
                     (object?)workflowId ?? DBNull.Value;
                 existing.Parameters.Add("requiredRegion", NpgsqlDbType.Text).Value = (object?)affinity?.RequiredRegion ?? DBNull.Value;
                 existing.Parameters.Add("requiredNode", NpgsqlDbType.Text).Value = (object?)affinity?.RequiredNodeId ?? DBNull.Value;
+                AddExtendedAffinityParameters(existing, affinity);
                 var previous = await existing.ExecuteScalarAsync(ct);
                 if (previous is null)
                     throw new InvalidOperationException(
@@ -430,6 +447,7 @@ public sealed class HubTaskStore : IAsyncDisposable
                   WHERE state IN (0,1) AND attempts < max_attempts
                     AND admission=1
                     AND (required_region IS NULL OR (required_region COLLATE "C"=@region AND (required_node_id IS NULL OR required_node_id COLLATE "C"=@node)))
+                    AND ((preferred_region IS NULL AND required_labels IS NULL) OR wfc_scale.hub_extended_affinity_matches(preferred_region,preferred_node_id,required_labels,affinity_fallback_at,@region,@node,@labels,statement_timestamp()))
                     AND NOT EXISTS (SELECT 1 FROM wfc_scale.hub_task_constraint c WHERE c.task_id=hub_task.id)
                     AND /*hub_filter*/
                     AND /*partition_filter*/
@@ -623,7 +641,8 @@ public sealed class HubTaskStore : IAsyncDisposable
                     capabilities=(x.Capabilities ?? request.Capabilities).Select(c => new { hub=c.HubId,task_type=c.TaskType,version=c.Version }),
                     pins=(x.Capabilities is null ? request.Workflows : x.Workflows)?.Select(w => new { hub=w.HubId,definition=w.DefinitionId,version=w.Version }),
                     region=(x.WorkerId is null ? request.Topology : x.Topology)?.Region,
-                    node_id=(x.WorkerId is null ? request.Topology : x.Topology)?.NodeId
+                    node_id=(x.WorkerId is null ? request.Topology : x.Topology)?.NodeId,
+                    labels=(x.WorkerId is null ? request.Topology : x.Topology)?.Labels
                 }));
                 cmd.Parameters.AddWithValue("hub",request.HubId); cmd.Parameters.AddWithValue("count",request.PartitionCount);
                 cmd.Parameters.AddWithValue("partition",request.Partition);
@@ -717,6 +736,7 @@ public sealed class HubTaskStore : IAsyncDisposable
               AND attempts::bigint < max_attempts
               AND t.admission=1
               AND (t.required_region IS NULL OR (t.required_region COLLATE "C"=@region AND (t.required_node_id IS NULL OR t.required_node_id COLLATE "C"=@node)))
+                  AND ((t.preferred_region IS NULL AND t.required_labels IS NULL) OR wfc_scale.hub_extended_affinity_matches(t.preferred_region,t.preferred_node_id,t.required_labels,t.affinity_fallback_at,@region,@node,@labels,statement_timestamp()))
               AND NOT EXISTS (SELECT 1 FROM wfc_scale.hub_task_constraint c WHERE c.task_id=t.id)
               AND ((state = 0 AND due_at <= now()) OR
                    (state = 1 AND lease_until < now()))
@@ -753,7 +773,12 @@ public sealed class HubTaskStore : IAsyncDisposable
                 lease_until = now() + @lease, updated_at = now(),
                 affinity_lease_epoch=CASE WHEN required_region IS NOT NULL THEN epoch+1 END,
                 affinity_lease_region=CASE WHEN required_region IS NOT NULL THEN @region END,
-                affinity_lease_node_id=CASE WHEN required_region IS NOT NULL THEN @node END
+                affinity_lease_node_id=CASE WHEN required_region IS NOT NULL THEN @node END,
+                affinity_policy_lease_epoch=CASE WHEN preferred_region IS NOT NULL OR required_labels IS NOT NULL THEN epoch+1 END,
+                affinity_policy_lease_region=CASE WHEN preferred_region IS NOT NULL OR required_labels IS NOT NULL THEN @region END,
+                affinity_policy_lease_node_id=CASE WHEN preferred_region IS NOT NULL OR required_labels IS NOT NULL THEN @node END,
+                affinity_policy_lease_labels=CASE WHEN preferred_region IS NOT NULL OR required_labels IS NOT NULL THEN @labels END,
+                affinity_policy_lease_at=CASE WHEN preferred_region IS NOT NULL OR required_labels IS NOT NULL THEN statement_timestamp() END
             WHERE id = @id
             RETURNING epoch, lease_until
             """, db, tx);
@@ -843,7 +868,12 @@ public sealed class HubTaskStore : IAsyncDisposable
             attempts=t.attempts+1, lease_until=now()+@lease, updated_at=now(),
                 affinity_lease_epoch=CASE WHEN t.required_region IS NOT NULL THEN t.epoch+1 END,
                 affinity_lease_region=CASE WHEN t.required_region IS NOT NULL THEN @region END,
-                affinity_lease_node_id=CASE WHEN t.required_region IS NOT NULL THEN @node END
+                affinity_lease_node_id=CASE WHEN t.required_region IS NOT NULL THEN @node END,
+                affinity_policy_lease_epoch=CASE WHEN t.preferred_region IS NOT NULL OR t.required_labels IS NOT NULL THEN t.epoch+1 END,
+                affinity_policy_lease_region=CASE WHEN t.preferred_region IS NOT NULL OR t.required_labels IS NOT NULL THEN @region END,
+                affinity_policy_lease_node_id=CASE WHEN t.preferred_region IS NOT NULL OR t.required_labels IS NOT NULL THEN @node END,
+                affinity_policy_lease_labels=CASE WHEN t.preferred_region IS NOT NULL OR t.required_labels IS NOT NULL THEN @labels END,
+                affinity_policy_lease_at=CASE WHEN t.preferred_region IS NOT NULL OR t.required_labels IS NOT NULL THEN statement_timestamp() END
         FROM candidates c WHERE t.id=c.id
         RETURNING t.id,t.hub_id,t.partition_id,t.task_type,t.task_version,
                   t.workflow_id,t.payload::text,t.epoch,t.attempts,t.lease_until,
@@ -856,6 +886,7 @@ public sealed class HubTaskStore : IAsyncDisposable
             AND t.attempts < t.max_attempts
             AND t.admission=1
             AND (t.required_region IS NULL OR (t.required_region COLLATE "C"=@region AND (t.required_node_id IS NULL OR t.required_node_id COLLATE "C"=@node)))
+                  AND ((t.preferred_region IS NULL AND t.required_labels IS NULL) OR wfc_scale.hub_extended_affinity_matches(t.preferred_region,t.preferred_node_id,t.required_labels,t.affinity_fallback_at,@region,@node,@labels,statement_timestamp()))
             AND NOT EXISTS (SELECT 1 FROM wfc_scale.hub_task_constraint c WHERE c.task_id=t.id)
             AND NOT EXISTS (SELECT 1 FROM wfc_scale.hub_workflow w
                             WHERE w.id=t.workflow_id AND w.execution_mode='native'
@@ -868,10 +899,19 @@ public sealed class HubTaskStore : IAsyncDisposable
                        AND w.definition_id=p.definition AND w.definition_version=p.version))
             """;
 
+    internal static void AddExtendedAffinityParameters(NpgsqlCommand command, HubProcessorAffinity? affinity)
+    {
+        command.Parameters.Add("preferredRegion", NpgsqlDbType.Text).Value = (object?)affinity?.PreferredRegion ?? DBNull.Value;
+        command.Parameters.Add("preferredNode", NpgsqlDbType.Text).Value = (object?)affinity?.PreferredNodeId ?? DBNull.Value;
+        command.Parameters.Add("requiredLabels", NpgsqlDbType.Jsonb).Value = (object?)HubAffinityLabels.ToJson(affinity?.RequiredLabels) ?? DBNull.Value;
+        command.Parameters.Add("fallbackSeconds", NpgsqlDbType.Integer).Value = (object?)affinity?.EffectiveFallbackSeconds ?? DBNull.Value;
+    }
+
     private static void AddAffinityParameters(NpgsqlCommand command, HubProcessorTopology? topology)
     {
         command.Parameters.Add("region", NpgsqlDbType.Text).Value = (object?)topology?.Region ?? DBNull.Value;
         command.Parameters.Add("node", NpgsqlDbType.Text).Value = (object?)topology?.NodeId ?? DBNull.Value;
+        command.Parameters.Add("labels", NpgsqlDbType.Jsonb).Value = (object?)HubAffinityLabels.ToJson(topology?.Labels) ?? DBNull.Value;
     }
 
     // Single-round-trip pull selection and lease update.
@@ -901,6 +941,7 @@ public sealed class HubTaskStore : IAsyncDisposable
                   AND t.attempts < t.max_attempts
                   AND t.admission=1
                   AND (t.required_region IS NULL OR (t.required_region COLLATE "C"=@region AND (t.required_node_id IS NULL OR t.required_node_id COLLATE "C"=@node)))
+                  AND ((t.preferred_region IS NULL AND t.required_labels IS NULL) OR wfc_scale.hub_extended_affinity_matches(t.preferred_region,t.preferred_node_id,t.required_labels,t.affinity_fallback_at,@region,@node,@labels,statement_timestamp()))
                   AND NOT EXISTS (SELECT 1 FROM wfc_scale.hub_task_constraint c WHERE c.task_id=t.id)
                   AND ((t.state=0 AND t.due_at<=now()) OR
                        (t.state=1 AND t.lease_until<now()))
@@ -923,7 +964,12 @@ public sealed class HubTaskStore : IAsyncDisposable
                 attempts=t.attempts+1, lease_until=now()+@lease, updated_at=now(),
                 affinity_lease_epoch=CASE WHEN t.required_region IS NOT NULL THEN t.epoch+1 END,
                 affinity_lease_region=CASE WHEN t.required_region IS NOT NULL THEN @region END,
-                affinity_lease_node_id=CASE WHEN t.required_region IS NOT NULL THEN @node END
+                affinity_lease_node_id=CASE WHEN t.required_region IS NOT NULL THEN @node END,
+                affinity_policy_lease_epoch=CASE WHEN t.preferred_region IS NOT NULL OR t.required_labels IS NOT NULL THEN t.epoch+1 END,
+                affinity_policy_lease_region=CASE WHEN t.preferred_region IS NOT NULL OR t.required_labels IS NOT NULL THEN @region END,
+                affinity_policy_lease_node_id=CASE WHEN t.preferred_region IS NOT NULL OR t.required_labels IS NOT NULL THEN @node END,
+                affinity_policy_lease_labels=CASE WHEN t.preferred_region IS NOT NULL OR t.required_labels IS NOT NULL THEN @labels END,
+                affinity_policy_lease_at=CASE WHEN t.preferred_region IS NOT NULL OR t.required_labels IS NOT NULL THEN statement_timestamp() END
             FROM candidates c WHERE t.id=c.id
             RETURNING t.id,t.hub_id,t.partition_id,t.task_type,t.task_version,
                       t.workflow_id,t.payload::text,t.epoch,t.attempts,t.lease_until,

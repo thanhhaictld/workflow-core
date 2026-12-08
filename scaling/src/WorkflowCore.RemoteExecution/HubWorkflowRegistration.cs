@@ -85,7 +85,11 @@ public sealed record HubTypedActivity(Type StepType, HubActivityRegistration Reg
             (resolved is null || resolved.RequiredRegion != fixedAffinity.RequiredRegion ||
              (fixedAffinity.RequiredNodeId is not null && resolved.RequiredNodeId != fixedAffinity.RequiredNodeId)))
             throw new InvalidOperationException("Dynamic affinity cannot relax static placement");
-        return resolved?.RequiredRegion is null ? null : resolved;
+        if (Affinity?.RequiredLabels is { Count: > 0 } requiredLabels &&
+            (resolved?.RequiredLabels is null || requiredLabels.Any(pair =>
+                !resolved.RequiredLabels.Any(x => x.Key == pair.Key && x.Value == pair.Value))))
+            throw new InvalidOperationException("Dynamic affinity cannot relax static required labels");
+        return resolved?.HasConstraints == true ? resolved : null;
     }
     internal JsonElement ReadInputs(IStepBody body) => Read(body,Inputs);
     internal JsonElement ReadOutputs(IStepBody body) => Read(body,Outputs);
@@ -204,7 +208,7 @@ public sealed class HubNativeCatalog
         IWorkflowRegistry registry,IServiceProvider sp,HubRuntimeOptions options)
     {
         Activities=activities.ToArray();
-        if(options.SequentialVersionOneCompatibility && Activities.Any(a=>a.Affinity?.RequiredRegion is not null || a.ResolveAffinity is not null))
+        if(options.SequentialVersionOneCompatibility && Activities.Any(a=>a.Affinity?.HasConstraints == true || a.ResolveAffinity is not null))
             throw new InvalidOperationException("Required processor affinity is not supported by sequential v1 compatibility");
         if(options.SequentialVersionOneCompatibility && Activities.GroupBy(a=>(a.Registration.HubId,a.Registration.ActivityType)).Any(g=>g.Count()>1))
             throw new InvalidOperationException("Sequential v1 aliases require one target version per activity name");
