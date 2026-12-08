@@ -13,7 +13,7 @@ New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $suffix = [guid]::NewGuid().ToString('N').Substring(0,8)
 $db = 'wfc_push_ha_' + $suffix
 $proxy = 'wfc-push-ha-' + $suffix
-$run = 'ha-' + $Scenario + '-' + $Affinity + '-' + $suffix
+$run = 'ha-' + $Scenario + $(if ($Affinity -ne 'none') { '-' + $Affinity }) + '-' + $suffix
 $token = 'push-failover-local-token-20261114'
 $headers = @{ Authorization = "Bearer $token" }
 if ($Graceful -and -not $IsLinux) { throw 'Graceful fault injection requires Linux SIGTERM' }
@@ -79,10 +79,10 @@ function Wait-Until([scriptblock]$Condition, [int]$Seconds, [string]$Label) {
     }
     throw "Timed out waiting for $Label after $Seconds seconds"
 }
-function Stop-FaultedProcess([Diagnostics.Process]$Process, [string]$Role) {
+function Stop-FaultedProcess([System.Diagnostics.Process]$Process, [string]$Role) {
     if ($Graceful) {
         Mark "$Role-sigterm"
-        & kill -TERM $Process.Id
+        & /bin/kill -TERM $Process.Id
         if ($LASTEXITCODE -ne 0) { throw "Could not signal $Role" }
         if (-not $Process.WaitForExit(40000)) { throw "$Role did not exit after SIGTERM" }
         if ($Process.ExitCode -ne 0) { throw "$Role graceful exit code $($Process.ExitCode)" }
@@ -178,6 +178,11 @@ try {
         if ($null -eq $oldLease) { throw 'Expected a live task lease before fault injection' }
         $result.oldTaskLease = $oldLease
         if ($Affinity -ne 'none') {
+            $pinnedStarts = @(Get-Content $execLog | ForEach-Object { $_ | ConvertFrom-Json } |
+                Where-Object { $_.taskType -eq 'provision-tenant' })
+            if (-not ($pinnedStarts | Where-Object { $_.taskId -eq $oldLease.id -and $_.epoch -eq $oldLease.epoch })) {
+                throw 'The captured pinned lease was not observed executing before fault injection'
+            }
             $result.initialPlacement = Query "SELECT json_build_object('region',affinity_policy_lease_region,'node',affinity_policy_lease_node_id,'epoch',affinity_policy_lease_epoch,'fallbackAt',affinity_fallback_at) FROM wfc_scale.hub_task WHERE id='$($oldLease.id)'" | ConvertFrom-Json
             if ($result.initialPlacement.region -ne 'eastus' -or $result.initialPlacement.node -ne 'node-01' -or
                 $result.initialPlacement.epoch -ne $oldLease.epoch) { throw 'Initial pinned execution had no matching durable proof' }
@@ -255,7 +260,7 @@ try {
     # Cross-workflow provisioning overlap is allowed and recorded for diagnosis.
     if ($result.taskSummary.tasks -ne $result.taskSummary.complete) { throw 'Incomplete tasks after failover' }
     if ($Affinity -ne 'none') {
-        $result.placementSummary = Query "SELECT json_build_object('pinned',count(*),'invalid',count(*) FILTER (WHERE affinity_policy_lease_epoch IS DISTINCT FROM epoch OR affinity_policy_lease_labels IS NULL OR NOT (affinity_policy_lease_labels @> required_labels) OR required_labels IS DISTINCT FROM '{`"network`":`"private`"}'::jsonb OR (preferred_region IS NOT NULL AND (affinity_policy_lease_region,affinity_policy_lease_node_id) IS DISTINCT FROM (preferred_region,preferred_node_id) AND (affinity_policy_lease_at IS NULL OR affinity_policy_lease_at<affinity_fallback_at)) OR (required_region IS NOT NULL AND (affinity_lease_region,affinity_lease_node_id) IS DISTINCT FROM (required_region,required_node_id))), 'required',count(*) FILTER (WHERE required_region='eastus' AND required_node_id='node-01'), 'preferred',count(*) FILTER (WHERE preferred_region='eastus' AND preferred_node_id='node-01' AND affinity_fallback_seconds=30 AND affinity_fallback_at IS NOT NULL), 'fallback',count(*) FILTER (WHERE affinity_policy_lease_region='westus' AND affinity_policy_lease_node_id='node-02')) FROM wfc_scale.hub_task t JOIN wfc_scale.hub_workflow w ON w.id=t.workflow_id WHERE w.run_id='$run' AND t.task_type='provision-tenant'" | ConvertFrom-Json
+        $result.placementSummary = Query "SELECT json_build_object('pinned',count(*),'invalid',count(*) FILTER (WHERE t.affinity_policy_lease_epoch IS DISTINCT FROM t.epoch OR t.affinity_policy_lease_labels IS NULL OR NOT (t.affinity_policy_lease_labels @> t.required_labels) OR t.required_labels IS DISTINCT FROM '{`"network`":`"private`"}'::jsonb OR (t.preferred_region IS NOT NULL AND (t.affinity_policy_lease_region,t.affinity_policy_lease_node_id) IS DISTINCT FROM (t.preferred_region,t.preferred_node_id) AND (t.affinity_policy_lease_at IS NULL OR t.affinity_policy_lease_at<t.affinity_fallback_at)) OR (t.required_region IS NOT NULL AND (t.affinity_lease_region,t.affinity_lease_node_id) IS DISTINCT FROM (t.required_region,t.required_node_id))), 'required',count(*) FILTER (WHERE t.required_region='eastus' AND t.required_node_id='node-01'), 'preferred',count(*) FILTER (WHERE t.preferred_region='eastus' AND t.preferred_node_id='node-01' AND t.affinity_fallback_seconds=30 AND t.affinity_fallback_at IS NOT NULL), 'fallback',count(*) FILTER (WHERE t.affinity_policy_lease_region='westus' AND t.affinity_policy_lease_node_id='node-02')) FROM wfc_scale.hub_task t JOIN wfc_scale.hub_workflow w ON w.id=t.workflow_id WHERE w.run_id='$run' AND t.task_type='provision-tenant'" | ConvertFrom-Json
         if ($result.placementSummary.pinned -ne 2 -or $result.placementSummary.invalid -ne 0) { throw 'Invalid or missing durable placement evidence' }
         if ($Affinity -eq 'required' -and ($result.placementSummary.required -ne 2 -or $result.placementSummary.fallback -ne 0)) { throw 'Required node affinity was relaxed' }
         if ($Affinity -eq 'preferred') {

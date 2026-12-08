@@ -166,3 +166,15 @@ after fallback. Required region/node and required labels never relax.
 Workflow-level defaults, preferred labels, sticky placement, topology indexes,
 and performance qualification are outside P3. Existing admission semantics
 and partition routing are unchanged.
+
+## P4: correctness qualification
+
+The dedicated affinity failover workflow extends the process harness without
+changing the default golden workload. See [failover-chaos-test-matrix.md](failover-chaos-test-matrix.md)
+for the five required/preferred affinity process cases and the evidence checks.
+The distributed-runtime suite additionally tests old owner rejection,
+live-lease continuity across ownership takeover, concurrent claims,
+stale heartbeat/complete/fail, and mixed-worker batch topology isolation
+against real PostgreSQL. Both single and bulk native dispatch persistence
+are exercised by the process matrix. These are not throughput benchmarks
+or production disaster-recovery guarantees.
