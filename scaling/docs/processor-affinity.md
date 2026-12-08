@@ -52,3 +52,18 @@ processor pools. Workflow data storage and telemetry residency remain separate.
 
 Do not change the existing master presets or expose a feature flag that suggests
 enforcement is implemented until durable admission is complete.
+
+## P1: dormant durable placement metadata
+
+Migration 041 introduces nullable required region/node columns. A database check
+constraint rejects non-null affinity until P2 implements every authoritative
+admission path. Even older Hub replicas must not lease constrained tasks before
+that gate is lifted. Replay does not reinstall the guard after P2 removes it.
+Apply 041 before running the updated reader. P1 exposes no constrained enqueue.
+
+Candidate pages and exact-ID hydration carry bounded affinity metadata. Captured
+push session topology flows into matching credits, not from public claim JSON.
+Absent topology is ineligible for required placement; unconstrained tasks remain
+eligible. Wire and managed memory budgets include placement metadata. No lease
+predicates, FIFO or resource admission rules change. Topology remains untrusted
+until P2 authenticates it and enforces placement across all claim routes.

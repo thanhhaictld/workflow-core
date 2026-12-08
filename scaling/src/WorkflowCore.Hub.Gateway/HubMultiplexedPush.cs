@@ -152,7 +152,8 @@ internal sealed class HubMultiplexedPush(
                 var capabilities = session.Capabilities[(grant.HubId, grant.Kind)];
                 var worker = new HubPushGrantRecovery(session.Identity, grant).LeaseOwner;
                 var request = new HubClaimRequest(worker, [grant.HubId], capabilities.Tasks, grant.Credits,
-                    capabilities.Workflows, grant.Partition, ownership.PartitionCount);
+                    capabilities.Workflows, grant.Partition, ownership.PartitionCount)
+                 { ProcessorTopology = session.Registration.Topology };
                 Interlocked.Increment(ref _claims);
                 if (candidate.Enabled)
                 {

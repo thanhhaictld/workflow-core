@@ -13,7 +13,8 @@ internal sealed record HubTaskCandidate(Guid Id, long Sequence, string HubId, in
     string TaskType, int Version, Guid? WorkflowId, string? DefinitionId, int? DefinitionVersion,
     long Epoch, DateTime Deadline,
     bool WorkflowMetadataComplete = true,
-    DateTimeOffset WorkflowMetadataExpiresAt = default);
+    DateTimeOffset WorkflowMetadataExpiresAt = default,
+    HubProcessorAffinity? Affinity = null);
 internal readonly record struct HubWorkflowCacheSnapshot(int Entries, long Bytes, long Hits, long Misses, long Evictions, long LookupCalls);
 internal sealed record HubCandidateOversized(Guid Id, long Sequence, DateTime Deadline);
 internal sealed record HubCandidatePage(IReadOnlyList<HubTaskCandidate> Items,
@@ -106,18 +107,20 @@ internal sealed class HubCandidateReader : IHubCandidateDiscovery
           SELECT unnest(@ids::uuid[]) AS id
         ), page AS MATERIALIZED (
           SELECT t.id,t.sequence,t.hub_id,t.partition_id,t.task_type,t.task_version,t.workflow_id,
-                 t.epoch,t.due_at,t.lease_until,t.state
+                 t.epoch,t.due_at,t.lease_until,t.state,t.required_region,t.required_node_id
           FROM requested r JOIN wfc_scale.hub_task t ON t.id=r.id
           WHERE t.hub_id=@hub AND t.partition_id % @partitionCount=@matchingPartition
             AND t.admission=1 AND t.attempts<t.max_attempts
             AND ((t.state=0 AND t.due_at<=clock_timestamp())
                  OR (t.state=1 AND t.lease_until<clock_timestamp()))
         )
-        SELECT p.id,p.sequence,CASE WHEN 128+octet_length(p.hub_id)+octet_length(p.task_type)<=@perCandidateByteLimit THEN p.hub_id END,p.partition_id,
-               CASE WHEN 128+octet_length(p.hub_id)+octet_length(p.task_type)<=@perCandidateByteLimit THEN p.task_type END,p.task_version,p.workflow_id,
+        SELECT p.id,p.sequence,CASE WHEN 128+octet_length(p.hub_id)+octet_length(p.task_type)+COALESCE(octet_length(p.required_region),0)+COALESCE(octet_length(p.required_node_id),0)+CASE WHEN p.required_region IS NULL THEN 0 ELSE 64 END<=@perCandidateByteLimit THEN p.hub_id END,p.partition_id,
+               CASE WHEN 128+octet_length(p.hub_id)+octet_length(p.task_type)+COALESCE(octet_length(p.required_region),0)+COALESCE(octet_length(p.required_node_id),0)+CASE WHEN p.required_region IS NULL THEN 0 ELSE 64 END<=@perCandidateByteLimit THEN p.task_type END,p.task_version,p.workflow_id,
                p.epoch,
                CASE WHEN p.lease_until<clock_timestamp() AND p.state=1 THEN p.lease_until ELSE p.due_at END AS deadline,
-               128+octet_length(p.hub_id)+octet_length(p.task_type)>@perCandidateByteLimit AS oversized
+               128+octet_length(p.hub_id)+octet_length(p.task_type)+COALESCE(octet_length(p.required_region),0)+COALESCE(octet_length(p.required_node_id),0)+CASE WHEN p.required_region IS NULL THEN 0 ELSE 64 END>@perCandidateByteLimit AS oversized,
+               CASE WHEN 128+octet_length(p.hub_id)+octet_length(p.task_type)+COALESCE(octet_length(p.required_region),0)+COALESCE(octet_length(p.required_node_id),0)+CASE WHEN p.required_region IS NULL THEN 0 ELSE 64 END<=@perCandidateByteLimit THEN p.required_region END,
+               CASE WHEN 128+octet_length(p.hub_id)+octet_length(p.task_type)+COALESCE(octet_length(p.required_region),0)+COALESCE(octet_length(p.required_node_id),0)+CASE WHEN p.required_region IS NULL THEN 0 ELSE 64 END<=@perCandidateByteLimit THEN p.required_node_id END
         FROM page p
         ORDER BY p.sequence,p.id
         """;
@@ -145,6 +148,20 @@ internal sealed class HubCandidateReader : IHubCandidateDiscovery
         return new(reader.GetInt64(0), reader.GetDateTime(1), reader.GetBoolean(2));
     }
 
+    private static HubProcessorAffinity? ReadAffinity(NpgsqlDataReader reader)
+    {
+        if (reader.IsDBNull(10) && reader.IsDBNull(11)) return null;
+        var affinity = new HubProcessorAffinity(reader.IsDBNull(10) ? null : reader.GetString(10),
+            reader.IsDBNull(11) ? null : reader.GetString(11));
+        affinity.Validate();
+        return affinity;
+    }
+
+    private static int CandidateWireSize(HubTaskCandidate item) =>
+        128 + Encoding.UTF8.GetByteCount(item.HubId) + Encoding.UTF8.GetByteCount(item.TaskType) +
+        (item.Affinity is { } a ? 64 + Encoding.UTF8.GetByteCount(a.RequiredRegion ?? "") +
+            Encoding.UTF8.GetByteCount(a.RequiredNodeId ?? "") : 0);
+
     // One bounded keyset page returns eligible task identity.
     internal static string BuildPageSql(HubCandidateStream stream)
     {
@@ -153,7 +170,7 @@ internal sealed class HubCandidateReader : IHubCandidateDiscovery
         if (!ready && stream != HubCandidateStream.Expired) throw new ArgumentException("Invalid stream");
         return """
             WITH page AS MATERIALIZED (
-              SELECT id,sequence,hub_id,partition_id,task_type,task_version,workflow_id,epoch,
+              SELECT id,sequence,hub_id,partition_id,task_type,task_version,workflow_id,epoch,required_region,required_node_id,
                      /*deadline*/ AS deadline
               FROM wfc_scale.hub_task
               WHERE hub_id=@hub AND partition_id % 64=@bucket AND admission=1 AND attempts < max_attempts
@@ -161,11 +178,13 @@ internal sealed class HubCandidateReader : IHubCandidateDiscovery
               ORDER BY /*ordering*/ LIMIT @limit
             )
             SELECT p.id,p.sequence,
-                   CASE WHEN 128+octet_length(p.hub_id)+octet_length(p.task_type)<=@byteLimit THEN p.hub_id END,
+                   CASE WHEN 128+octet_length(p.hub_id)+octet_length(p.task_type)+COALESCE(octet_length(p.required_region),0)+COALESCE(octet_length(p.required_node_id),0)+CASE WHEN p.required_region IS NULL THEN 0 ELSE 64 END<=@byteLimit THEN p.hub_id END,
                    p.partition_id,
-                   CASE WHEN 128+octet_length(p.hub_id)+octet_length(p.task_type)<=@byteLimit THEN p.task_type END,
+                   CASE WHEN 128+octet_length(p.hub_id)+octet_length(p.task_type)+COALESCE(octet_length(p.required_region),0)+COALESCE(octet_length(p.required_node_id),0)+CASE WHEN p.required_region IS NULL THEN 0 ELSE 64 END<=@byteLimit THEN p.task_type END,
                    p.task_version,p.workflow_id,p.epoch,p.deadline,
-                   128+octet_length(p.hub_id)+octet_length(p.task_type)>@byteLimit AS too_large
+                   128+octet_length(p.hub_id)+octet_length(p.task_type)+COALESCE(octet_length(p.required_region),0)+COALESCE(octet_length(p.required_node_id),0)+CASE WHEN p.required_region IS NULL THEN 0 ELSE 64 END>@byteLimit AS too_large,
+                   CASE WHEN 128+octet_length(p.hub_id)+octet_length(p.task_type)+COALESCE(octet_length(p.required_region),0)+COALESCE(octet_length(p.required_node_id),0)+CASE WHEN p.required_region IS NULL THEN 0 ELSE 64 END<=@byteLimit THEN p.required_region END,
+                   CASE WHEN 128+octet_length(p.hub_id)+octet_length(p.task_type)+COALESCE(octet_length(p.required_region),0)+COALESCE(octet_length(p.required_node_id),0)+CASE WHEN p.required_region IS NULL THEN 0 ELSE 64 END<=@byteLimit THEN p.required_node_id END
             FROM page p
             ORDER BY /*outer_order*/
             """.Replace("/*deadline*/", ready ? "due_at" : "lease_until")
@@ -224,8 +243,8 @@ internal sealed class HubCandidateReader : IHubCandidateDiscovery
                 var item = new HubTaskCandidate(reader.GetGuid(0), sequence, hubId,
                     reader.GetInt32(3), taskType, reader.GetInt32(5), workflowId,
                     null, null, reader.GetInt64(7), deadline,
-                    WorkflowMetadataComplete: !IsWorkflowTask(taskType));
-                var size = 128 + Encoding.UTF8.GetByteCount(item.HubId) + Encoding.UTF8.GetByteCount(item.TaskType);
+                    WorkflowMetadataComplete: !IsWorkflowTask(taskType), Affinity: ReadAffinity(reader));
+                var size = CandidateWireSize(item);
                 if (bytes + size > byteLimit) { interrupted = true; break; }
                 items.Add(item);
                 bytes += size;
@@ -332,8 +351,9 @@ internal sealed class HubCandidateReader : IHubCandidateDiscovery
                         null, null, reader.GetInt64(7), reader.GetDateTime(8),
                         WorkflowMetadataComplete: !IsWorkflowTask(reader.GetString(4)),
                         WorkflowMetadataExpiresAt: IsWorkflowTask(reader.GetString(4))
-                            ? DateTimeOffset.UtcNow + _workflowCacheTtl : default);
-                    var size = 128 + Encoding.UTF8.GetByteCount(item.HubId) + Encoding.UTF8.GetByteCount(item.TaskType);
+                            ? DateTimeOffset.UtcNow + _workflowCacheTtl : default,
+                        Affinity: ReadAffinity(reader));
+                    var size = CandidateWireSize(item);
                     if (batchBytes + size > metadataBudget)
                         throw new InvalidOperationException("Candidate hydration violated its bounded SQL metadata contract");
                     batchBytes += size;

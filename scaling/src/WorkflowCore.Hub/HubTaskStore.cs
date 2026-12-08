@@ -21,7 +21,12 @@ public enum HubCompletionKind { Standalone, Managed, Remote, Native }
 public sealed record HubCompletionRoute(string HubId, HubCompletionKind Kind);
 public sealed record HubClaimRequest(string WorkerId, string[] Hubs,
     HubCapability[] Capabilities, int MaxTasks = 8, HubWorkflowCapability[]? Workflows = null,
-    int? MatchingPartition = null, int? MatchingPartitionCount = null);
+    int? MatchingPartition = null, int? MatchingPartitionCount = null)
+{
+    // Set only by the Gateway from its captured session, never public claim JSON.
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal HubProcessorTopology? ProcessorTopology { get; init; }
+}
 // Internal claim fence for a future owner-directed delivery transport. It is
 // deliberately not part of the public worker claim request.
 public sealed record HubClaimOwnerFence(string OwnerId, long Epoch);

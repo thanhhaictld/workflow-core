@@ -211,7 +211,7 @@ public sealed class HubCandidateAcquisition : BackgroundService
         for(var i=0;i<request.MaxTasks;i++)
         {
             var id=Guid.NewGuid().ToString("N");
-            var credit=new HubCandidateCredit(id,request.WorkerId,request.Capabilities,request.Workflows);
+            var credit=new HubCandidateCredit(id,request.WorkerId,request.Capabilities,request.Workflows,request.ProcessorTopology);
             _demands[id]=demand;
             var added = _backpressure
                 ? _registry.AddMatchedCredit(owner.HubId,owner.Partition,owner.Epoch,credit)

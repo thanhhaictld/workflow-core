@@ -28,7 +28,8 @@ internal sealed record HubCandidateCoordinatorOptions(
 }
 
 internal sealed record HubCandidateCredit(string Id, string WorkerId,
-    IReadOnlyList<HubCapability> Capabilities, IReadOnlyList<HubWorkflowCapability>? Workflows);
+    IReadOnlyList<HubCapability> Capabilities, IReadOnlyList<HubWorkflowCapability>? Workflows,
+    HubProcessorTopology? Topology = null);
 internal sealed record HubCandidateReservation(Guid Id, HubMatchingPartitionLease Owner,
     int PartitionCount, HubCandidateCredit Credit, HubTaskCandidate Candidate, CancellationToken OwnerStopped);
 internal enum HubCandidateResolution { Leased, Unavailable, AdmissionDeferred, OwnerLost, CommitOutcomeUnknown }
@@ -220,6 +221,7 @@ internal sealed class HubPartitionCandidateRegistry : IDisposable
             credit.Capabilities.Count is < 1 or > 128 || credit.Workflows?.Count > 128)
             throw new ArgumentException("Invalid candidate credit");
 
+        credit.Topology?.Validate();
         var copy = credit with { Capabilities = credit.Capabilities.ToArray(), Workflows = credit.Workflows?.ToArray() };
         return new Credit(copy, CreditSize(copy));
     }
@@ -841,6 +843,7 @@ internal sealed class HubPartitionCandidateRegistry : IDisposable
                     _reservedTasks.Contains((p.Owner.HubId, taskId))) continue;
                 compatibilityChecks++;
                 if (!CompatibleWorkflow(credit, entry.Candidate)) continue;
+                if (entry.Candidate.Affinity is { } affinity && !affinity.Matches(credit.Topology)) continue;
                 best = entry;
                 break;
             }
@@ -881,10 +884,11 @@ internal sealed class HubPartitionCandidateRegistry : IDisposable
         .Where(p => p.Owner.HubId == hub && p.Owner.Partition == partition).Sum(p => p.Credits.Count);
     private static long StringSize(string? value) => value is null ? 0 : 32L + 2L * value.Length;
     private static long CandidateSize(HubTaskCandidate c) => 512L + StringSize(c.HubId) + StringSize(c.TaskType) +
-        StringSize(c.DefinitionId);
+        StringSize(c.DefinitionId) + (c.Affinity is { } a ? 64L + StringSize(a.RequiredRegion) + StringSize(a.RequiredNodeId) : 0L);
     private static long CreditSize(HubCandidateCredit c) => 512L + StringSize(c.Id) + StringSize(c.WorkerId) +
         c.Capabilities.Sum(x => 128L + StringSize(x.HubId) + StringSize(x.TaskType)) +
-        (c.Workflows?.Sum(x => 128L + StringSize(x.HubId) + StringSize(x.DefinitionId)) ?? 0);
+        (c.Workflows?.Sum(x => 128L + StringSize(x.HubId) + StringSize(x.DefinitionId)) ?? 0) +
+        (c.Topology is { } t ? 64L + StringSize(t.Region) + StringSize(t.NodeId) + StringSize(t.Zone) : 0L);
     private void RemoveEntryLocked(Partition p, Entry e)
     {
         if (!p.Entries.Remove(e.Candidate.Id)) return;
