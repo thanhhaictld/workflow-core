@@ -1,17 +1,14 @@
-name: Distributed PostgreSQL Runtime
+name: Distributed Hub Runtime
 on:
   push:
     branches: [feat/distributed-postgres-runtime, feat/distributed-postgres-execution-journal, feat/workflow-monitor-dashboard, feat/workflow-definition-version-management, feat/workflow-hub-gateway-concurrency, feat/workflow-hub-otel-observability, refactor/scaling-project-layout, feat/hub-remote-processor-scheduler]
   pull_request:
     paths:
-      - 'scaling/src/WorkflowCore.Scaling.PostgreSQL/**'
       - 'scaling/src/WorkflowCore.Hub/**'
       - 'scaling/src/WorkflowCore.Hub.Gateway/**'
       - 'scaling/src/WorkflowCore.Hub.Telemetry/**'
       - 'scaling/src/WorkflowCore.Hub.Server/**'
       - 'src/WorkflowCore/**'
-      - 'scaling/monitor/api/**'
-      - 'scaling/sample/onboarding/WorkflowCore.Scaling.Samples/**'
       - 'scaling/sample/onboarding/WorkflowCore.Scaling.Worker/**'
       - 'scaling/**'
       - 'scaling/monitor/**'
@@ -83,6 +80,8 @@ jobs:
           psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/038_hub_bound_ready_due_candidate_pages.sql
           psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/039_hub_retire_task_operations_index.sql
           psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/040_hub_remove_exact_task_id_hints.sql
+      - name: Verify retired runtime is not referenced
+        run: python3 scripts/check-retired-runtime.py
       - name: Build dedicated scaling solution
         run: dotnet build scaling/WorkflowCore.Scaling.slnx -c Release
       - name: Build OTEL library
@@ -91,9 +90,7 @@ jobs:
         run: dotnet build scaling/sample/offboarding/WorkflowCore.Offboarding.Processor/WorkflowCore.Offboarding.Processor.csproj -c Release
       - name: Build standalone Hub gateway
         run: dotnet build scaling/src/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release
-      - name: Build benchmark API
-        run: dotnet build scaling/monitor/api/WorkflowCore.Scaling.Api.csproj -c Release
-      - name: Build standalone sample worker
+      - name: Build Hub compatibility activity worker
         run: dotnet build scaling/sample/onboarding/WorkflowCore.Scaling.Worker/WorkflowCore.Scaling.Worker.csproj -c Release
       - name: Restore and test
         run: dotnet test scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release --logger "console;verbosity=normal"
@@ -139,34 +136,17 @@ jobs:
           docker compose -f scaling/compose.monitor.yaml config --quiet
       - name: Bootstrap complete local stack
         run: pwsh -NoProfile -File scripts/dev.ps1 bootstrap
-      - name: Run dedicated worker and test sample onboarding end-to-end
+      - name: Run standalone Hub and native Provisioner end-to-end
         shell: bash
         env:
-          WFC_ENABLE_MANAGEMENT_WRITES: 'true'
           WFC_HUB_AUTH_TOKEN: 'ci-local-hub-secret-please-change-2026'
+          WFC_HUB_ALLOW_INSECURE_HTTP: 'true'
+          WFC_HUB_PUSH_TRUSTED_OWNERS: 'http://127.0.0.1:5100'
         run: |
           set -euo pipefail
-          pwsh -NoProfile -File scripts/dev.ps1 api > /tmp/onboarding-api.log 2>&1 &
-          api_pid=$!
-          worker_pid=''
           remote_pid=''
           hub_pid=''
-          trap 'kill "$api_pid" "$worker_pid" "$remote_pid" "$hub_pid" 2>/dev/null || true' EXIT
-          for attempt in {1..40}; do
-            if curl -fsS http://127.0.0.1:5000/health/ready > /dev/null; then break; fi
-            sleep 2
-          done
-          curl --fail-with-body -sS http://127.0.0.1:5000/health/ready
-          curl --fail-with-body -sS http://127.0.0.1:5000/api/monitor/overview
-          pwsh -NoProfile -File scripts/dev.ps1 worker > /tmp/onboarding-worker.log 2>&1 &
-          worker_pid=$!
-          if ! pwsh -NoProfile -File scripts/test-onboarding.ps1 -TimeoutSeconds 90 || ! pwsh -NoProfile -File scripts/test-definition-management.ps1 -TimeoutSeconds 90; then
-            echo 'API output:'
-            tail -150 /tmp/onboarding-api.log
-            echo 'Worker output:'
-            tail -150 /tmp/onboarding-worker.log
-            exit 1
-          fi
+          trap 'for pid in "$remote_pid" "$hub_pid"; do if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; fi; done' EXIT
           # Hub runs as a separate deployable process with its own bounded pool.
           WFC_HUB_PUSH_ENABLED=true WFC_HUB_MATCHING_ENABLED=true \
           WFC_HUB_MATCHING_CANDIDATES_ENABLED=true \
@@ -322,10 +302,9 @@ jobs:
           psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/038_hub_bound_ready_due_candidate_pages.sql
           psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/039_hub_retire_task_operations_index.sql
           psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/040_hub_remove_exact_task_id_hints.sql
-      - name: Build Hub, remote worker and performance harness
+      - name: Build Hub, native Provisioner and performance harness
         run: |
           dotnet build scaling/src/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release
-          dotnet build scaling/sample/onboarding/WorkflowCore.Scaling.Worker/WorkflowCore.Scaling.Worker.csproj -c Release
           dotnet build scaling/sample/onboarding/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj -c Release
           dotnet build scaling/sample/onboarding/WorkflowCore.Hub.LoadTest/WorkflowCore.Hub.LoadTest.csproj -c Release
       - name: Stage 1000 workflows, then execute all via DB-free workers

@@ -28,8 +28,7 @@ PostgreSQL credentials. The scheduler remains an internal Hub module.
 Use [scaling/README.md](scaling/README.md) for the development preset,
 [the documentation index](scaling/docs/README.md) for contracts and operations,
 and [native workflow contracts](scaling/docs/hub-native-fluent-runtime.md) for
-the programmer API. The legacy direct-PostgreSQL worker implementation is
-retained for reference, not a second recommended Hub design.
+the programmer API. The legacy direct-PostgreSQL worker implementation is retired. Existing database rows and migration history are preserved; see [retirement notes](scaling/docs/retire-direct-postgres-runtime.md).
 
 The distributed runtime is under validation; developer credentials and
 historical benchmarks are not evidence of production readiness.
