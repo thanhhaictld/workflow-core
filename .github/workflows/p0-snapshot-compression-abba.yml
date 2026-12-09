@@ -1,0 +1,165 @@
+name: P0.4 snapshot compression ABBA
+on:
+  workflow_dispatch:
+  push:
+    branches: ['perf/p0-postgres-write-amplification']
+    paths: ['.github/workflows/p0-snapshot-compression-abba.yml']
+permissions:
+  contents: read
+jobs:
+  snapshot-compression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: workflow
+          POSTGRES_PASSWORD: workflow_dev_only
+          POSTGRES_DB: workflow
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U workflow -d workflow"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      WFC_TEST_PG: Host=localhost;Port=5432;Database=workflow;Username=workflow;Password=workflow_dev_only
+      PGPASSWORD: workflow_dev_only
+      WFC_HUB_NATIVE_COMPACT_RECEIPT: 'true'
+      WFC_HUB_NATIVE_SKIP_EMPTY_SUBS_SQL: 'true'
+      WFC_HUB_CANDIDATE_CROSS_WORKER_BATCH: 'true'
+      WFC_HUB_BATCH_HISTORY_ENABLED: 'true'
+      WFC_HUB_PREPARE_HISTORY_BEFORE_TRANSACTION: 'false'
+      BENCH_PHASE: 'D'
+      BENCH_COUNT: '512'
+      BENCH_CONCURRENCY: '8'
+      WFC_HUB_NATIVE_BULK_EVENT_SQL: 'false'
+      WFC_HUB_NATIVE_BULK_ACTIVITIES: 'false'
+      WFC_HUB_NATIVE_EVENT_LANE_MODE: 'subscriptions'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Apply exact runtime PostgreSQL schema
+        run: |
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/002_distributed_runtime.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/003_signal_delivery.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/004_request_dedupe.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/005_execution_history.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/006_definition_versions.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/007_hub_gateway.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/008_hub_workflows.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/009_hub_task_attempts.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/010_hub_remote_scheduler.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/011_hub_monitor_sample.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/012_hub_native_runtime.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/013_activity_policy_revision.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/014_hub_work_ready_notifications.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/015_explicit_activity_ordering.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/016_hub_matching_ownership.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/017_hub_matching_capability_hints.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/018_hub_matching_partition_ownership.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/019_hub_matching_partition_hints.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/020_hub_reconciliation_indexes.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/021_hub_active_task_indexes.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/022_hub_claim_index_selectivity.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/024_hub_native_reconcile_tasks.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/029_hub_partition_candidate_indexes.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/030_hub_notification_outbox.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/031_hub_retire_compatibility_claim_indexes.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/032_hub_candidate_task_id_hints.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/033_hub_business_compatibility.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/034_hub_task_admission.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/035_hub_ready_notifications.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/036_hub_lightweight_shard_signals.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/037_hub_bound_expired_candidate_pages.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/038_hub_bound_ready_due_candidate_pages.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/039_hub_retire_task_operations_index.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/040_hub_remove_exact_task_id_hints.sql
+      - name: Build native commit benchmark and integration tests
+        run: |
+          dotnet build scaling/benchmarks/native-commit-phases/NativeCommitPhases.csproj -c Release --nologo
+          dotnet build scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release --nologo
+      - name: Verify replay, native runtime and event delivery with each compressor
+        shell: bash
+        run: |
+          set -euo pipefail
+          for method in pglz lz4; do
+            db="test_$method"
+            createdb -h localhost -U workflow -T workflow "$db"
+            psql -h localhost -U workflow -d "$db" -v ON_ERROR_STOP=1 -c "ALTER TABLE wfc_scale.hub_workflow ALTER COLUMN native_snapshot SET COMPRESSION $method"
+            WFC_TEST_PG="Host=localhost;Port=5432;Database=$db;Username=workflow;Password=workflow_dev_only" dotnet test scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release --no-build --nologo --filter "FullyQualifiedName~HubNativeRuntimeTests|FullyQualifiedName~HubNativeInboxBatchTests|FullyQualifiedName~HubNativeCompactReceiptTests"
+          done
+      - name: Benchmark snapshot compression with four fresh databases
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          export BENCH_PG_CONTAINER="${{ job.services.postgres.id }}"
+          test -n "$BENCH_PG_CONTAINER"
+          (nproc; free -h; docker version) > results/runner.txt
+          for stage in off1 on1 on2 off2; do
+            case "$stage" in
+              on*) export BENCH_MODE=on BENCH_SNAPSHOT_COMPRESSION=lz4;;
+              off*) export BENCH_MODE=off BENCH_SNAPSHOT_COMPRESSION=pglz;;
+            esac
+            db="bench_$stage"
+            createdb -h localhost -U workflow -T workflow "$db"
+            psql -h localhost -U workflow -d "$db" -v ON_ERROR_STOP=1 -c "ALTER TABLE wfc_scale.hub_workflow ALTER COLUMN native_snapshot SET COMPRESSION $BENCH_SNAPSHOT_COMPRESSION"
+            export WFC_TEST_PG="Host=localhost;Port=5432;Database=$db;Username=workflow;Password=workflow_dev_only"
+            export BENCH_REPORT="results/$stage.json"
+            dotnet run --no-build -c Release --project scaling/benchmarks/native-commit-phases/NativeCommitPhases.csproj | tee "results/$stage.log"
+          done
+      - name: Report snapshot compression comparison and verdict
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, statistics, os
+          from pathlib import Path
+          stages=("off1","on1","on2","off2")
+          rows=[json.loads(Path("results/"+stage+".json").read_text()) for stage in stages]
+          for stage,r in zip(stages,rows):
+              assert r["completed"]==512 and r["verified"]["completed"]==512 and r["verified"]["history"]==32768,r
+              assert r["compression"]==("lz4" if stage.startswith("on") else "pglz"),r
+              assert r["snapshotStats"]["verified"]==r["snapshotStats"]["compressed"]==512,r
+              r["snapshotStoredBytes"]=r["snapshotStats"]["storedBytes"]
+              r["snapshotLogicalBytes"]=r["snapshotStats"]["logicalBytes"]
+          assert len({r["snapshotLogicalBytes"] for r in rows})==1
+          off=[rows[0],rows[3]]; on=[rows[1],rows[2]]
+          keys=["throughputPerSecond","commitP50Ms","commitP95Ms","commitP99Ms","pgCpuMsPerWorkflow","walBytesPerWorkflow","snapshotStoredBytes","snapshotLogicalBytes","averageReceiptBytes","pgObservedCommits","pgBlockHits","pgBlockReads","pgIoReads","pgIoWrites","pgIoFsync","pgDiskReadBytes","pgDiskWriteBytes"]
+          comparison={}; drift={}
+          def delta(a,b): return 100*(b/a-1) if a else None
+          for key in keys:
+              a=statistics.mean(r[key] for r in off); b=statistics.mean(r[key] for r in on)
+              comparison[key]={"off":a,"on":b,"changePercent":delta(a,b)}
+              drift[key]=delta(off[0][key],off[1][key])
+          change={k:v["changePercent"] for k,v in comparison.items()}
+          gate_keys=["throughputPerSecond","commitP95Ms","commitP99Ms","pgCpuMsPerWorkflow","walBytesPerWorkflow","snapshotStoredBytes"]
+          gates={
+            "stableOffControls":all(drift[k] is not None and abs(drift[k])<=20 for k in gate_keys),
+            "targetCostReduction":change["pgCpuMsPerWorkflow"]<=-10 or change["snapshotStoredBytes"]<=-10,
+            "throughputNonRegression":change["throughputPerSecond"]>=-5,
+            "tailLatencyNonRegression":all(change[k]<=5 for k in ["commitP95Ms","commitP99Ms"]),
+            "costNonRegression":all(change[k]<=5 for k in ["walBytesPerWorkflow","pgCpuMsPerWorkflow","snapshotStoredBytes"]),
+            "durableAudit":True}
+          verdict="candidate-for-further-validation" if all(gates.values()) else "do-not-promote"
+          result={"stages":rows,"comparison":comparison,"offControlDriftPercent":drift,"gates":gates,"verdict":verdict}
+          Path("results/comparison.json").write_text(json.dumps(result,indent=2)+"\n")
+          lines=["# P0.4 snapshot compression ABBA","", "| Metric | OFF | ON | Change | OFF drift |","|---|---:|---:|---:|---:|"]
+          def fmt(x):return "n/a" if x is None else f"{x:+.2f}%"
+          for k,m in comparison.items():
+              lines.append(f"| {k} | {m['off']:,.3f} | {m['on']:,.3f} | {fmt(m['changePercent'])} | {fmt(drift[k])} |")
+          lines+=["",f"Verdict: **{verdict}**","",*[f"- {k}: {v}" for k,v in gates.items()],"","Synthetic native persistence microbenchmark; not end-to-end throughput. Shared runner, no migration or production defaults changed."]
+          report="\n".join(lines)+"\n"
+          Path("results/summary.md").write_text(report)
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as fp:fp.write(report)
+          print(report)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p0-snapshot-compression-abba
+          path: results/
+          retention-days: 30

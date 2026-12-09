@@ -74,6 +74,43 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
         string.Equals(Environment.GetEnvironmentVariable("WFC_HUB_PREPARE_HISTORY_BEFORE_TRANSACTION"),
             "true", StringComparison.OrdinalIgnoreCase);
 
+    // P0.5 experiment: send typed column arrays instead of a JSON envelope.
+    // Default OFF. The same ordered INSERT remains inside the fenced commit.
+    private static readonly bool TypedHistoryArrays =
+        string.Equals(Environment.GetEnvironmentVariable("WFC_HUB_NATIVE_TYPED_HISTORY_ARRAYS"),
+            "true", StringComparison.OrdinalIgnoreCase);
+
+    private static async Task InsertTypedHistoryChunk(NpgsqlConnection db, NpgsqlTransaction tx,
+        Guid id, HubNativeCommit request, int offset, CancellationToken ct)
+    {
+        var rows=request.History.Skip(offset).Take(HistoryBatchChunkSize).ToArray();
+        await using var cmd=new NpgsqlCommand("""
+            INSERT INTO wfc_scale.hub_workflow_event
+                (workflow_id,step_index,task_id,activity_type,event_type,
+                 execution_pointer_id,parent_pointer_id,scope,attempt,payload)
+            SELECT @id,h.step,@task,COALESCE(h.activity,'__native_workflow__'),
+                   h.event_type,h.pointer,h.parent,h.scope::jsonb,h.attempt,
+                   NULLIF(h.payload::jsonb,'null'::jsonb)
+            FROM unnest(@steps::integer[],@activities::text[],@events::text[],
+                        @pointers::text[],@parents::text[],@scopes::text[],
+                        @attempts::integer[],@payloads::text[])
+                 WITH ORDINALITY AS h(step,activity,event_type,pointer,parent,scope,attempt,payload,ordinal)
+            ORDER BY h.ordinal
+            """,db,tx);
+        cmd.Parameters.AddWithValue("id",id);
+        cmd.Parameters.AddWithValue("task",request.TaskId);
+        cmd.Parameters.AddWithValue("steps",NpgsqlDbType.Array|NpgsqlDbType.Integer,rows.Select(h=>h.StepId).ToArray());
+        cmd.Parameters.AddWithValue("activities",NpgsqlDbType.Array|NpgsqlDbType.Text,rows.Select(h=>h.ActivityType).ToArray());
+        cmd.Parameters.AddWithValue("events",NpgsqlDbType.Array|NpgsqlDbType.Text,rows.Select(h=>h.EventType).ToArray());
+        cmd.Parameters.AddWithValue("pointers",NpgsqlDbType.Array|NpgsqlDbType.Text,rows.Select(h=>h.PointerId).ToArray());
+        cmd.Parameters.AddWithValue("parents",NpgsqlDbType.Array|NpgsqlDbType.Text,rows.Select(h=>h.ParentId).ToArray());
+        cmd.Parameters.AddWithValue("scopes",NpgsqlDbType.Array|NpgsqlDbType.Text,rows.Select(h=>JsonSerializer.Serialize(h.Scope)).ToArray());
+        cmd.Parameters.AddWithValue("attempts",NpgsqlDbType.Array|NpgsqlDbType.Integer,rows.Select(h=>h.Attempt).ToArray());
+        cmd.Parameters.AddWithValue("payloads",NpgsqlDbType.Array|NpgsqlDbType.Text,rows.Select(h=>h.Payload?.GetRawText()).ToArray());
+        if(await cmd.ExecuteNonQueryAsync(ct)!=rows.Length)
+            throw new InvalidOperationException("Native history batch insert count mismatch");
+    }
+
     private static string SerializeHistoryChunk(HubNativeCommit request, int offset) =>
         JsonSerializer.Serialize(request.History.Skip(offset).Take(HistoryBatchChunkSize)
             .Select(history => new
@@ -89,7 +126,7 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
                 payload = history.Payload
             }));
     private static KeyValuePair<string, object?> HistoryModeTag =>
-        new("history_mode", BatchHistoryEnabled ? "batch" : "legacy");
+        new("history_mode", BatchHistoryEnabled ? (TypedHistoryArrays ? "typed_arrays" : "batch") : "legacy");
 
     // Temporary benchmark/rollback switch. The default path only takes the
     // Hub event lane when a native commit installs or removes subscriptions.
@@ -200,7 +237,7 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
         // CPU-only preparation is safe before the transaction: the request is already
         // validated and no database state is read. All writes are still fenced.
         string[]? preparedHistory = null;
-        if (PrepareHistoryBeforeTransaction && BatchHistoryEnabled)
+        if (PrepareHistoryBeforeTransaction && BatchHistoryEnabled && !TypedHistoryArrays)
         {
             preparedHistory = Enumerable.Range(0, (request.History.Length + HistoryBatchChunkSize - 1) / HistoryBatchChunkSize)
                 .Select(index => SerializeHistoryChunk(request, index * HistoryBatchChunkSize))
@@ -453,6 +490,11 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
             // All writes remain in the existing task-lease-fenced transaction.
             for (var offset = 0; offset < request.History.Length; offset += HistoryBatchChunkSize)
             {
+                if (TypedHistoryArrays)
+                {
+                    await InsertTypedHistoryChunk(db,tx,id,request,offset,ct);
+                    continue;
+                }
                 var values = preparedHistory is null
                     ? SerializeHistoryChunk(request, offset)
                     : preparedHistory[offset / HistoryBatchChunkSize];

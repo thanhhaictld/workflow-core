@@ -42,6 +42,7 @@ public sealed class HubCandidateAcquisition : BackgroundService
     private readonly object _waitingGate = new();
     private readonly LinkedList<(Demand Demand, HubMatchingPartitionLease Owner)> _waiting = new();
     private readonly bool _backpressure = Environment.GetEnvironmentVariable("WFC_HUB_CANDIDATE_BACKPRESSURE") is "true" or "1" or "True";
+    private readonly bool _mergePartitions = Environment.GetEnvironmentVariable("WFC_HUB_CANDIDATE_MERGE_PARTITIONS") is "true" or "1" or "True";
     private readonly bool _crossWorkerBatch = Environment.GetEnvironmentVariable("WFC_HUB_CANDIDATE_CROSS_WORKER_BATCH") is "true" or "1" or "True";
     // The MVP defaults to bounded parallel admission. An explicit off switch
     // keeps a stable single-admission control arm for benchmark comparisons.
@@ -73,6 +74,8 @@ public sealed class HubCandidateAcquisition : BackgroundService
         Func<HubMatchingPartitionLease, CancellationToken, Task>? beforeAdmission = null,
         HubCandidateClaimTestHooks? admissionTestHooks = null)
     {
+        if (_mergePartitions && (!_crossWorkerBatch || _concurrentAdmission))
+            throw new InvalidOperationException("Merged partition admission requires cross-worker batching and serialized admission");
         _beforeAdmission = beforeAdmission;
         _admissionTestHooks = admissionTestHooks;
         _backpressure = backpressure ?? _backpressure;
@@ -361,6 +364,11 @@ public sealed class HubCandidateAcquisition : BackgroundService
     private async Task DrainAsync(CancellationToken ct)
     {
         var owners = _registry.ActiveOwners();
+        if (_mergePartitions)
+        {
+            await DrainMergedAsync(owners,ct);
+            return;
+        }
         var start = _nextAdmissionPartition;
         for (var i = 0; i < owners.Count; i++)
         {
@@ -397,6 +405,41 @@ public sealed class HubCandidateAcquisition : BackgroundService
                 }
             }
             else await DrainOwnerAsync(owner, ct);
+        }
+    }
+
+    // One serialized admission executor per Hub process. Rotate partition
+    // order between passes; within each batch take one reservation per shard
+    // per round. Never wait to fill a batch or cross a business Hub boundary.
+    private async Task DrainMergedAsync(IReadOnlyList<HubMatchingPartitionLease> owners,CancellationToken ct)
+    {
+        if(owners.Count==0)return;
+        var ordered=owners.OrderBy(o=>o.HubId,StringComparer.Ordinal).ThenBy(o=>o.Partition).ToArray();
+        var start=_nextAdmissionPartition%ordered.Length;
+        _nextAdmissionPartition=(start+1)%ordered.Length;
+        var rotated=ordered.Skip(start).Concat(ordered.Take(start));
+        foreach(var group in rotated.GroupBy(o=>o.HubId))
+        {
+            // Only partitions with existing reservations participate in the
+            // transaction. No speculative credits or waiting for cold shards.
+            var pending=group.Where(o=>_registry.HasPending(o.HubId,o.Partition,o.Epoch)).ToArray();
+            foreach(var chunk in pending.Chunk(4))
+            {
+                var picked=new List<HubCandidateReservation>(_batchSize);
+                bool progressed;
+                do
+                {
+                    progressed=false;
+                    foreach(var owner in chunk)
+                    {
+                        if(picked.Count==_batchSize)break;
+                        var r=_registry.TakeReservation(owner.HubId,owner.Partition,owner.Epoch);
+                        if(r is null)continue;
+                        picked.Add(r); progressed=true;
+                    }
+                }while(progressed && picked.Count<_batchSize);
+                if(picked.Count!=0)await AdmitMixedAsync(picked,ct);
+            }
         }
     }
 
@@ -439,16 +482,19 @@ public sealed class HubCandidateAcquisition : BackgroundService
         HubCandidateBatchResult result;
         try
         {
+            var participating=active.SelectMany(x=>x.Reservations).Select(r=>r.Owner)
+                .DistinctBy(o=>o.Partition).ToArray();
+            var merged=participating.Length>1;
             var items = active.SelectMany(x => x.Reservations.Select(r => new HubCandidateBatchItem(
                 r.Candidate.Id, r.Candidate.Epoch, x.Demand.Request.WorkerId,
-                x.Demand.Request.Capabilities, x.Demand.Request.Workflows))).ToArray();
+                x.Demand.Request.Capabilities, x.Demand.Request.Workflows, merged?r.Owner.Partition:null))).ToArray();
             HubTelemetry.CandidateBatchFill.Record(items.Length);
             foreach (var (demand, _) in active)
                 HubTelemetry.CandidateDemandToAdmissionDuration.Record(
                     System.Diagnostics.Stopwatch.GetElapsedTime(demand.CreatedAt).TotalSeconds);
             result = await _tasks.ClaimCandidateBatchAsync(new(items, firstRequest.WorkerId, first.Owner.HubId,
                 first.Owner.Partition, first.PartitionCount, firstRequest.Capabilities, firstRequest.Workflows,
-                first.Owner, TimeSpan.FromSeconds(45)), ct, _admissionTestHooks);
+                first.Owner, TimeSpan.FromSeconds(45), merged?participating:null), ct, _admissionTestHooks);
         }
         catch (Exception error)
         {
@@ -472,7 +518,8 @@ public sealed class HubCandidateAcquisition : BackgroundService
                     HubCandidateClaimStatus.Leased when hasLease => HubCandidateResolution.Leased,
                     HubCandidateClaimStatus.CommitOutcomeUnknown when hasLease => HubCandidateResolution.CommitOutcomeUnknown,
                     HubCandidateClaimStatus.AdmissionDeferred => HubCandidateResolution.AdmissionDeferred,
-                    HubCandidateClaimStatus.OwnerLost => HubCandidateResolution.OwnerLost,
+                    HubCandidateClaimStatus.OwnerLost when result.LostPartitions is null || result.LostPartitions.Contains(r.Owner.Partition) => HubCandidateResolution.OwnerLost,
+                    HubCandidateClaimStatus.OwnerLost => HubCandidateResolution.AdmissionDeferred,
                     _ => HubCandidateResolution.Unavailable };
                 _registry.Complete(r.Id, outcome, DateTimeOffset.UtcNow);
                 if (hasLease && outcome is HubCandidateResolution.Leased or HubCandidateResolution.CommitOutcomeUnknown)
@@ -491,7 +538,8 @@ public sealed class HubCandidateAcquisition : BackgroundService
             lock (demand.Gate)
             {
                 demand.Admitting = false;
-                if (result.Status == HubCandidateClaimStatus.OwnerLost)
+                if (result.Status == HubCandidateClaimStatus.OwnerLost &&
+                    (result.LostPartitions is null || result.LostPartitions.Contains(demand.Request.MatchingPartition!.Value)))
                     demand.Result.TrySetException(new InvalidOperationException("Matching owner generation lost"));
                 else if (result.Status == HubCandidateClaimStatus.CommitOutcomeUnknown && delivered.Count != 0)
                     demand.Result.TrySetException(new InvalidOperationException("Candidate commit outcome is uncertain"));

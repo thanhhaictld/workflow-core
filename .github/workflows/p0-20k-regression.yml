@@ -1,0 +1,271 @@
+name: P0 combined 20k regression ABBA
+on:
+  workflow_dispatch:
+  push:
+    branches: ['perf/p0-postgres-write-amplification']
+    paths: ['.github/workflows/p0-20k-regression.yml']
+permissions:
+  contents: read
+jobs:
+  admission-correctness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: workflow
+          POSTGRES_PASSWORD: workflow_dev_only
+          POSTGRES_DB: workflow
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U workflow -d workflow"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      WFC_TEST_PG: Host=localhost;Port=5432;Database=workflow;Username=workflow;Password=workflow_dev_only
+      PGPASSWORD: workflow_dev_only
+      WFC_HUB_NATIVE_COMPACT_RECEIPT: 'true'
+      WFC_HUB_NATIVE_BULK_EVENT_SQL: 'false'
+      WFC_HUB_NATIVE_BULK_ACTIVITIES: 'false'
+      WFC_HUB_NATIVE_EVENT_LANE_MODE: 'subscriptions'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Apply exact runtime PostgreSQL schema
+        run: |
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/002_distributed_runtime.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/003_signal_delivery.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/004_request_dedupe.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/005_execution_history.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/006_definition_versions.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/007_hub_gateway.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/008_hub_workflows.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/009_hub_task_attempts.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/010_hub_remote_scheduler.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/011_hub_monitor_sample.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/012_hub_native_runtime.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/013_activity_policy_revision.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/014_hub_work_ready_notifications.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/015_explicit_activity_ordering.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/016_hub_matching_ownership.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/017_hub_matching_capability_hints.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/018_hub_matching_partition_ownership.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/019_hub_matching_partition_hints.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/020_hub_reconciliation_indexes.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/021_hub_active_task_indexes.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/022_hub_claim_index_selectivity.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/024_hub_native_reconcile_tasks.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/029_hub_partition_candidate_indexes.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/030_hub_notification_outbox.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/031_hub_retire_compatibility_claim_indexes.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/032_hub_candidate_task_id_hints.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/033_hub_business_compatibility.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/034_hub_task_admission.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/035_hub_ready_notifications.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/036_hub_lightweight_shard_signals.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/037_hub_bound_expired_candidate_pages.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/038_hub_bound_ready_due_candidate_pages.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/039_hub_retire_task_operations_index.sql
+          psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -f scaling/sql/040_hub_remove_exact_task_id_hints.sql
+      - name: Build native integration tests
+        run: |
+          dotnet build scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release --nologo
+      - name: Test original P0 behavior
+        env:
+          WFC_HUB_NATIVE_COMPACT_RECEIPT: 'false'
+          WFC_HUB_NATIVE_SKIP_EMPTY_SUBS_SQL: 'false'
+          WFC_HUB_CANDIDATE_CROSS_WORKER_BATCH: 'false'
+        run: dotnet test scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release --no-build --nologo --filter "FullyQualifiedName~HubNativeRuntimeTests|FullyQualifiedName~HubNativeCompactReceiptTests|FullyQualifiedName~HubCandidateBatchTests|FullyQualifiedName~HubCandidateAdmissionTests|FullyQualifiedName~HubCandidateConcurrentAdmissionTests|FullyQualifiedName~HubUnconstrainedBatchClaimTests|FullyQualifiedName~HubCandidateBatchPlanTests"
+      - name: Test combined P0 behavior
+        env:
+          WFC_HUB_NATIVE_SKIP_EMPTY_SUBS_SQL: 'true'
+          WFC_HUB_CANDIDATE_CROSS_WORKER_BATCH: 'true'
+        run: dotnet test scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release --no-build --nologo --filter "FullyQualifiedName~HubNativeRuntimeTests|FullyQualifiedName~HubNativeCompactReceiptTests|FullyQualifiedName~HubCandidateBatchTests|FullyQualifiedName~HubCandidateAdmissionTests|FullyQualifiedName~HubCandidateConcurrentAdmissionTests|FullyQualifiedName~HubUnconstrainedBatchClaimTests|FullyQualifiedName~HubCandidateBatchPlanTests"
+  p0-20k-regression:
+    needs: admission-correctness
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      WFC_HUB_PUSH_ENABLED: 'true'
+      WFC_HUB_MATCHING_CANDIDATES_ENABLED: 'true'
+      WFC_HUB_CANDIDATE_BACKPRESSURE: 'false'
+      WFC_HUB_MATCHING_PARTITIONS: '4'
+      WFC_HUB_CLAIM_ADMISSION_ENABLED: 'true'
+      WFC_HUB_CLAIM_ADMISSION_MODE: 'demand'
+      WFC_HUB_BATCH_UNCONSTRAINED_CLAIMS: 'true'
+      WFC_HUB_BATCH_HISTORY_ENABLED: 'true'
+      WFC_HUB_NATIVE_EVENT_LANE_MODE: 'subscriptions'
+      WFC_HUB_REUSE_SNAPSHOT_CONTRACTS: 'true'
+      WFC_HUB_METRICS_SAMPLER_ENABLED: 'true'
+      WFC_HUB_PREPARE_HISTORY_BEFORE_TRANSACTION: 'false'
+      WFC_HUB_DB_POOL: '12'
+      OFFBOARD_PROCESSOR_WORKERS: '8'
+      POLICY_BENCHMARK_ENABLED: 'false'
+      POLICY_BENCHMARK_ONLY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test profiler
+        run: python3 -m unittest discover -s .github/scripts -p 'test_profile_postgres_write_amplification.py'
+      - name: Validate Compose and build both Hub / processor images
+        shell: bash
+        run: |
+          set -euo pipefail
+          export WFC_OBSERVABILITY_PROJECT="p0-20k-$GITHUB_RUN_ID"
+          mkdir -p scaling/observability/results/p0-20k-regression
+          chmod 0777 scaling/observability/results scaling/observability/results/p0-20k-regression
+          dc() {
+            docker compose -f scaling/observability/compose.yaml \
+              -f scaling/observability/compose.matching-ha.yaml \
+              -f scaling/observability/compose.matching-shards.yaml \
+              -f scaling/observability/compose.native-commit-abcd.yaml \
+              --env-file scaling/observability/.env.example "$@"
+          }
+          dc config --quiet
+          (nproc; free -h; docker version) > scaling/observability/results/p0-20k-regression/runner.txt
+          dc build hub hub-2 processor
+      - name: Compare 20000 completed native workflows per arm
+        shell: bash
+        run: |
+          set -euo pipefail
+          export WFC_OBSERVABILITY_PROJECT="p0-20k-$GITHUB_RUN_ID"
+          OUT=scaling/observability/results/p0-20k-regression
+          ENVFILE=scaling/observability/.env.example
+          dc() {
+            docker compose -f scaling/observability/compose.yaml \
+              -f scaling/observability/compose.matching-ha.yaml \
+              -f scaling/observability/compose.matching-shards.yaml \
+              -f scaling/observability/compose.native-commit-abcd.yaml \
+              --env-file "$ENVFILE" "$@"
+          }
+          cleanup() { dc --profile offboarding-load --profile offboarding-k6 down --volumes --remove-orphans || true; }
+          trap cleanup EXIT
+          token="$(grep '^WFC_HUB_AUTH_TOKEN=' "$ENVFILE" | cut -d= -f2-)"
+          for stage in off1 on1 on2 off2; do
+            case "$stage" in
+              on*) export WFC_HUB_CANDIDATE_CROSS_WORKER_BATCH=true WFC_HUB_NATIVE_SKIP_EMPTY_SUBS_SQL=true WFC_HUB_NATIVE_BULK_EVENT_SQL=false WFC_HUB_NATIVE_BULK_ACTIVITIES=false WFC_HUB_NATIVE_COMPACT_RECEIPT=true;;
+              off*) export WFC_HUB_CANDIDATE_CROSS_WORKER_BATCH=false WFC_HUB_NATIVE_SKIP_EMPTY_SUBS_SQL=false WFC_HUB_NATIVE_BULK_EVENT_SQL=false WFC_HUB_NATIVE_BULK_ACTIVITIES=false WFC_HUB_NATIVE_COMPACT_RECEIPT=false;;
+            esac
+            echo "STAGE $stage crossWorkerBatch=$WFC_HUB_CANDIDATE_CROSS_WORKER_BATCH skipEmptySubs=$WFC_HUB_NATIVE_SKIP_EMPTY_SUBS_SQL compactReceipt=$WFC_HUB_NATIVE_COMPACT_RECEIPT"
+            cleanup
+            dc up -d hub hub-2 hub-lb prometheus
+            for i in {1..90}; do
+              if curl -fsS http://127.0.0.1:5110/health/ready >/dev/null 2>&1; then break; fi
+              sleep 2
+            done
+            curl --fail-with-body -fsS http://127.0.0.1:5110/health/ready
+            dc --profile offboarding-load up -d --no-deps --scale processor=16 processor
+            count="$(dc --profile offboarding-load ps -q processor | wc -l | tr -d ' ')"
+            test "$count" -eq 16
+            for i in {1..90}; do
+              if curl -fsS -H "Authorization: Bearer $token" \
+                http://127.0.0.1:5110/api/hub/definitions | \
+                jq -e 'any(.[]; .hubId=="offboarding" and .definitionId=="tenant-offboarding-fast")' >/dev/null 2>&1; then break; fi
+              sleep 2
+            done
+            curl --fail-with-body -fsS -H "Authorization: Bearer $token" \
+              http://127.0.0.1:5110/api/hub/definitions | \
+              jq -e 'any(.[]; .hubId=="offboarding" and .definitionId=="tenant-offboarding-fast")'
+            for i in {1..90}; do
+              if curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:5100/api/hub/workers/transport-diagnostics > "$OUT/$stage-hub-a.json" &&
+                dc exec -T hub-lb wget -q -O - --header "Authorization: Bearer $token" http://hub-2:5100/api/hub/workers/transport-diagnostics > "$OUT/$stage-hub-b.json" &&
+                jq -e -s '(all(.[]; .candidateEnabled == true)) and ((map(.pushConnected) | add) >= 16)' "$OUT/$stage-hub-a.json" "$OUT/$stage-hub-b.json" >/dev/null; then break; fi
+              sleep 2
+            done
+            jq -e -s '(all(.[]; .candidateEnabled == true)) and ((map(.pushConnected) | add) >= 16)' "$OUT/$stage-hub-a.json" "$OUT/$stage-hub-b.json"
+            warm="reg20k-$stage-$GITHUB_RUN_ID-warm"
+            dc --profile offboarding-k6 run --rm --no-deps \
+              -e K6_OFFBOARD_COUNT=40 -e K6_OFFBOARD_VUS=40 \
+              -e K6_OFFBOARD_TIMEOUT_SECONDS=240 -e K6_OFFBOARD_RUN_ID="$warm" \
+              k6-offboarding > "$OUT/$stage-warm.log" 2>&1 || {
+                tail -100 "$OUT/$stage-warm.log"; dc logs --tail=100 hub hub-2 processor; exit 1;
+              }
+            pg_id="$(dc ps -q postgres)"; hub_id="$(dc ps -q hub)"; hub2_id="$(dc ps -q hub-2)"
+            test -n "$pg_id" && test -n "$hub_id" && test -n "$hub2_id"
+            python3 scaling/observability/benchmark/native_commit_abcd_stats.py snapshot \
+              --postgres "$pg_id" --hub "$hub_id" --hub2 "$hub2_id" --output "$OUT/$stage-before.json"
+            python3 .github/scripts/profile_postgres_write_amplification.py snapshot --output "$OUT/$stage-write-before.json"
+            run="reg20k-$stage-$GITHUB_RUN_ID-measured"
+            dc --profile offboarding-k6 run --rm --no-deps \
+              -e K6_OFFBOARD_COUNT=20000 -e K6_OFFBOARD_VUS=200 \
+              -e K6_OFFBOARD_MAX_DURATION=30m -e K6_OFFBOARD_TIMEOUT_SECONDS=3600 -e K6_OFFBOARD_RUN_ID="$run" \
+              k6-offboarding > "$OUT/$stage-k6.log" 2>&1 || {
+                tail -120 "$OUT/$stage-k6.log"; dc logs --tail=120 hub hub-2 processor; exit 1;
+              }
+            python3 scaling/observability/benchmark/native_commit_abcd_stats.py snapshot \
+              --postgres "$pg_id" --hub "$hub_id" --hub2 "$hub2_id" --output "$OUT/$stage-after.json"
+            sleep 2
+            python3 .github/scripts/profile_postgres_write_amplification.py snapshot --output "$OUT/$stage-write-after.json"
+            cp scaling/observability/results/k6-offboarding-summary.json "$OUT/$stage-k6-summary.json"
+            curl --fail-with-body -fsS -H "Authorization: Bearer $token" \
+              "http://127.0.0.1:5110/api/hub/runs/$run/summary" > "$OUT/$stage-summary.json"
+            printf "SELECT json_build_object('workflows',count(*),'completed',count(*) FILTER (WHERE state=2),'historyEvents',(SELECT count(*) FROM wfc_scale.hub_workflow_event e JOIN wfc_scale.hub_workflow x ON x.id=e.workflow_id WHERE x.run_id='%s'),'extraAttempts',(SELECT COALESCE(sum(GREATEST(t.attempts-1,0)),0) FROM wfc_scale.hub_task t JOIN wfc_scale.hub_workflow x ON x.id=t.workflow_id WHERE x.run_id='%s')) FROM wfc_scale.hub_workflow WHERE run_id='%s';\n" "$run" "$run" "$run" | \
+              dc exec -T postgres psql -U workflow -d workflow -At > "$OUT/$stage-audit.json"
+            # Audit exactly one terminal history event per workflow and receipt representation.
+            dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -U workflow -d workflow -At -v run="$run" > "$OUT/$stage-receipts.json" <<'SQL'
+          WITH w AS (SELECT id,native_snapshot FROM wfc_scale.hub_workflow WHERE run_id=:'run'),
+          t AS (SELECT t.* FROM wfc_scale.hub_task t JOIN w ON w.id=t.workflow_id
+                WHERE t.task_type='__native_workflow__' AND t.state=2),
+          e AS (SELECT w.id,count(h.workflow_id) AS events,
+                count(h.workflow_id) FILTER (WHERE h.event_type='WorkflowCompleted') AS completions FROM w
+                LEFT JOIN wfc_scale.hub_workflow_event h ON h.workflow_id=w.id GROUP BY w.id),
+          task_counts AS (SELECT w.id,count(q.id) AS tasks,
+                count(q.id) FILTER (WHERE q.state=2 AND q.task_type='__native_workflow__') AS completed
+                FROM w LEFT JOIN wfc_scale.hub_task q ON q.workflow_id=w.id GROUP BY w.id)
+          SELECT json_build_object('completedTasks',(SELECT count(*) FROM t),
+            'compact',(SELECT count(*) FROM t WHERE result_json->>'receiptVersion'='2' AND length(result_json->>'commitHash')=64),
+            'legacy',(SELECT count(*) FROM t WHERE result_json ? 'commit'),
+            'receiptBytes',(SELECT coalesce(sum(pg_column_size(result_json)),0) FROM t),
+            'badTerminalCounts',(SELECT count(*) FROM e WHERE completions<>1),
+            'badHistoryCounts',(SELECT count(*) FROM e WHERE events<>21),
+            'badTaskCounts',(SELECT count(*) FROM task_counts WHERE tasks<>4 OR completed<>4),
+            'badSnapshotCounts',(SELECT count(*) FROM w WHERE
+              native_snapshot #>> '{Data,value,Validated}' IS DISTINCT FROM 'true'
+              OR native_snapshot #>> '{Data,value,AccessRevoked}' IS DISTINCT FROM 'true'
+              OR native_snapshot #>> '{Data,value,ResourcesRemoved}' IS DISTINCT FROM 'true'));
+          SQL
+            STAGE="$stage" RUN="$run" MODE="$WFC_HUB_CANDIDATE_CROSS_WORKER_BATCH" OUT="$OUT" python3 - <<'PY'
+          import json,os,pathlib
+          from datetime import datetime
+          out=pathlib.Path(os.environ["OUT"]);stage=os.environ["STAGE"]
+          summary=json.loads((out/f"{stage}-summary.json").read_text())
+          audit=json.loads((out/f"{stage}-audit.json").read_text())
+          assert summary["total"]==summary["completed"]==20000 and summary["failed"]==0,summary
+          assert audit["workflows"]==audit["completed"]==20000 and audit["historyEvents"]==420000,audit
+          receipts=json.loads((out/f"{stage}-receipts.json").read_text())
+          assert receipts["badTerminalCounts"]==0 and receipts["completedTasks"]==80000,receipts
+          optimized=os.environ["MODE"]=="true"
+          assert receipts["compact" if optimized else "legacy"]==80000,receipts
+          assert receipts["legacy" if optimized else "compact"]==0,receipts
+          assert receipts["badSnapshotCounts"]==receipts["badTaskCounts"]==receipts["badHistoryCounts"]==0,receipts
+          assert audit["extraAttempts"]==0,audit
+          def stamp(v):return datetime.fromisoformat(v.replace("Z","+00:00"))
+          elapsed=(stamp(summary["lastCompletedAt"])-stamp(summary["firstCreatedAt"])).total_seconds()
+          assert elapsed>0
+          row={"stage":stage,"compactReceipt":optimized,"skipEmptySubs":optimized,"crossWorkerBatch":optimized,"receiptBytes":receipts["receiptBytes"],"completedTasks":receipts["completedTasks"],
+               "runId":os.environ["RUN"],"completed":20000,"failed":0,
+               "elapsedSeconds":round(elapsed,4),"throughputWorkflowsPerSec":round(20000/elapsed,4),
+               "workflowP95Ms":summary["p95CompletionMs"],"workflowP99Ms":summary["p99CompletionMs"],
+               "durableHistoryEvents":audit["historyEvents"],"extraTaskAttempts":audit["extraAttempts"]}
+          (out/f"{stage}.json").write_text(json.dumps(row,indent=2)+"\n")
+          print(json.dumps(row,indent=2))
+          PY
+            python3 .github/scripts/profile_postgres_write_amplification.py compare --before "$OUT/$stage-write-before.json" --after "$OUT/$stage-write-after.json" --completed 20000 --output "$OUT/$stage-write.json"
+          done
+          python3 .github/scripts/summarize_p0_20k_regression.py "$OUT"
+          cat "$OUT/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload PostgreSQL CPU I/O WAL and workflow latency reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p0-20k-regression
+          path: scaling/observability/results/p0-20k-regression/
+          retention-days: 30
+      - name: Print diagnostics on failure
+        if: failure()
+        run: |
+          docker ps -a || true
+          docker logs --tail 100 "$(docker ps -q --filter ancestor=postgres:17 | head -n 1)" || true
