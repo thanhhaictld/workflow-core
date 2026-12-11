@@ -388,6 +388,10 @@ public static class HubGatewayEndpoints
         });
 
         routes.MapMultiplexedPush();
+        // Process-local observations, never a cluster-wide durable backlog estimate.
+        routes.MapGet("/workers/affinity-diagnostics", (HubMultiplexedPush multiplexed) =>
+            Results.Ok(new { sessions = multiplexed.AffinitySessions(), counters = HubTelemetry.AffinitySnapshot(),
+                observedAt = DateTimeOffset.UtcNow, scope = "hub-process" }));
         routes.MapGet("/workers/transport-diagnostics", (HubPushSessions sessions, HubMultiplexedPush multiplexed,
             HubCandidateAcquisition candidates, HubReadinessBroadcaster readiness) =>
             Results.Ok(new { pushConnected = sessions.ConnectedCount + multiplexed.ConnectedCount,

@@ -45,6 +45,21 @@ internal sealed class HubMultiplexedPush(
         get { lock (_gate) return _sessions.Values.Count(s => s.Connected); }
     }
 
+    public object AffinitySessions()
+    {
+        lock (_gate)
+        {
+            var verified = 0; var unverified = 0;
+            foreach (var session in _sessions.Values)
+            {
+                if (!session.Connected || session.Closing) continue;
+                if (session.VerifiedTopology is null) unverified++;
+                else verified++;
+            }
+            return new { verified, unverified };
+        }
+    }
+
     public Session? Register(HubPushProcessorRegistration registration, string? credential = null)
     {
         registration.Topology?.Validate();
@@ -74,6 +89,7 @@ internal sealed class HubMultiplexedPush(
             var identity = new HubPushOwnerSession(Guid.NewGuid(), _instance, ownership.NodeId);
             var result = new Session(registration, identity, verifiedTopology);
             _sessions.Add(identity.SessionId, result);
+            HubTelemetry.RecordTopologyRegistration(verifiedTopology is not null);
             return result;
         }
     }

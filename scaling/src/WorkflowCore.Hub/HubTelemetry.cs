@@ -125,6 +125,68 @@ public static class HubTelemetry
         Meter.CreateHistogram<int>("workflow_hub_candidate_match_compatibility_checks", "{check}");
     public static readonly Histogram<int> CandidateMatcherUnmatchedCredits =
         Meter.CreateHistogram<int>("workflow_hub_candidate_match_unmatched_credits", "{credit}");
+    // Fixed outcome vocabulary only; never export raw topology, labels or credentials.
+    private static readonly Counter<long> AffinityCandidateChecks =
+        Meter.CreateCounter<long>("workflow_hub_affinity_candidate_checks");
+    private static readonly Counter<long> AffinityCandidateAdmissions =
+        Meter.CreateCounter<long>("workflow_hub_affinity_candidate_admissions");
+    private static readonly Counter<long> AffinityTopologyRegistrations =
+        Meter.CreateCounter<long>("workflow_hub_affinity_topology_registrations");
+    private static long _affinityHardRejected, _affinityPreferenceWaiting, _affinityPreferenceDeferred,
+        _affinityRequiredAdmitted, _affinityPreferredAdmitted, _affinityFallbackAdmitted,
+        _affinityVerifiedRegistrations, _affinityUnverifiedRegistrations, _affinityRejectedRegistrations;
+
+    internal static void RecordAffinityChecks(int hardRejected, int waiting, int deferred)
+    {
+        if (hardRejected > 0) {
+            Interlocked.Add(ref _affinityHardRejected, hardRejected);
+            AffinityCandidateChecks.Add(hardRejected, new KeyValuePair<string,object?>("outcome","hard_mismatch"));
+        }
+        if (waiting > 0) {
+            Interlocked.Add(ref _affinityPreferenceWaiting, waiting);
+            AffinityCandidateChecks.Add(waiting, new KeyValuePair<string,object?>("outcome","before_fallback"));
+        }
+        if (deferred > 0) {
+            Interlocked.Add(ref _affinityPreferenceDeferred, deferred);
+            AffinityCandidateChecks.Add(deferred, new KeyValuePair<string,object?>("outcome","preferred_credit_available"));
+        }
+    }
+
+    internal static void RecordAffinityAdmission(HubTaskCandidate task, HubProcessorTopology? topology)
+    {
+        if (task.Affinity is not { HasConstraints: true } policy) return;
+        string outcome;
+        if (policy.PreferredRegion is null) {
+            Interlocked.Increment(ref _affinityRequiredAdmitted); outcome = "required";
+        } else if (policy.Prefers(topology)) {
+            Interlocked.Increment(ref _affinityPreferredAdmitted); outcome = "preferred";
+        } else {
+            Interlocked.Increment(ref _affinityFallbackAdmitted); outcome = "fallback";
+        }
+        AffinityCandidateAdmissions.Add(1, new KeyValuePair<string,object?>("outcome",outcome));
+    }
+
+    public static void RecordTopologyRegistration(bool verified, bool rejected = false)
+    {
+        string outcome;
+        if (rejected) { Interlocked.Increment(ref _affinityRejectedRegistrations); outcome = "rejected"; }
+        else if (verified) { Interlocked.Increment(ref _affinityVerifiedRegistrations); outcome = "verified"; }
+        else { Interlocked.Increment(ref _affinityUnverifiedRegistrations); outcome = "unverified"; }
+        AffinityTopologyRegistrations.Add(1, new KeyValuePair<string,object?>("outcome",outcome));
+    }
+
+    public static object AffinitySnapshot() => new {
+        hardMismatchChecks = Interlocked.Read(ref _affinityHardRejected),
+        beforeFallbackChecks = Interlocked.Read(ref _affinityPreferenceWaiting),
+        preferredCreditDeferredChecks = Interlocked.Read(ref _affinityPreferenceDeferred),
+        requiredAdmissions = Interlocked.Read(ref _affinityRequiredAdmitted),
+        preferredAdmissions = Interlocked.Read(ref _affinityPreferredAdmitted),
+        fallbackAdmissions = Interlocked.Read(ref _affinityFallbackAdmitted),
+        verifiedRegistrations = Interlocked.Read(ref _affinityVerifiedRegistrations),
+        unverifiedRegistrations = Interlocked.Read(ref _affinityUnverifiedRegistrations),
+        rejectedRegistrations = Interlocked.Read(ref _affinityRejectedRegistrations)
+    };
+
     public static readonly Counter<long> CandidateLeased =
         Meter.CreateCounter<long>("workflow_hub_candidate_leased", "{task}");
     public static void PublishCandidateSnapshot(int credits, int reservations, int entries, long bytes)

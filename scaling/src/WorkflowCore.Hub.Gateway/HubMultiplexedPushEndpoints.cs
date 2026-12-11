@@ -37,7 +37,7 @@ internal static class HubMultiplexedPushEndpoints
                 var session = push.Register(registration, context.Request.Headers["X-WFC-Processor-Topology-Key"].FirstOrDefault());
                 return session is null ? Results.Conflict() : Results.Ok(session.Identity);
             }
-            catch (UnauthorizedAccessException) { return Results.Unauthorized(); }
+            catch (UnauthorizedAccessException) { HubTelemetry.RecordTopologyRegistration(false, rejected:true); return Results.Unauthorized(); }
             catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
         });
         routes.MapPut("/sessions/{id:guid}/grants", (Guid id, HubPushGrant[] grants, HubMultiplexedPush push) =>
