@@ -327,6 +327,59 @@ public static class HubGatewayEndpoints
             }
         });
 
+        // Separate endpoint: older Hubs return 404 rather than silently ignoring affinity.
+        routes.MapPost("/affinity-tasks", async (HubAffinityEnqueueRequest request,
+            HubTaskRouteRegistry registry, HubDefinitionStore published, HubTaskStore store,
+            HubReadinessBroadcaster readiness, CancellationToken ct) =>
+        {
+            if (!HubAffinityRollout.Enabled)
+                return Results.Conflict(new { error = "Required processor affinity is disabled" });
+            if (request.Affinity?.RequiredRegion is null || request.Affinity.HasExtendedPolicy ||
+                string.IsNullOrWhiteSpace(request.TaskType) || request.TaskType.StartsWith("__", StringComparison.Ordinal) ||
+                request.Payload.ValueKind != JsonValueKind.Object || request.Payload.GetRawText().Length > 65536 ||
+                request.IdempotencyKey?.Length > 128)
+                return Results.BadRequest(new { error = "Invalid affinity task request" });
+            try
+            {
+                request.Affinity.Validate();
+                var route = await published.ResolveAsync(request.HubId, request.TaskType, request.Version, ct)
+                    ?? registry.Resolve(request.HubId, request.TaskType, request.Version);
+                var id = await store.EnqueueAsync(route, request.Payload.GetRawText(),
+                    request.WorkflowId, request.IdempotencyKey, ct, request.Affinity);
+                readiness.PublishFallback(request.HubId, request.TaskType, request.Version);
+                return Results.Accepted($"/api/hub/tasks/{id}", new { taskId = id });
+            }
+            catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+            catch (KeyNotFoundException) { return Results.NotFound(new { error = "Unknown registered task" }); }
+            catch (InvalidOperationException ex) { return Results.Conflict(new { error = ex.Message }); }
+        });
+
+        // Versioned route prevents P2 Hubs from silently dropping new policy fields.
+        routes.MapPost("/affinity-tasks/v3", async (HubAffinityEnqueueRequest request,
+            HubTaskRouteRegistry registry, HubDefinitionStore published, HubTaskStore store,
+            HubReadinessBroadcaster readiness, CancellationToken ct) =>
+        {
+            if (!HubAffinityRollout.ExtendedEnabled)
+                return Results.Conflict(new { error = "Extended processor affinity is disabled" });
+            if (request.Affinity?.HasExtendedPolicy != true ||
+                string.IsNullOrWhiteSpace(request.TaskType) || request.TaskType.StartsWith("__", StringComparison.Ordinal) ||
+                request.Payload.ValueKind != JsonValueKind.Object || request.Payload.GetRawText().Length > 65536 ||
+                request.IdempotencyKey?.Length > 128)
+                return Results.BadRequest(new { error = "Invalid affinity task request" });
+            try
+            {
+                request.Affinity.Validate();
+                var route = await published.ResolveAsync(request.HubId, request.TaskType, request.Version, ct)
+                    ?? registry.Resolve(request.HubId, request.TaskType, request.Version);
+                var id = await store.EnqueueAsync(route, request.Payload.GetRawText(),
+                    request.WorkflowId, request.IdempotencyKey, ct, request.Affinity);
+                readiness.PublishFallback(request.HubId, request.TaskType, request.Version);
+                return Results.Accepted($"/api/hub/tasks/{id}", new { taskId = id });
+            }
+            catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+            catch (KeyNotFoundException) { return Results.NotFound(new { error = "Unknown registered task" }); }
+            catch (InvalidOperationException ex) { return Results.Conflict(new { error = ex.Message }); }
+        });
         routes.MapGet("/tasks/{id:guid}", async (Guid id,
             HubTaskStore store, CancellationToken ct) =>
         {

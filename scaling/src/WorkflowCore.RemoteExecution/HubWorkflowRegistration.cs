@@ -17,6 +17,7 @@ public sealed class HubRuntimeOptions
     public string Token { get; set; } = Environment.GetEnvironmentVariable("WFC_HUB_AUTH_TOKEN") ?? "";
     public bool AllowInsecureHttp { get; set; } = Environment.GetEnvironmentVariable("WFC_HUB_ALLOW_INSECURE_HTTP")=="true";
     public HubProcessorTopology? Topology { get; set; } = HubProcessorTopology.FromEnvironment();
+    public string? TopologyCredential { get; set; } = Environment.GetEnvironmentVariable("WFC_PROCESSOR_TOPOLOGY_KEY");
     public int WorkflowConcurrency { get; set; } = 8;
     public int ActivityConcurrency { get; set; } = 16;
     public string? WorkerHub { get; set; } = Environment.GetEnvironmentVariable("WFC_HUB_WORKER_HUB");
@@ -49,6 +50,8 @@ public sealed class HubActivityOptions<TStep> where TStep : class, IStepBody
     internal PropertyInfo? ResultProperty { get; private set; }
     internal PropertyInfo? ParametersProperty { get; private set; }
     public int Partitions { get; set; } = 32;
+    public HubProcessorAffinity? Affinity { get; set; }
+    public Func<JsonElement, HubProcessorAffinity?>? ResolveAffinity { get; set; }
     public HubActivityOptions<TStep> Input<T>(Expression<Func<TStep,T>> property) { Inputs.Add(Property(property));return this; }
     public HubActivityOptions<TStep> Output<T>(Expression<Func<TStep,T>> property) { Outputs.Add(Property(property));return this; }
     public HubActivityOptions<TStep> SequentialOutput<T>(Expression<Func<TStep,T>> property) { SequentialOutputs.Add(Property(property));return this; }
@@ -70,8 +73,24 @@ internal sealed record HubWorkflowRegistration(string HubId, int Partitions, Typ
 
 public sealed record HubTypedActivity(Type StepType, HubActivityRegistration Registration,
     IReadOnlyList<PropertyInfo> Inputs, IReadOnlyList<PropertyInfo> Outputs, PropertyInfo? ResultProperty = null,
-    PropertyInfo? ParametersProperty = null, IReadOnlyList<PropertyInfo>? SequentialOutputs = null)
+    PropertyInfo? ParametersProperty = null, IReadOnlyList<PropertyInfo>? SequentialOutputs = null,
+    HubProcessorAffinity? Affinity = null, Func<JsonElement, HubProcessorAffinity?>? ResolveAffinity = null)
 {
+    internal HubProcessorAffinity? Placement(JsonElement input)
+    {
+        var resolved = ResolveAffinity?.Invoke(input) ?? Affinity;
+        resolved?.Validate();
+        // A dynamic resolver cannot weaken a static required constraint.
+        if (Affinity is { RequiredRegion: not null } fixedAffinity &&
+            (resolved is null || resolved.RequiredRegion != fixedAffinity.RequiredRegion ||
+             (fixedAffinity.RequiredNodeId is not null && resolved.RequiredNodeId != fixedAffinity.RequiredNodeId)))
+            throw new InvalidOperationException("Dynamic affinity cannot relax static placement");
+        if (Affinity?.RequiredLabels is { Count: > 0 } requiredLabels &&
+            (resolved?.RequiredLabels is null || requiredLabels.Any(pair =>
+                !resolved.RequiredLabels.Any(x => x.Key == pair.Key && x.Value == pair.Value))))
+            throw new InvalidOperationException("Dynamic affinity cannot relax static required labels");
+        return resolved?.HasConstraints == true ? resolved : null;
+    }
     internal JsonElement ReadInputs(IStepBody body) => Read(body,Inputs);
     internal JsonElement ReadOutputs(IStepBody body) => Read(body,Outputs);
     internal JsonElement ReadSequentialOutputs(IStepBody body) => Read(body,SequentialOutputs is { Count: >0 }?SequentialOutputs:Outputs);
@@ -117,6 +136,7 @@ public sealed class HubRuntimeRegistrationBuilder(IServiceCollection services)
         Action<HubActivityOptions<TStep>> configure) where TStep : class,IStepBody
     {
         var options=new HubActivityOptions<TStep>();configure(options);
+        options.Affinity?.Validate();
         if(string.IsNullOrWhiteSpace(hubId)||hubId.Length>80||string.IsNullOrWhiteSpace(name)||name.Length>80||
            name.StartsWith("__",StringComparison.Ordinal)||version<1||options.Partitions is <1 or >4096)
             throw new ArgumentException("Invalid typed activity registration");
@@ -134,7 +154,7 @@ public sealed class HubRuntimeRegistrationBuilder(IServiceCollection services)
         });
         services.TryAddTransient<TStep>();
         services.AddSingleton(new HubTypedActivity(typeof(TStep),new(hubId,name,version,options.Partitions,contract),options.Inputs.ToArray(),options.Outputs.ToArray(),options.ResultProperty,options.ParametersProperty,
-            options.SequentialOutputs.ToArray()));
+            options.SequentialOutputs.ToArray(),options.Affinity,options.ResolveAffinity));
         return this;
     }
 }
@@ -188,6 +208,8 @@ public sealed class HubNativeCatalog
         IWorkflowRegistry registry,IServiceProvider sp,HubRuntimeOptions options)
     {
         Activities=activities.ToArray();
+        if(options.SequentialVersionOneCompatibility && Activities.Any(a=>a.Affinity?.HasConstraints == true || a.ResolveAffinity is not null))
+            throw new InvalidOperationException("Required processor affinity is not supported by sequential v1 compatibility");
         if(options.SequentialVersionOneCompatibility && Activities.GroupBy(a=>(a.Registration.HubId,a.Registration.ActivityType)).Any(g=>g.Count()>1))
             throw new InvalidOperationException("Sequential v1 aliases require one target version per activity name");
         if(Activities.GroupBy(a=>(a.Registration.HubId,a.StepType)).Any(g=>g.Count()>1) ||

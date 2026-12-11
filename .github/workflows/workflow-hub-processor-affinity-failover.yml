@@ -1,0 +1,106 @@
+name: Hub Processor Affinity Failover
+
+on:
+  pull_request:
+    paths:
+      - 'scaling/src/WorkflowCore.Hub/**'
+      - 'scaling/src/WorkflowCore.Hub.Gateway/**'
+      - 'scaling/src/WorkflowCore.RemoteExecution/**'
+      - 'scaling/sample/onboarding/WorkflowCore.Provisioner.Host/**'
+      - 'scaling/benchmarks/hub-push-failover.ps1'
+      - 'scaling/sql/**'
+      - 'scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/**'
+      - '.github/workflows/workflow-hub-processor-affinity-failover.yml'
+  workflow_dispatch:
+
+jobs:
+  affinity-failover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: required-hub-crash
+            scenario: during-execution
+            affinity: required
+            graceful: false
+            bulk: false
+          - name: required-hub-sigterm
+            scenario: during-execution
+            affinity: required
+            graceful: true
+            bulk: true
+          - name: required-worker-crash
+            scenario: worker-during-execution
+            affinity: required
+            graceful: false
+            bulk: false
+          - name: required-worker-sigterm
+            scenario: worker-during-execution
+            affinity: required
+            graceful: true
+            bulk: true
+          - name: preferred-worker-fallback
+            scenario: worker-during-execution
+            affinity: preferred
+            graceful: false
+            bulk: true
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: workflow
+          POSTGRES_PASSWORD: workflow_dev_only
+          POSTGRES_DB: workflow
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U workflow -d workflow"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install PostgreSQL client
+        run: |
+          if ! command -v psql >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y postgresql-client
+          fi
+      - name: Prepare isolated schema
+        env:
+          PGPASSWORD: workflow_dev_only
+        shell: bash
+        run: |
+          set -euo pipefail
+          for migration in scaling/sql/[0-9][0-9][0-9]_*.sql; do
+            case "$migration" in
+              scaling/sql/023_*|scaling/sql/025_*|scaling/sql/026_*|scaling/sql/027_*) continue ;;
+            esac
+            psql -h 127.0.0.1 -p 55432 -U workflow -d workflow -v ON_ERROR_STOP=1 -f "$migration"
+          done
+      - name: Build Hub and Provisioner
+        run: dotnet build scaling/WorkflowCore.Scaling.slnx -c Release
+      - name: Verify real-process affinity failover
+        env:
+          WFC_PUSH_FAILOVER_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          WFC_PUSH_FAILOVER_PGPORT: '55432'
+          AFFINITY_SCENARIO: ${{ matrix.scenario }}
+          AFFINITY_MODE: ${{ matrix.affinity }}
+          AFFINITY_GRACEFUL: ${{ matrix.graceful }}
+          AFFINITY_BULK: ${{ matrix.bulk }}
+        shell: pwsh
+        run: |
+          ./scaling/benchmarks/hub-push-failover.ps1 -Scenario $env:AFFINITY_SCENARIO -Affinity $env:AFFINITY_MODE -Graceful:($env:AFFINITY_GRACEFUL -eq 'true') -BulkNativeActivities:($env:AFFINITY_BULK -eq 'true') -Output scaling/benchmarks/results/push-local/affinity-failover
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload failover evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: affinity-failover-${{ matrix.name }}
+          path: scaling/benchmarks/results/push-local/affinity-failover/
+          if-no-files-found: warn

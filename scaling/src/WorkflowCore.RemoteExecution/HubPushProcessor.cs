@@ -215,8 +215,11 @@ internal sealed class HubPushProcessor(
         try
         {
             using var timeout = Deadline(ct);
-            using var response = await client.Http.PostAsJsonAsync(
-                new Uri(connection.Target, Prefix + "sessions"), registration, timeout.Token);
+            using var registrationRequest = new HttpRequestMessage(HttpMethod.Post,
+                new Uri(connection.Target, Prefix + "sessions")) { Content = JsonContent.Create(registration) };
+            if (!string.IsNullOrEmpty(options.TopologyCredential))
+                registrationRequest.Headers.Add("X-WFC-Processor-Topology-Key", options.TopologyCredential);
+            using var response = await client.Http.SendAsync(registrationRequest, timeout.Token);
             response.EnsureSuccessStatusCode();
             session = await response.Content.ReadFromJsonAsync<HubPushOwnerSession>(timeout.Token)
                 ?? throw new InvalidDataException("Missing processor push session");

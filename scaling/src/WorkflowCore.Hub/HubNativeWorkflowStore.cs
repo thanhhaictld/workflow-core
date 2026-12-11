@@ -173,7 +173,7 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
     public async Task<CommitOutcome?> CommitWithRoutingAsync(Guid id, HubNativeCommit request, CancellationToken ct)
     {
         var commitStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-        if(request.ProtocolVersion!=1 || request.TaskId==Guid.Empty || request.Epoch<1 || request.ExpectedRevision<0 ||
+        if(request.ProtocolVersion is not (1 or 2 or 3) || request.TaskId==Guid.Empty || request.Epoch<1 || request.ExpectedRevision<0 ||
            string.IsNullOrWhiteSpace(request.WorkerId) || request.WorkerId.Length>128 ||
            request.Status is not ("Runnable" or "Suspended" or "Complete" or "Terminated") ||
            request.Snapshot.ValueKind!=JsonValueKind.Object || request.Snapshot.GetRawText().Length>4*1024*1024 ||
@@ -185,6 +185,15 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
                a.PointerId.Length>100 || a.StepId<0 || a.Input.ValueKind!=JsonValueKind.Object || a.Input.GetRawText().Length>65536) ||
            request.Timer is { StepId: <0 } || request.Timer?.PointerId.Length>100)
             throw new ArgumentException("Invalid native commit");
+        if (request.Activities.Any(a => a.Affinity is not null) && request.ProtocolVersion < 2)
+            throw new ArgumentException("Required processor affinity needs protocol 2 or later");
+        if (request.Activities.Any(a => a.Affinity?.HasExtendedPolicy == true) && request.ProtocolVersion != 3)
+            throw new ArgumentException("Extended processor affinity needs protocol 3");
+        if (request.ProtocolVersion >= 2 && !HubAffinityRollout.Enabled)
+            throw new InvalidOperationException("Required processor affinity is disabled");
+        if (request.ProtocolVersion == 3 && !HubAffinityRollout.ExtendedEnabled)
+            throw new InvalidOperationException("Extended processor affinity is disabled");
+        foreach (var activity in request.Activities) activity.Affinity?.Validate();
         if (request.ObsoleteDispatches is { } obsolete &&
             (request.ActiveDispatches is null || (obsolete.Length > 0 &&
                 (obsolete.Any(key => string.IsNullOrWhiteSpace(key) || key.Length > 200) ||
@@ -419,7 +428,7 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
                     var task=Guid.NewGuid();
                     await HubRemoteWorkflowStore.InsertActivityAsync(db,tx,task,id,hub,partition,null,route,
                         activity.Input.GetRawText(),ct,activity.PointerId,activity.DispatchKey,
-                        activity.StepId,activity.NotBefore);
+                        activity.StepId,activity.NotBefore,activity.Affinity);
                     await HubRemoteWorkflowStore.JournalAsync(db,tx,id,activity.StepId,task,activity.ActivityType,"ActivityScheduled",
                         JsonSerializer.Serialize(new{executionPointerId=activity.PointerId,activity.DispatchKey}),ct);
                 }
@@ -558,6 +567,12 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
                 step=activity.StepId,
                 payload=activity.Input,
                 due=activity.NotBefore?.ToUniversalTime(),
+                required_region=activity.Affinity?.RequiredRegion,
+                required_node_id=activity.Affinity?.RequiredNodeId,
+                preferred_region=activity.Affinity?.PreferredRegion,
+                preferred_node_id=activity.Affinity?.PreferredNodeId,
+                required_labels=activity.Affinity?.RequiredLabels is { Count: > 0 } labels ? labels : null,
+                fallback_seconds=activity.Affinity?.EffectiveFallbackSeconds,
                 activity_type=activity.ActivityType,
                 journal=new {executionPointerId=activity.PointerId,activity.DispatchKey}
             });
@@ -572,12 +587,17 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
                 INSERT INTO wfc_scale.hub_task
                   (id,hub_id,partition_id,task_type,task_version,workflow_id,
                    workflow_step,payload,execution_pointer_id,dispatch_key,
-                   native_step_id,due_at,admission)
+                   native_step_id,due_at,admission,required_region,required_node_id,
+                   preferred_region,preferred_node_id,required_labels,affinity_fallback_seconds,affinity_fallback_at)
                 SELECT (e.item->>'task_id')::uuid,@hub,@partition,
                    e.item->>'task_type',(e.item->>'task_version')::integer,@id,
                    NULL,e.item->'payload',e.item->>'pointer',e.item->>'dispatch',
                    (e.item->>'step')::integer,
-                   COALESCE((e.item->>'due')::timestamptz,now()),1
+                   COALESCE((e.item->>'due')::timestamptz,now()),1,e.item->>'required_region',e.item->>'required_node_id',
+                   e.item->>'preferred_region',e.item->>'preferred_node_id',NULLIF(e.item->'required_labels','null'::jsonb),
+                   (e.item->>'fallback_seconds')::integer,
+                   CASE WHEN e.item->>'fallback_seconds' IS NOT NULL THEN
+                     GREATEST(now(),(e.item->>'due')::timestamptz)+make_interval(secs=>(e.item->>'fallback_seconds')::integer) END
                 FROM jsonb_array_elements(@data::jsonb) WITH ORDINALITY AS e(item,ord)
                 ORDER BY e.ord
                 """,ct,("id",workflow),("hub",hub),("partition",partition),("data",data));

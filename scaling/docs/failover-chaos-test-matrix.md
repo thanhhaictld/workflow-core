@@ -42,3 +42,38 @@ Each scenario writes an event timeline, old task lease, owner observations, side
 - Real external activity side effects in the window after effect execution and before durable completion; idempotency must be exercised against a downstream service.
 
 Do not interpret a passing suite as proof of exactly-once side effects or a production recovery-time objective.
+
+## Processor affinity (P4)
+
+The dedicated **Hub Processor Affinity Failover** workflow runs the same isolated
+real Hub/processor/SSE harness with opt-in native activity placement. Matrix cases:
+
+| Scenario | Mode | Fault | Native activity insertion |
+| --- | --- | --- | --- |
+| during-execution | required | Hub hard kill | single |
+| during-execution | required | Hub SIGTERM | bulk |
+| worker-during-execution | required | worker hard kill | single |
+| worker-during-execution | required | worker SIGTERM | bulk |
+| worker-during-execution | preferred | worker hard kill, different region/node | bulk |
+
+The provision activity alone is pinned to eastus/node-01 and the authenticated
+network=private label (preferred mode has a 30s fallback). In the preferred
+case the replacement is westus/node-02, uses an independent pool credential,
+and must claim at least one provision task at a new lease epoch after the
+persisted deadline. Both provision tasks must finish with valid durable proof,
+the original fallback deadline must survive recovery, and stale heartbeat,
+side-effect and reservation assertions remain in force. Stale completion and
+failure reports are checked separately in the database tests. Linux
+SIGTERM cases require normal exit, not a forced kill after a timeout.
+
+Run one case after building the scaling solution and migrating PostgreSQL:
+
+```powershell
+pwsh -NoProfile -File scaling/benchmarks/hub-push-failover.ps1 -Scenario worker-during-execution -Affinity preferred -BulkNativeActivities
+```
+
+This is process-level fault injection, not a Kubernetes eviction or real
+cross-region network partition test. PostgreSQL tests separately assert
+competing claims, old owner rejection, required-placement unavailability,
+and stale completion/heartbeat fencing. A passing sample is not evidence
+of exactly-once external side effects or production recovery objectives.

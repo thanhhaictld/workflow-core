@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using WorkflowCore.Hub;
 using WorkflowCore.Hub.Telemetry;
 using WorkflowCore.Provisioner.Host;
 using WorkflowCore.RemoteExecution;
@@ -21,6 +22,18 @@ builder.Services.AddHubWorkflowRuntime(options=>
     {
 
         o.Input(s=>s.TenantId).Output(s=>s.Provisioned).Output(s=>s.WorkspaceId);
+        // Opt-in sample-only policy for the process-level affinity chaos harness.
+        // The golden sample remains unconstrained when this variable is absent.
+        o.Affinity = Environment.GetEnvironmentVariable("WFC_SAMPLE_FAILOVER_AFFINITY") switch
+        {
+            "required" => new HubProcessorAffinity("eastus", "node-01")
+                { RequiredLabels = new Dictionary<string,string> { ["network"] = "private" } },
+            "preferred" => new HubProcessorAffinity
+                { PreferredRegion = "eastus", PreferredNodeId = "node-01", FallbackAfterSeconds = 30,
+                  RequiredLabels = new Dictionary<string,string> { ["network"] = "private" } },
+            null or "" => null,
+            _ => throw new InvalidOperationException("Unknown sample affinity mode")
+        };
     })
     .AddActivity<ConfigureTenantAccess>("onboarding","configure-tenant-access",4,o=>o.Input(s=>s.TenantId).Output(s=>s.AccessConfigured))
     .AddActivity<SendWelcome>("onboarding","send-welcome",3,o=>o.Input(s=>s.TenantId).Output(s=>s.WelcomeSent))

@@ -429,14 +429,17 @@ public sealed class HubRemoteWorkflowStore(HubTaskStore tasks, HubDefinitionStor
     internal static async Task InsertActivityAsync(NpgsqlConnection db,NpgsqlTransaction tx,
         Guid taskId,Guid workflow,string hub,int partition,int? step,HubTaskRoute route,
         string payload,CancellationToken ct,string? executionPointerId=null,
-        string? dispatchKey=null,int? nativeStepId=null,DateTime? notBefore=null)
+        string? dispatchKey=null,int? nativeStepId=null,DateTime? notBefore=null,HubProcessorAffinity? affinity=null)
     {
         await using(var insert=new NpgsqlCommand("""
             INSERT INTO wfc_scale.hub_task
             (id,hub_id,partition_id,task_type,task_version,workflow_id,
-             workflow_step,payload,execution_pointer_id,dispatch_key,native_step_id,due_at,admission)
+             workflow_step,payload,execution_pointer_id,dispatch_key,native_step_id,due_at,admission,required_region,required_node_id,
+             preferred_region,preferred_node_id,required_labels,affinity_fallback_seconds,affinity_fallback_at)
             VALUES (@id,@hub,@partition,@type,@version,@workflow,@step,@payload,
-                    @pointer,@dispatch,@nativeStep,COALESCE(@due::timestamptz,now()),1)
+                    @pointer,@dispatch,@nativeStep,COALESCE(@due::timestamptz,now()),1,@region,@node,
+                    @preferredRegion,@preferredNode,@requiredLabels,@fallbackSeconds,
+                    CASE WHEN @fallbackSeconds IS NOT NULL THEN GREATEST(now(),@due::timestamptz)+make_interval(secs=>@fallbackSeconds) END)
             """,db,tx))
         {
             insert.Parameters.AddWithValue("id",taskId);
@@ -451,6 +454,9 @@ public sealed class HubRemoteWorkflowStore(HubTaskStore tasks, HubDefinitionStor
             insert.Parameters.Add("dispatch",NpgsqlDbType.Text).Value=(object?)dispatchKey??DBNull.Value;
             insert.Parameters.Add("nativeStep",NpgsqlDbType.Integer).Value=(object?)nativeStepId??DBNull.Value;
             insert.Parameters.Add("due",NpgsqlDbType.TimestampTz).Value=(object?)notBefore?.ToUniversalTime()??DBNull.Value;
+            insert.Parameters.Add("region",NpgsqlDbType.Text).Value=(object?)affinity?.RequiredRegion??DBNull.Value;
+            insert.Parameters.Add("node",NpgsqlDbType.Text).Value=(object?)affinity?.RequiredNodeId??DBNull.Value;
+            HubTaskStore.AddExtendedAffinityParameters(insert, affinity);
             await insert.ExecuteNonQueryAsync(ct);
         }
     }
