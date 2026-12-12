@@ -91,7 +91,7 @@ namespace WorkflowCore.Services
 
             lock (_instances)
             {
-                return _instances.Where(x => ids.Contains(x.Id));
+                return _instances.Where(x => ids.Contains(x.Id)).ToList();
             }
         }
 
@@ -141,7 +141,8 @@ namespace WorkflowCore.Services
             lock (_subscriptions)
             {
                 return _subscriptions
-                    .Where(x => x.EventName == eventName && x.EventKey == eventKey && x.SubscribeAsOf <= asOf);
+                    .Where(x => x.EventName == eventName && x.EventKey == eventKey && x.SubscribeAsOf <= asOf)
+                    .ToList();
             }
         }
 

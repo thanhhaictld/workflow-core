@@ -142,6 +142,12 @@ jobs:
           docker compose -f scaling/compose.monitor.yaml config --quiet
       - name: Bootstrap complete local stack
         run: pwsh -NoProfile -File scripts/dev.ps1 bootstrap
+      - name: Verify notification behavior on the development schema
+        env:
+          WFC_TEST_PG: Host=127.0.0.1;Port=55432;Database=workflow;Username=workflow;Password=workflow_dev_only
+        run: >-
+          dotnet test scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests -c Release
+          --filter FullyQualifiedName~LegacyTaskIdSessionSettingCannotReenablePerTaskNotifications
       - name: Run dedicated worker and test sample onboarding end-to-end
         shell: bash
         env:

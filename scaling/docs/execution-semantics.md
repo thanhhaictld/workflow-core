@@ -77,6 +77,7 @@ sequenceDiagram
     else Subscriptions exist
       loop For each subscription
         E->>DB: Acquire workflow gate
+        E->>DB: Recheck subscription eligibility
         E->>DB: In transaction: delivery marker + pointer activation
         E->>DB: Remove subscription + insert workflow work
       end
@@ -89,6 +90,12 @@ On creation of a `WaitFor` subscription, `ExecuteWorkflowAsync` scans
 unprocessed stored signals matching event name/key and subscription start time,
 and inserts replay work with a per-event/per-subscription dedupe key.
 `signal_delivery` deduplicates actual application to each subscription.
+The engine rechecks each subscription under the workflow gate. Subscriptions
+with a pointer ID wake that pointer alone. For legacy subscriptions without
+an ID, the engine matches the step, event name, and key and preserves explicit
+pointer bindings. If legacy waits at the same step have different cutoffs, a signal
+can wake them only when it meets every unresolved wait's cutoff. The engine
+retains a signal until at least one subscriber consumes it.
 
 The event consumer implements an earlier-signal check and defers when an
 older eligible signal is still pending. This includes a **hard-coded

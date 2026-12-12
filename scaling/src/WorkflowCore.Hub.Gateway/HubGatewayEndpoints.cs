@@ -600,12 +600,11 @@ public static class HubGatewayEndpoints
             else
             {
                 var remoteActivity = await remote.IsRemoteActivityAsync(id, ct);
-                var managed = !remoteActivity && await store.IsManagedWorkflowStepAsync(id, ct);
-                var nativeActivity = await native.IsActivityAsync(id, ct);
-                var kind = nativeActivity ? HubCompletionKind.Native
-                    : remoteActivity ? HubCompletionKind.Remote
-                    : managed ? HubCompletionKind.Managed : HubCompletionKind.Standalone;
-                route = new HubCompletionRoute(string.Empty, kind);
+                var kind = remoteActivity ? HubCompletionKind.Remote
+                    : await store.GetLegacyCompletionKindAsync(id, ct);
+                if (kind is not null and not HubCompletionKind.Processor && await native.IsActivityAsync(id, ct))
+                    kind = HubCompletionKind.Native;
+                route = kind is { } resolved ? new HubCompletionRoute(string.Empty, resolved) : null;
             }
             completionSpan?.AddEvent(new ActivityEvent("completion.route.resolved",
                 tags: new ActivityTagsCollection {
@@ -614,6 +613,8 @@ public static class HubGatewayEndpoints
                     { "route.optimized", fastPath } }));
             if (route is null)
                 return Results.Conflict(new { error = "Task is stale or lease expired" });
+            if (route.Kind == HubCompletionKind.Processor)
+                return Results.Conflict(new { error = "Workflow processor tasks require a workflow commit" });
             var done = route.Kind switch
             {
                 HubCompletionKind.Native => await native.CompleteActivityAsync(

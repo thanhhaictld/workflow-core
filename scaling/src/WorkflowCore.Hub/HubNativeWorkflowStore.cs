@@ -189,10 +189,6 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
             throw new ArgumentException("Required processor affinity needs protocol 2 or later");
         if (request.Activities.Any(a => a.Affinity?.HasExtendedPolicy == true) && request.ProtocolVersion != 3)
             throw new ArgumentException("Extended processor affinity needs protocol 3");
-        if (request.ProtocolVersion >= 2 && !HubAffinityRollout.Enabled)
-            throw new InvalidOperationException("Required processor affinity is disabled");
-        if (request.ProtocolVersion == 3 && !HubAffinityRollout.ExtendedEnabled)
-            throw new InvalidOperationException("Extended processor affinity is disabled");
         foreach (var activity in request.Activities) activity.Affinity?.Validate();
         if (request.ObsoleteDispatches is { } obsolete &&
             (request.ActiveDispatches is null || (obsolete.Length > 0 &&
@@ -296,6 +292,11 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
         }
         // A status change invalidates in-flight snapshots by incrementing revision.
         if(status is "Complete" or "Terminated")return null;
+        // Rollout flags gate new effects. An exact receipt remains valid after rollback.
+        if (request.ProtocolVersion >= 2 && !HubAffinityRollout.Enabled)
+            throw new InvalidOperationException("Required processor affinity is disabled");
+        if (request.ProtocolVersion == 3 && !HubAffinityRollout.ExtendedEnabled)
+            throw new InvalidOperationException("Extended processor affinity is disabled");
         var routes = new Dictionary<(string Activity, int Version), HubTaskRoute>();
         var dispatchKeys=request.Activities.Select(activity=>activity.DispatchKey)
             .Distinct(StringComparer.Ordinal).ToArray();
@@ -434,7 +435,7 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
                 }
             }
             if (!SkipEmptySubscriptionSql || request.Subscriptions.Length > 0)
-                await MatchEvents(db,tx,id,hub,ct);
+                await MatchEventsAsync(db,tx,id,hub,ct);
         }
         await Execute(db,tx,"""
             WITH cancelled AS (
@@ -612,19 +613,22 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
         }
     }
 
-    internal static async Task WakeAsync(NpgsqlConnection db,NpgsqlTransaction tx,Guid id,string hub,int partition,CancellationToken ct)
+    internal static async Task WakeAsync(NpgsqlConnection db,NpgsqlTransaction tx,Guid id,string hub,int partition,CancellationToken ct,
+        bool onlyWithPendingInbox=false)
     {
         await Execute(db,tx,"""
             INSERT INTO wfc_scale.hub_task(id,hub_id,partition_id,task_type,task_version,workflow_id,payload,admission)
             SELECT @task,@hub,@partition,'__native_workflow__',1,@id,'{}'::jsonb,1
             FROM wfc_scale.hub_workflow WHERE id=@id AND native_status='Runnable'
+              AND (NOT @pending_only OR EXISTS(SELECT 1 FROM wfc_scale.hub_native_inbox
+                  WHERE workflow_id=@id AND NOT consumed))
             ON CONFLICT DO NOTHING
-            """,ct,("task",Guid.NewGuid()),("hub",hub),("partition",partition),("id",id));
+            """,ct,("task",Guid.NewGuid()),("hub",hub),("partition",partition),("id",id),("pending_only",onlyWithPendingInbox));
     }
 
-    private static async Task MatchEvents(NpgsqlConnection db,NpgsqlTransaction tx,Guid id,string hub,CancellationToken ct)
+    private static async Task<int> MatchEventsAsync(NpgsqlConnection db,NpgsqlTransaction tx,Guid id,string hub,CancellationToken ct)
     {
-        await Execute(db,tx,"""
+        await using var cmd=Command(db,tx,"""
             INSERT INTO wfc_scale.hub_native_inbox(workflow_id,pointer_id,kind,source_key,payload)
             SELECT s.workflow_id,s.pointer_id,'Event',e.id::text,e.data
             FROM wfc_scale.hub_native_subscription s
@@ -640,7 +644,8 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
               AND NOT EXISTS(SELECT 1 FROM wfc_scale.hub_native_inbox i
                   WHERE i.workflow_id=s.workflow_id AND i.pointer_id=s.pointer_id AND i.kind='Event' AND NOT i.consumed)
             ON CONFLICT DO NOTHING
-            """,ct,("hub",hub),("id",id));
+            """,("hub",hub),("id",id));
+        return await cmd.ExecuteNonQueryAsync(ct);
     }
 
     public async Task PublishEventAsync(string hub,HubNativeEvent request,CancellationToken ct)
@@ -679,8 +684,8 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
         }
         foreach(var workflow in workflows)
         {
-            await MatchEvents(db,tx,workflow.Id,hub,ct);
-            await WakeAsync(db,tx,workflow.Id,hub,workflow.Partition,ct);
+            var matched=await MatchEventsAsync(db,tx,workflow.Id,hub,ct);
+            await WakeAsync(db,tx,workflow.Id,hub,workflow.Partition,ct,onlyWithPendingInbox:matched==0);
         }
         await tx.CommitAsync(ct);
     }
@@ -737,7 +742,7 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
             {
                 var result=await cmd.ExecuteScalarAsync(ct);if(result is not int value)continue;partition=value;
             }
-            await MatchEvents(db,tx,candidate.Id,candidate.Hub,ct);
+            await MatchEventsAsync(db,tx,candidate.Id,candidate.Hub,ct);
             await Execute(db,tx,"""
                 INSERT INTO wfc_scale.hub_native_inbox(workflow_id,pointer_id,kind,source_key,payload)
                 SELECT workflow_id,execution_pointer_id,'Activity',dispatch_key,
@@ -747,7 +752,7 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
                   AND last_error IS DISTINCT FROM 'Native pointer cancelled'
                 ON CONFLICT DO NOTHING
                 """,ct,("id",candidate.Id));
-            await WakeAsync(db,tx,candidate.Id,candidate.Hub,partition,ct);
+            await WakeAsync(db,tx,candidate.Id,candidate.Hub,partition,ct,onlyWithPendingInbox:true);
             await tx.CommitAsync(ct);
         }
     }
@@ -926,6 +931,7 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
             INSERT INTO wfc_scale.hub_native_status_request(workflow_id,request_key,status) VALUES(@id,@key,@status);
             UPDATE wfc_scale.hub_workflow SET native_status=@status,revision=revision+1,updated_at=now(),
               state=CASE WHEN @status='Terminated' THEN 3 ELSE 1 END,
+              last_error=CASE WHEN @status='Runnable' THEN NULL ELSE last_error END,
               completed_at=CASE WHEN @status='Terminated' THEN now() ELSE NULL END WHERE id=@id;
             UPDATE wfc_scale.hub_task SET state=3,owner=NULL,lease_until=NULL,last_error='Workflow status changed'
             WHERE workflow_id=@id AND task_type='__native_workflow__' AND state IN (0,1)

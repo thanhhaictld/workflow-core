@@ -113,7 +113,7 @@ public sealed class HubRemoteWorkflowStore(HubTaskStore tasks, HubDefinitionStor
             SELECT 1 FROM wfc_scale.hub_task t
             JOIN wfc_scale.hub_workflow w ON w.id=t.workflow_id
             WHERE t.id=@id AND w.execution_mode='remote'
-              AND t.workflow_step IS NOT NULL AND t.task_type<>'__workflow__'
+              AND t.workflow_step IS NOT NULL AND t.task_type NOT IN ('__workflow__','__native_workflow__')
             """);
         cmd.Parameters.AddWithValue("id",taskId);
         return await cmd.ExecuteScalarAsync(ct) is not null;

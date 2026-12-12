@@ -83,14 +83,23 @@ middleware, and error handlers without changing upstream source.
 
 ## Recover durable progression
 
-One executor iteration produces a protocol-v1 commit containing the snapshot,
+One executor iteration produces a native commit containing the snapshot,
 consumed inbox IDs, event subscriptions, live activity identities, dispatches,
 next wake deadline, and history. Hub commits all effects and acknowledges the task
 in one transaction. Worker identity, lease epoch, an unexpired lease, and expected
 workflow revision fence the commit. Identical replays return the original
 acknowledgement, even after later progress.
+This also applies to exact protocol 2 and 3 retries after an operator disables
+new affinity submissions. A changed request, owner or lease epoch cannot reuse
+the receipt.
 The initial task persists the genesis pointer before executing a user step.
 Ordinary step retries therefore retain the pointer identity after a lost commit.
+
+Send `__native_workflow__` results to `/api/hub/workflows/{id}/native-commits`
+and sequential `__workflow__` results to `/api/hub/workflows/{id}/transitions`.
+The activity endpoint `/api/hub/tasks/{id}/complete` returns HTTP 409 for
+either processor task and leaves the lease available for the correct endpoint
+until its deadline.
 
 Activity completion writes an inbox result without changing the snapshot revision.
 An event arriving during execution cannot invalidate or erase a result. After
@@ -103,6 +112,9 @@ Each pointer receives a source event once. Repeated waits can consume later even
 Parallel pointers have separate subscriptions and dispatch identities.
 The embedded scheduler reconciles future-effective events and exhausted activity
 transport attempts. Sleep and retry deadlines use durable Hub timers.
+Publishing a future event alone does not schedule a processor turn. The scheduler
+matches it once it becomes due. Both native and sequential timer firings contribute
+to the fired counter and lag histogram after the transaction commits.
 
 Suspension retains dispatch intent and inbox results. Claims pause until resume.
 Pointer cancellation fences outstanding activity leases and releases permits.
@@ -118,6 +130,43 @@ expiry. Completion transport retries resend the frozen result until acknowledged
 fenced, or cancelled. They do not rerun a successful body while retaining its lease.
 Business failures enter the inbox and are thrown inside native execution, leaving
 `.OnError(...)`, retries, suspension, and compensation authoritative.
+
+### Processor retry exhaustion
+
+When the last processor attempt fails or its lease expires, the Hub marks the
+task dead and records `WorkflowTaskExhausted` in the same transaction. A native
+workflow becomes `Suspended` and retains its snapshot and unread inbox. A
+sequential remote workflow becomes `Failed`. The journal includes the task
+identity, attempt count, epoch and failure reason. Activity retries continue to
+use their own delivery and workflow error handling.
+
+For a suspended native run, inspect the last error and history, correct the
+cause and reconcile uncertain external effects. Resume through the native
+status API with `Runnable` and a fresh idempotency key. Retry that same command
+with the same key if its response is lost.
+
+Upgrading leaves previously dead processor tasks unchanged. To investigate an
+older active run, set the psql variable `workflow_id` to its UUID and inspect
+the following read-only result alongside its history.
+
+```sql
+SELECT w.execution_mode, w.revision, w.native_status, w.waiting_for,
+       t.id, t.task_type, t.state, t.attempts, t.max_attempts,
+       t.request_key, t.last_error, t.updated_at
+FROM wfc_scale.hub_workflow w
+JOIN wfc_scale.hub_task t ON t.workflow_id = w.id AND t.hub_id = w.hub_id
+WHERE w.id = :'workflow_id'::uuid AND w.state IN (0, 1)
+  AND t.task_type IN ('__workflow__', '__native_workflow__')
+ORDER BY t.sequence DESC
+LIMIT 10;
+```
+
+For a sequential run, verify the most recent dead processor task has exhausted
+its attempts, its key matches `wf:<workflow UUID without hyphens>:r:<current revision>`,
+and the run has no pending wait or newer work. Older native processor tasks
+lack a revision key. Check for status changes, cancellation, subsequent commits
+and outstanding work before considering manual recovery. A dead task alone
+does not establish that a run is stuck.
 
 External effects remain at least once. `__hubContext.dispatchKey` and the pointer
 ID stay stable across transport retries and lease takeover. Use these identities

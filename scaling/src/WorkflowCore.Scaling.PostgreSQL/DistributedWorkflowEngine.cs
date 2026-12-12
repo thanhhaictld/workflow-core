@@ -338,6 +338,13 @@ public sealed class DistributedWorkflowEngine
                      SELECT 1 FROM wfc."Subscription" s
                      WHERE s."EventName" = e.event_name AND s."EventKey" = e.event_key
                        AND s."SubscribeAsOf" <= e.effective_at
+                       AND (NULLIF(s."ExecutionPointerId", '') IS NOT NULL OR NOT EXISTS (
+                         SELECT 1 FROM wfc."Subscription" newer
+                         WHERE newer."WorkflowId" = s."WorkflowId" AND newer."StepId" = s."StepId"
+                           AND newer."EventName" = s."EventName" AND newer."EventKey" = s."EventKey"
+                           AND NULLIF(newer."ExecutionPointerId", '') IS NULL
+                           AND newer."SubscribeAsOf" > e.effective_at
+                       ))
                   )
                 ORDER BY e.effective_at, e.id LIMIT 1
                 """).FirstOrDefaultAsync(ct);
@@ -365,39 +372,64 @@ public sealed class DistributedWorkflowEngine
                     WHERE event_id = {work.ItemId} AND subscription_id = {sub.SubscriptionId}
                     """).AnyAsync(ct);
                 if (already) continue;
+                var matching = db.Set<PersistedSubscription>().Where(s => s.WorkflowId == sub.WorkflowId &&
+                    s.EventName == name && s.EventKey == key);
+                var subscription = await matching.AsTracking().SingleOrDefaultAsync(s =>
+                    s.SubscriptionId == sub.SubscriptionId && s.SubscribeAsOf <= effective, ct);
+                if (subscription is null) continue;
+
+                HashSet<string>? explicitlySubscribedPointers = null;
+                if (string.IsNullOrEmpty(subscription.ExecutionPointerId))
+                {
+                    var siblings = await matching.AsNoTracking().ToListAsync(ct);
+                    // Legacy subscriptions identify the step but not a particular pointer.
+                    // Different cutoffs at the same step cannot be mapped to individual waits.
+                    if (siblings.Any(s => s.StepId == subscription.StepId &&
+                        string.IsNullOrEmpty(s.ExecutionPointerId) && s.SubscribeAsOf > effective))
+                        continue;
+                    explicitlySubscribedPointers = siblings.Where(s => !string.IsNullOrEmpty(s.ExecutionPointerId))
+                        .Select(s => s.ExecutionPointerId).ToHashSet();
+                }
+                var stored = await LoadTrackedAsync(db, id, ct);
+                var workflow = stored?.ToWorkflowInstance(_serializer);
+                var pointers = workflow is null || workflow.Status is WorkflowStatus.Complete or WorkflowStatus.Terminated
+                    ? [] : workflow.ExecutionPointers.Where(p => !p.EventPublished && p.EndTime is null &&
+                        (explicitlySubscribedPointers is null
+                            ? p.Id == subscription.ExecutionPointerId
+                            : p.StepId == subscription.StepId && p.EventName == name && p.EventKey == key &&
+                                !explicitlySubscribedPointers.Contains(p.Id))).ToList();
+                if (pointers.Count == 0)
+                {
+                    // An obsolete subscription must not block later signals or advance the workflow revision.
+                    await RemoveStaleSubscriptionAsync(db, fence, subscription, ct);
+                    await tx.CommitAsync(ct);
+                    continue;
+                }
                 if (!await AdvanceFenceAsync(db, fence, ct))
                     throw new InvalidOperationException("Event delivery lost workflow fence");
-                var stored = await LoadTrackedAsync(db, id, ct);
-                if (stored is null) throw new InvalidOperationException("Workflow missing on event delivery");
-                var workflow = stored.ToWorkflowInstance(_serializer);
                 var data = JsonConvert.DeserializeObject(payload, _serializer);
-                foreach (var pointer in workflow.ExecutionPointers.Where(p =>
-                    (p.Id == sub.ExecutionPointerId || (p.EventName == name && p.EventKey == key))
-                    && !p.EventPublished && p.EndTime == null))
+                foreach (var pointer in pointers)
                 {
                     pointer.EventData = data;
                     pointer.EventPublished = true;
                     pointer.Active = true;
                 }
-                workflow.NextExecution = 0;
+                workflow!.NextExecution = 0;
                 workflow.ToPersistable(_serializer, stored);
-                var subscription = await db.Set<PersistedSubscription>().AsTracking()
-                    .SingleOrDefaultAsync(s => s.SubscriptionId == sub.SubscriptionId, ct);
-                if (subscription is not null)
-                    db.Set<PersistedSubscription>().Remove(subscription);
+                db.Set<PersistedSubscription>().Remove(subscription);
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
                     INSERT INTO wfc_scale.signal_delivery(event_id,subscription_id)
-                    VALUES ({work.ItemId},{sub.SubscriptionId})
+                    VALUES ({work.ItemId},{subscription.SubscriptionId})
                     ON CONFLICT DO NOTHING
                     """, ct);
                 await InsertWorkAsync(db, "workflow", id,
                     $"wf:{id}:{fence.Revision + 1}", DateTime.UtcNow, ct);
                 await ExecutionHistoryStore.AppendInTransactionAsync(db,
                     new ExecutionHistoryEvent(id, "SignalDelivered", work.Id,
-                        sub.ExecutionPointerId, sub.StepId, Revision: fence.Revision + 1,
+                        subscription.ExecutionPointerId, subscription.StepId, Revision: fence.Revision + 1,
                         Details: ExecutionHistoryEvent.Json(new
                         {
-                            eventId = work.ItemId, subscriptionId = sub.SubscriptionId
+                            eventId = work.ItemId, subscriptionId = subscription.SubscriptionId
                         })), ct);
                 await db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
@@ -414,13 +446,28 @@ public sealed class DistributedWorkflowEngine
                 UPDATE wfc_scale.signal_event
                 SET processed = true
                 WHERE id = {work.ItemId}
-                  AND (EXISTS (SELECT 1 FROM wfc_scale.signal_delivery WHERE event_id = {work.ItemId})
-                       OR {subscriptions.Count} > 0)
+                  AND EXISTS (SELECT 1 FROM wfc_scale.signal_delivery WHERE event_id = {work.ItemId})
                 """, ct);
             if (!await AckAsync(db, work, owner, ct))
                 throw new InvalidOperationException("Event queue lease expired");
             await tx.CommitAsync(ct);
         }
+    }
+
+    private static async Task RemoveStaleSubscriptionAsync(PostgresContext db, WorkflowFence fence,
+        PersistedSubscription subscription, CancellationToken ct)
+    {
+        var ownsGate = await db.Database.SqlQuery<int>($"""
+            SELECT 1 AS "Value" FROM wfc_scale.workflow_gate
+            WHERE workflow_id = {fence.WorkflowId} AND owner = {fence.Owner}
+              AND epoch = {fence.Epoch} AND revision = {fence.Revision}
+              AND lease_until > clock_timestamp()
+            FOR UPDATE
+            """).AnyAsync(ct);
+        if (!ownsGate)
+            throw new InvalidOperationException("Event delivery lost workflow fence");
+        db.Set<PersistedSubscription>().Remove(subscription);
+        await db.SaveChangesAsync(ct);
     }
 
     private static string Fingerprint(params string?[] fields)
