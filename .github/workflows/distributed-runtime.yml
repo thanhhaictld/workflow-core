@@ -23,6 +23,23 @@ on:
   workflow_dispatch:
 
 jobs:
+  heartbeat-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Validate processor lease renewal and cancellation
+        run: |
+          dotnet test scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release --filter 'FullyQualifiedName~HubWorkerHeartbeatTests' --logger "console;verbosity=normal" --logger "trx;LogFileName=heartbeat.trx" --results-directory artifacts/heartbeat
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: processor-heartbeat-regression
+          path: artifacts/heartbeat/
+
   distributed-tests:
     runs-on: ubuntu-latest
     services:
