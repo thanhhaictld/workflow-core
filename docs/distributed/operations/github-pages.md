@@ -20,8 +20,8 @@ CairoSVG requires Cairo on some local platforms. The generated golden topology a
 ## Publish
 
 1. Set repository Settings → Pages → Source to GitHub Actions.
-2. Open a documentation PR to master. The docs workflow builds, checks navigation and links, verifies the actual PNG references and the remaining Mermaid control.
-3. Merge only after required checks. The master push runs the build and deploy jobs.
+2. Open a documentation PR to `master`. The **Documentation validation** workflow builds the site, checks navigation and links, and verifies PNG and Mermaid output.
+3. Merge after the required checks pass. The **Documentation (GitHub Pages)** workflow builds and deploys on pushes to `master` that affect the docs. To publish manually, select `master` when dispatching the workflow.
 4. Confirm the deployment succeeded, then open [the published site](https://thanhhaictld.github.io/workflow-core/).
 
 The [golden runtime CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47668157066) is separate from documentation deployment. Keep current guides aligned with the validated branch and canonical profile. Preserve historical reports in scaling/docs and link them from the engineering archive.
