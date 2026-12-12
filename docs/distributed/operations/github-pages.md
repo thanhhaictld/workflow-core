@@ -1,6 +1,6 @@
 # Publish and maintain the golden documentation
 
-The GitHub Pages website uses MkDocs Material. The Distributed Hub track describes the validated runtime on `experiment/distributed-connectivity`; the original engine track documents upstream embedded Workflow Core. The publishing branch is master. A docs-only merge does not promote runtime code.
+The GitHub Pages website uses MkDocs Material. The Distributed Hub track describes the validated runtime on `experiment/distributed-connectivity`; the original engine track documents upstream embedded Workflow Core. The publishing branch is master. Separately qualified master-only features such as [processor affinity](../architecture/processor-affinity.md) are explicitly labelled rather than presented as golden gRPC capabilities. A docs-only merge does not promote runtime code.
 
 ## Build and preview
 

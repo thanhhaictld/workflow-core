@@ -25,6 +25,10 @@ A worker connects to one public endpoint. The Hub routes local matching directly
 
 See [matching and leases](matching-and-leases.md) and [direct continuation](fast-path.md) for the exact semantics. The diagram is a conceptual sequence; eligibility may lead to the ordinary wake/claim path instead.
 
+## Processor affinity (master / SSE)
+
+The separately implemented master runtime supports required and preferred processor placement, durable fallback and authenticated labels. See [Processor affinity](processor-affinity.md) for the master/SSE contracts and qualification. This feature is not yet part of the golden gRPC/direct-continuation path shown above.
+
 ## Durable timers and events
 
 ```mermaid

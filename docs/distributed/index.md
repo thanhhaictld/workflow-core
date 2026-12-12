@@ -30,6 +30,7 @@ Two Hubs, four matching partitions, four or sixteen processors (8 workflow and 8
 | Understand execution, matching and fencing | [Architecture](architecture/index.md) |
 | Understand why the fast path reduces round trips | [Fast-path continuation](architecture/fast-path.md) |
 | Connect workers outside the private network | [Connectivity](architecture/connectivity.md) |
+| Route activities by region, node or labels (master / SSE) | [Processor affinity](architecture/processor-affinity.md) |
 | Deploy, monitor and diagnose | [Operations](operations/deployment.md) |
 | Recover from crashes and graceful shutdown | [Failover](operations/failover.md) |
 | Measure throughput and latency | [Benchmark worksheet](tutorials/benchmark-worksheet.md) |

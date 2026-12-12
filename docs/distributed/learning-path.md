@@ -18,6 +18,8 @@ Checkpoint: 100/100 workflows complete with the durable audit, and the gRPC/dire
 4. [Batching](tutorials/day-2-batching.md) and [benchmark worksheet](tutorials/benchmark-worksheet.md): run matched workloads, including fast path on/off and owner-directed controls.
 5. [PostgreSQL topology](tutorials/day-2-postgresql.md): distinguish Hub HA from database HA and independent database sharding.
 
+Optional follow-up on the separate master/SSE runtime: [Processor affinity](architecture/processor-affinity.md) covers placement policy, credential-bound topology and fallback. It is not a prerequisite for the golden gRPC lab.
+
 Checkpoint: explain durable fencing, reproduce the golden benchmark and use evidence to decide whether a change is an improvement.
 
 Next: [deployment](operations/deployment.md), [configuration](reference/configuration.md), [troubleshooting](reference/troubleshooting.md) and the [engineering archive](reference/engineering-archive.md).
