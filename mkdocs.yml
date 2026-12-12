@@ -63,6 +63,7 @@ nav:
       - Architecture:
           - Runtime overview: distributed/architecture/index.md
           - Matching, leasing and gRPC: distributed/architecture/matching-and-leases.md
+          - Processor affinity (master / SSE): distributed/architecture/processor-affinity.md
           - Direct continuation (fast path): distributed/architecture/fast-path.md
           - Distributed connectivity and mTLS: distributed/architecture/connectivity.md
       - Operations:

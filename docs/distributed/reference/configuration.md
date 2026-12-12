@@ -68,6 +68,21 @@ The trusted-owner list in golden.mk is retained for owner-directed controls. The
 | `WFC_HUB_WORKER_TOKEN`, `WFC_HUB_PEER_TOKEN` | distinct lab credentials |
 | `WFC_PG` | Hub only; never processor |
 
+## Processor affinity (master / SSE only)
+
+These settings belong to the master implementation, not the golden launch profile above. Apply migrations 041–043 and upgrade all admitting Hubs before enabling submissions. See the [processor affinity guide](../architecture/processor-affinity.md) for credential configuration, API examples and mixed-version limits.
+
+| Setting | Scope / default |
+| --- | --- |
+| `WFC_HUB_PROCESSOR_AFFINITY_ENABLED` | Hub; off by default |
+| `WFC_HUB_EXTENDED_AFFINITY_ENABLED` | Hub; off by default; requires first flag |
+| `WFC_HUB_PROCESSOR_TOPOLOGY_CREDENTIALS` | Hub; JSON digest-to-topology map |
+| `WFC_PROCESSOR_REGION` | Processor; optional region |
+| `WFC_PROCESSOR_NODE_ID` | Processor; region-scoped node |
+| `WFC_PROCESSOR_ZONE` | Processor; optional descriptive zone |
+| `WFC_PROCESSOR_LABELS` | Processor; JSON object, max eight pairs |
+| `WFC_PROCESSOR_TOPOLOGY_KEY` | Processor; secret, inject securely |
+
 ## Launcher and benchmark
 
 | Setting / command | Value |

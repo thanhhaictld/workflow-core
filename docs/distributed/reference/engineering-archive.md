@@ -20,6 +20,7 @@ The following is a curated map of the authoritative repository sources. Older in
 | PostgreSQL CPU and query analysis | [sql-cpu-statement-investigation.md](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/docs/sql-cpu-statement-investigation.md) |
 | Monitoring and dashboards | [operations-dashboard.md](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/docs/operations-dashboard.md) |
 | Production security/readiness | [production-readiness.md](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/docs/production-readiness.md) |
+| Processor affinity P0–P6 (master/SSE) | [processor-affinity.md](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/docs/processor-affinity.md) · [Pages guide](../architecture/processor-affinity.md) |
 | All historical docs, investigations and diagrams | [scaling/docs/ directory](https://github.com/thanhhaictld/workflow-core/tree/experiment/distributed-connectivity/scaling/docs) |
 
 **Contribution guideline:** Put narrative, maintained product documentation in `docs/distributed/`, where it is searchable and navigable on GitHub Pages. Put raw benchmark evidence, dated investigations and working RFCs in `scaling/docs/`; link to them from a curated website page when relevant. Update both the page and the corresponding navigation entry in `mkdocs.yml`.
