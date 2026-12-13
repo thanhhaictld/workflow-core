@@ -275,9 +275,11 @@ public static class HubGatewayEndpoints
         });
 
         routes.MapGet("/workflows/{id:guid}", async (Guid id,
-            HubWorkflowStore workflows, CancellationToken ct) =>
+            HubWorkflowStore workflows, HttpContext context, CancellationToken ct) =>
         {
-            var workflow = await workflows.GetAsync(id, ct);
+            var scope = HubTenantIsolation.ResourceScope(context);
+            var workflow = scope is null ? await workflows.GetAsync(id, ct)
+                : await workflows.GetForHubAsync(scope, id, ct);
             return workflow is null ? Results.NotFound() : Results.Ok(workflow);
         });
         routes.MapGet("/workflows/{id:guid}/history", async (Guid id,
@@ -392,9 +394,11 @@ public static class HubGatewayEndpoints
             catch (InvalidOperationException ex) { return Results.Conflict(new { error = ex.Message }); }
         });
         routes.MapGet("/tasks/{id:guid}", async (Guid id,
-            HubTaskStore store, CancellationToken ct) =>
+            HubTaskStore store, HttpContext context, CancellationToken ct) =>
         {
-            var task = await store.GetAsync(id, ct);
+            var scope = HubTenantIsolation.ResourceScope(context);
+            var task = scope is null ? await store.GetAsync(id, ct)
+                : await store.GetForHubAsync(scope, id, ct);
             return task is null ? Results.NotFound() : Results.Ok(task);
         });
 
