@@ -1214,6 +1214,23 @@ public sealed class HubTaskStore : IAsyncDisposable
         return await cmd.ExecuteScalarAsync(ct) as string;
     }
 
+    public async Task<bool> HasActiveWorkflowLeaseAsync(Guid id, string hub,
+        string ownerPrefix, CancellationToken ct)
+    {
+        await using var cmd = _dataSource.CreateCommand("""
+            SELECT EXISTS (
+                SELECT 1 FROM wfc_scale.hub_task
+                WHERE workflow_id=@id AND hub_id=@hub
+                  AND task_type IN ('__workflow__','__native_workflow__')
+                  AND state=1 AND lease_until>clock_timestamp()
+                  AND starts_with(owner,@prefix))
+            """);
+        cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.AddWithValue("hub", hub);
+        cmd.Parameters.AddWithValue("prefix", ownerPrefix);
+        return await cmd.ExecuteScalarAsync(ct) is true;
+    }
+
     public async Task<HubTaskStatus?> GetAsync(Guid id, CancellationToken ct)
     {
         await using var cmd = _dataSource.CreateCommand("""
