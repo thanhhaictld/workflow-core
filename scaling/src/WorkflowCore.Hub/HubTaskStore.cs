@@ -1202,6 +1202,25 @@ public sealed class HubTaskStore : IAsyncDisposable
         return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 1;
     }
 
+    /// <summary>Refuse tenant traffic before the scope-integrity cutover is installed.</summary>
+    public async Task EnsureTenantIsolationSchemaAsync(CancellationToken ct)
+    {
+        await using var cmd = _dataSource.CreateCommand("""
+            SELECT
+              (SELECT count(*) FROM pg_constraint WHERE convalidated AND (
+                 (conrelid='wfc_scale.hub_task'::regclass AND conname='fk_hub_task_workflow_scope') OR
+                 (conrelid='wfc_scale.hub_timer'::regclass AND conname='fk_hub_timer_workflow_scope') OR
+                 (conrelid='wfc_scale.hub_workflow_history'::regclass AND conname='fk_hub_history_task_scope')
+              ))=3 AND
+              (SELECT count(*) FROM pg_trigger WHERE tgenabled IN ('O','A') AND (
+                 (tgrelid='wfc_scale.hub_task'::regclass AND tgname='hub_task_scope_immutable') OR
+                 (tgrelid='wfc_scale.hub_workflow'::regclass AND tgname='hub_workflow_scope_immutable')
+              ))=2
+            """);
+        if (await cmd.ExecuteScalarAsync(ct) is not true)
+            throw new InvalidOperationException("Tenant isolation requires validated migration 044 and scope immutability");
+    }
+
     // Resolve ownership without loading customer payloads. Only the trusted
     // Gateway uses these metadata lookups to authorize existing resource IDs.
     public async Task<string?> ResolveResourceHubAsync(Guid id, bool workflow, CancellationToken ct)
