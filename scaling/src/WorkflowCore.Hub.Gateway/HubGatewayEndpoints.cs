@@ -72,6 +72,9 @@ public static class HubGatewayEndpoints
         {
             using var scope = app.Services.CreateScope();
             _ = scope.ServiceProvider.GetRequiredService<IHubAccessContextResolver>();
+            using var startupTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            scope.ServiceProvider.GetRequiredService<HubTaskStore>()
+                .EnsureTenantIsolationSchemaAsync(startupTimeout.Token).GetAwaiter().GetResult();
         }
         if (!isolation && (string.IsNullOrWhiteSpace(token) || token.Length < 24))
             throw new InvalidOperationException(
