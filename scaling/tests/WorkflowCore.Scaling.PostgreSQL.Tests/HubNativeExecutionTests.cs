@@ -66,19 +66,20 @@ public sealed class HubNativeExecutionTests
     }
 
     [Fact]
-    public void SnapshotCodecPreservesBoxedValuesAndRejectsUnregisteredRuntimeTypes()
+    public void PortableValuesNeverResolveTypesFromJson()
     {
         var services=new ServiceCollection().AddLogging();
         services.AddHubWorkflowRuntime().AddWorkflow<ObjectWorkflow,object>("tests");
         using var provider=services.BuildServiceProvider();
         var codec=provider.GetRequiredService<HubSnapshotCodec>();
-        Assert.IsType<int>(codec.DecodeValue(codec.EncodeValue(42)));
-        Assert.IsType<int[]>(codec.DecodeValue(codec.EncodeValue(new[]{1,2,3})));
-        Assert.IsType<JsonElement>(codec.DecodeValue(codec.EncodeValue(JsonSerializer.SerializeToElement(new{number=1}))));
-        Assert.Throws<Newtonsoft.Json.JsonSerializationException>(()=>codec.EncodeValue(typeof(string)));
-        var malicious=JsonSerializer.SerializeToElement(new Dictionary<string,object>{["$hubValueFormat"]="v1",
-            ["NativeValue"]=new{clrAssembly="System.Diagnostics.Process",clrType="System.Diagnostics.Process",value=new{}}});
-        Assert.Throws<Newtonsoft.Json.JsonSerializationException>(()=>codec.DecodeValue(malicious));
+        Assert.Equal(42,Assert.IsType<int>(codec.DecodeValue(codec.EncodeValue(42))));
+        Assert.IsType<Newtonsoft.Json.Linq.JArray>(codec.DecodeValue(codec.EncodeValue(new[]{1,2,3})));
+        var value=codec.EncodeValue(new Signal());
+        Assert.Equal("typed",value.GetProperty("text").GetString());
+        Assert.DoesNotContain("clrType",value.GetRawText());
+        var hostile=JsonSerializer.SerializeToElement(new Dictionary<string,object>{["$type"]="System.Diagnostics.Process, System.Diagnostics.Process",["text"]="safe"});
+        Assert.IsType<Newtonsoft.Json.Linq.JObject>(codec.DecodeValue(hostile));
+        Assert.Equal("safe",((Signal)codec.Decode(hostile,typeof(Signal))!).Text);
     }
     public sealed class Clock : IDateTimeProvider
     {

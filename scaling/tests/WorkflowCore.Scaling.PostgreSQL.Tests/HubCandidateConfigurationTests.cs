@@ -13,9 +13,9 @@ public sealed class HubCandidateConfigurationTests
             root = root.Parent;
         Assert.NotNull(root);
 
-        var makefile = File.ReadAllText(Path.Combine(root!.FullName, "Makefile"));
-        Assert.Contains("WFC_HUB_MATCHING_CANDIDATES_ENABLED := true", makefile);
-        Assert.Contains("WFC_HUB_CANDIDATE_TASK_ID_HINTS_ENABLED := false", makefile);
+        var makefile = File.ReadAllText(Path.Combine(root!.FullName, "scaling", "observability", "golden.mk"));
+        Assert.Contains("WFC_HUB_MATCHING_CANDIDATES_ENABLED ?= true", makefile);
+        Assert.Contains("WFC_HUB_CANDIDATE_TASK_ID_HINTS_ENABLED ?= false", makefile);
 
         var presets = new[]
         {

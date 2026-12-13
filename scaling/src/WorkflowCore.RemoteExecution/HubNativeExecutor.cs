@@ -83,7 +83,7 @@ internal sealed class HubActivityMiddleware(HubNativeCatalog catalog,HubExecutio
             if(reply.Error is not null)throw new InvalidOperationException(reply.Error);
             if(reply.Outputs is not JsonElement outputs || reply.Result is not JsonElement result)
                 throw new InvalidOperationException("Incomplete typed activity result");
-            HubTypedActivity.ApplyValues(body,codec.DecodeValue(outputs),route.Outputs);
+            HubTypedActivity.Apply(body,outputs,route.Outputs);
             return Task.FromResult(codec.Decode<ExecutionResult>(result));
         }
         var dispatchKey=pointer.Id+":"+Guid.NewGuid().ToString("N");
@@ -93,7 +93,6 @@ internal sealed class HubActivityMiddleware(HubNativeCatalog catalog,HubExecutio
         payload["__hubContext"]=new { dispatchKey,workflowId=context.Workflow.Id,
             definitionId=context.Workflow.WorkflowDefinitionId,version=context.Workflow.Version,
             pointer=codec.Encode(pointer) };
-        payload["__hubValues"]=codec.EncodeValue(HubTypedActivity.ReadValues(body,route.Inputs));
         session.Dispatches.Add(new(dispatchKey,pointer.Id,pointer.StepId,route.Registration.ActivityType,
             route.Registration.Version,JsonSerializer.SerializeToElement(payload,HubNativeExecutor.JsonOptions)));
         pointer.ExtensionAttributes["hubDispatchKey"]=dispatchKey;
@@ -116,13 +115,12 @@ public sealed class HubNativeExecutor(IServiceProvider services,HubNativeCatalog
         using var scope=services.CreateScope();
         var sp=scope.ServiceProvider;
         WorkflowInstance workflow;
-        if(runtime.Snapshot is JsonElement snapshot)workflow=codec.Decode<WorkflowInstance>(snapshot);
+        if(runtime.Snapshot is JsonElement snapshot)workflow=codec.DecodeWorkflow(snapshot,runtime.HubId);
         else
         {
             workflow=new(){Id=runtime.Id.ToString(),WorkflowDefinitionId=runtime.DefinitionId,Version=runtime.Version,
                 CreateTime=runtime.CreatedAt,Status=WorkflowStatus.Runnable,NextExecution=0,Description=definition.Description,
-                Data=HubSnapshotCodec.IsEncodedValue(runtime.Input) ? codec.DecodeValue(runtime.Input) :
-                    definition.DataType==typeof(object)?codec.Decode<object>(runtime.Input):runtime.Input.Deserialize(definition.DataType,JsonOptions)};
+                Data=codec.Decode(runtime.Input,definition.DataType)};
             if(workflow.Data is null || !definition.DataType.IsInstanceOfType(workflow.Data))
                 throw new InvalidOperationException("Input data type does not match workflow definition");
             workflow.ExecutionPointers.Add(sp.GetRequiredService<IExecutionPointerFactory>().BuildGenesisPointer(definition));
@@ -171,8 +169,7 @@ public sealed class HubNativeExecutor(IServiceProvider services,HubNativeCatalog
                     }
                     else if(message.Kind=="Event")
                     {
-                        pointer.EventData=HubSnapshotCodec.IsEncodedValue(message.Payload)?codec.DecodeValue(message.Payload):
-                            message.Payload.ValueKind==JsonValueKind.Null?null:codec.Decode<object>(message.Payload);
+                        pointer.EventData=codec.DecodeValue(message.Payload);
                         pointer.EventPublished=true;pointer.Active=true;
                     }
                 }
@@ -212,20 +209,6 @@ public sealed class HubNativeExecutor(IServiceProvider services,HubNativeCatalog
                 var payload=input.EnumerateObject().ToDictionary(p=>p.Name,p=>(object?)p.Value.Clone());
                 payload["__hubContext"]=new{dispatchKey=key,workflowId=workflow.Id,definitionId=workflow.WorkflowDefinitionId,
                     version=workflow.Version,pointer=codec.Encode(pointer)};
-                var values=route.Inputs.ToDictionary(HubTypedActivity.PropertyName,p=>
-                {
-                    if(p==route.ParametersProperty)return subscription.SubscriptionData;
-                    if(subscription.SubscriptionData is System.Collections.IDictionary dictionary)
-                    {
-                        if(dictionary.Contains(HubTypedActivity.PropertyName(p)))return dictionary[HubTypedActivity.PropertyName(p)];
-                        if(dictionary.Contains(p.Name))return dictionary[p.Name];
-                    }
-                    var source=subscription.SubscriptionData?.GetType().GetProperty(p.Name,
-                        System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.IgnoreCase);
-                    return source is not null?source.GetValue(subscription.SubscriptionData):
-                        input.GetProperty(HubTypedActivity.PropertyName(p)).Deserialize(p.PropertyType,JsonOptions);
-                });
-                payload["__hubValues"]=codec.EncodeValue(values);
                 session.Dispatches.Add(new(key,pointer.Id,pointer.StepId,route.Registration.ActivityType,route.Registration.Version,
                     JsonSerializer.SerializeToElement(payload,JsonOptions),subscription.SubscribeAsOf>clock.UtcNow?subscription.SubscribeAsOf:null));
             }
@@ -286,11 +269,11 @@ public sealed class HubNativeExecutor(IServiceProvider services,HubNativeCatalog
                 ?? new ActivityStep(route.StepType){Id=pointer.StepId,Name=pointer.StepName};
             using var scope=services.GetRequiredService<IScopeProvider>().CreateScope(context);
             var body=(IStepBody)scope.ServiceProvider.GetRequiredService(route.StepType);
-            HubTypedActivity.ApplyValues(body,codec.DecodeValue(task.Payload.GetProperty("__hubValues")),route.Inputs);
+            HubTypedActivity.Apply(body,task.Payload,route.Inputs);
             var result=await scope.ServiceProvider.GetRequiredService<IStepExecutor>().ExecuteStep(context,body);
             ct.ThrowIfCancellationRequested();
             var activityData=route.ResultProperty is null?null:(JsonElement?)codec.EncodeValue(route.ResultProperty.GetValue(body));
-            return JsonSerializer.SerializeToElement(new HubActivityReply(key,codec.EncodeValue(HubTypedActivity.ReadValues(body,route.Outputs)),codec.Encode(result),null,activityData),JsonOptions);
+            return JsonSerializer.SerializeToElement(new HubActivityReply(key,route.ReadOutputs(body),codec.Encode(result),null,activityData),JsonOptions);
         }
         catch(OperationCanceledException) when(ct.IsCancellationRequested){throw;}
         catch(Exception ex){return JsonSerializer.SerializeToElement(new HubActivityReply(key,null,null,ex.Message),JsonOptions);}
