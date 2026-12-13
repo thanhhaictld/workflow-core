@@ -1,0 +1,65 @@
+name: Go remote activity worker experiment
+on:
+  push:
+    branches: ['experiment/go-remote-worker']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  interoperability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      OWNER_PROJECT: wfc-go-worker
+      OWNER_RESULTS: artifacts/go-worker/lab
+      OBS_ENV_FILE: scaling/observability/.env.example
+      OWNER_PYTHON: python3
+      OBS_PROCESSOR_COUNT: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - name: Generate Go client from existing Hub protocol
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler
+          go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.5
+          go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          bash scaling/experiments/go-worker/generate.sh
+          cd scaling/experiments/go-worker
+          go mod tidy
+          go test -race ./...
+          go build -o /tmp/wfc-go-worker .
+      - name: Start golden distributed Hub and .NET processors
+        run: make ups-4
+      - name: Execute Go activities over public mTLS gRPC
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/go-worker
+          export WFC_GO_ADDRESS=localhost:5443
+          export WFC_GO_TOKEN=lab-worker-only-token-not-for-production-01
+          export WFC_GO_CA="$PWD/artifacts/connectivity-certs/$OWNER_PROJECT/ca.crt"
+          export WFC_GO_CERT="$PWD/artifacts/connectivity-certs/$OWNER_PROJECT/client.crt"
+          export WFC_GO_KEY="$PWD/artifacts/connectivity-certs/$OWNER_PROJECT/client.key"
+          /tmp/wfc-go-worker > artifacts/go-worker/worker.log 2>&1 &
+          worker=$!
+          trap 'kill "$worker" 2>/dev/null || true; wait "$worker" 2>/dev/null || true' EXIT
+          python3 scaling/experiments/go-worker/verify.py
+          kill -0 "$worker"
+          test "$(grep -c 'over gRPC' artifacts/go-worker/worker.log)" -eq 16
+      - name: Existing .NET workload regression
+        run: make obs-test-light
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: go-worker-evidence
+          path: |
+            artifacts/go-worker/results.json
+            artifacts/go-worker/worker.log
+      - if: failure()
+        run: make obs-logs
+      - if: always()
+        run: make obs-clean
