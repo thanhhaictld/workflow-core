@@ -132,7 +132,15 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
             HistoryModeTag, EventLaneModeTag);
     }
 
-    public async Task<HubNativeRuntime?> GetRuntimeAsync(Guid id, CancellationToken ct)
+    public Task<HubNativeRuntime?> GetRuntimeAsync(Guid id, CancellationToken ct) =>
+        GetRuntimeCoreAsync(id, null, null, ct);
+
+    internal Task<HubNativeRuntime?> GetRuntimeForLeaseAsync(Guid id, string hub, string ownerPrefix,
+        CancellationToken ct) =>
+        HubTaskStore.ReadScopedRuntimeAsync(() => GetRuntimeCoreAsync(id, hub, ownerPrefix, ct));
+
+    private async Task<HubNativeRuntime?> GetRuntimeCoreAsync(Guid id, string? scope, string? ownerPrefix,
+        CancellationToken ct)
     {
         // One repeatable-read snapshot ensures inbox and workflow data agree.
         await using var db = await Source.OpenConnectionAsync(ct);
@@ -143,8 +151,14 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
             SELECT hub_id,definition_id,definition_version,revision,native_status,
                    input_json::text,native_snapshot::text,created_at
             FROM wfc_scale.hub_workflow WHERE id=@id AND execution_mode='native'
-            """, ("id", id)))
+            """ + (scope is null ? "" : HubTaskStore.ScopedRuntimeLeaseSql), ("id", id)))
         {
+            if (scope is not null)
+            {
+                cmd.Parameters.AddWithValue("hub", scope);
+                cmd.Parameters.AddWithValue("prefix", ownerPrefix!);
+                cmd.Parameters.AddWithValue("task_type", "__native_workflow__");
+            }
             await using var r = await cmd.ExecuteReaderAsync(ct);
             if (!await r.ReadAsync(ct)) return null;
             hub=r.GetString(0); definition=r.GetString(1); version=r.GetInt32(2);

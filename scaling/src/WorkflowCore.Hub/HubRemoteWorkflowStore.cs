@@ -14,21 +14,36 @@ public sealed class HubRemoteWorkflowStore(HubTaskStore tasks, HubDefinitionStor
     internal NpgsqlDataSource Source => tasks.DataSource;
     private static readonly string[] States = ["Ready", "Running", "Complete", "Failed"];
 
-    public async Task<Guid> StartAsync(HubWorkflowStartRequest request, CancellationToken ct)
+    public Task<Guid> StartAsync(HubWorkflowStartRequest request, CancellationToken ct) =>
+        StartCoreAsync(request, nativeOnly: false, ct);
+
+    internal Task<Guid> StartNativeAsync(HubWorkflowStartRequest request, CancellationToken ct) =>
+        StartCoreAsync(request, nativeOnly: true, ct);
+
+    private async Task<Guid> StartCoreAsync(HubWorkflowStartRequest request, bool nativeOnly, CancellationToken ct)
     {
-        var definition = await definitions.GetAsync(request.HubId, request.DefinitionId,
-            request.Version, ct) ?? throw new KeyNotFoundException("Unknown remote workflow definition");
+        var definition = nativeOnly ? null :
+            await definitions.GetAsync(request.HubId, request.DefinitionId, request.Version, ct)
+                ?? throw new KeyNotFoundException("Unknown remote workflow definition");
         if (request.Input.ValueKind != JsonValueKind.Object ||
             request.Input.GetRawText().Length > 65536 ||
             request.IdempotencyKey?.Length > 128 || request.RunId?.Length > 100)
             throw new ArgumentException("Invalid workflow start request");
 
-        var id = Guid.NewGuid();
-        var mode = definition.Metadata.TryGetProperty("executionMode", out var executionMode) &&
-            executionMode.GetString() == "native" ? "native" : "remote";
-        var partition = HubPartitionRouter.ForWorkflow(id, definition.Partitions);
         await using var db = await Source.OpenConnectionAsync(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
+        // Hold the definition version used for isolation admission through task
+        // creation. A concurrent upsert must wait or be observed before start.
+        definition ??= await definitions.GetForStartAsync(request.HubId, request.DefinitionId,
+            request.Version, db, tx, ct) ?? throw new KeyNotFoundException("Unknown remote workflow definition");
+        var native = nativeOnly ? HubDefinitionStore.IsNative(definition) :
+            definition.Metadata.TryGetProperty("executionMode", out var executionMode) &&
+            executionMode.GetString() == "native";
+        if (nativeOnly && !native)
+            throw new InvalidOperationException("Tenant isolation requires a native workflow definition");
+        var id = Guid.NewGuid();
+        var mode = native ? "native" : "remote";
+        var partition = HubPartitionRouter.ForWorkflow(id, definition.Partitions);
         await using (var cmd = new NpgsqlCommand("""
             INSERT INTO wfc_scale.hub_workflow
               (id,hub_id,definition_id,definition_version,partition_id,
@@ -87,15 +102,41 @@ public sealed class HubRemoteWorkflowStore(HubTaskStore tasks, HubDefinitionStor
         return id;
     }
 
-    public async Task<HubWorkflowRuntime?> GetRuntimeAsync(Guid id, CancellationToken ct)
-    {
-        await using var cmd = Source.CreateCommand("""
+    private const string RuntimeSql = """
             SELECT hub_id,definition_id,definition_version,partition_id,
                    revision,state,next_step,step_count,waiting_for,
                    input_json::text,results_json::text,processor_state::text
             FROM wfc_scale.hub_workflow WHERE id=@id AND execution_mode='remote'
-            """);
+            """;
+
+    public async Task<HubWorkflowRuntime?> GetRuntimeAsync(Guid id, CancellationToken ct)
+    {
+        await using var cmd = Source.CreateCommand(RuntimeSql);
         cmd.Parameters.AddWithValue("id", id);
+        return await ReadRuntimeAsync(cmd, id, ct);
+    }
+
+    internal Task<HubWorkflowRuntime?> GetRuntimeForLeaseAsync(Guid id, string hub, string ownerPrefix,
+        CancellationToken ct) =>
+        HubTaskStore.ReadScopedRuntimeAsync(() => ReadScopedRuntimeAsync(id, hub, ownerPrefix, ct));
+
+    private async Task<HubWorkflowRuntime?> ReadScopedRuntimeAsync(Guid id, string hub, string ownerPrefix,
+        CancellationToken ct)
+    {
+        await using var db = await Source.OpenConnectionAsync(ct);
+        await using var tx = await db.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        await using var cmd = new NpgsqlCommand(RuntimeSql + HubTaskStore.ScopedRuntimeLeaseSql, db, tx);
+        cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.AddWithValue("hub", hub);
+        cmd.Parameters.AddWithValue("prefix", ownerPrefix);
+        cmd.Parameters.AddWithValue("task_type", "__workflow__");
+        var runtime = await ReadRuntimeAsync(cmd, id, ct);
+        await tx.CommitAsync(ct);
+        return runtime;
+    }
+
+    private static async Task<HubWorkflowRuntime?> ReadRuntimeAsync(NpgsqlCommand cmd, Guid id, CancellationToken ct)
+    {
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) return null;
         return new(id, reader.GetString(0),reader.GetString(1),

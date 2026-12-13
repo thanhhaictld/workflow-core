@@ -9,6 +9,10 @@ namespace WorkflowCore.Hub.Gateway;
 internal static class HubTenantIsolation
 {
     private static readonly object AccessKey = new();
+    private static readonly object ResourceHubKey = new();
+
+    internal static string? ResourceScope(HttpContext context) =>
+        context.Items.TryGetValue(ResourceHubKey, out var value) ? value as string : null;
 
     internal static HubAccessContext? Access(HttpContext context) =>
         context.Items.TryGetValue(AccessKey, out var value) ? value as HubAccessContext : null;
@@ -44,7 +48,9 @@ internal static class HubTenantIsolation
         {
             if (!Guid.TryParse(RouteValue("id"), out var id)) return null;
             var hub = await store.ResolveResourceHubAsync(id, workflow, ct);
-            return Allowed(hub, permission) ? hub : null;
+            if (!Allowed(hub, permission)) return null;
+            http.Items[ResourceHubKey] = hub;
+            return hub;
         }
         async Task<bool> EnqueueAllowed(string hub, Guid? workflowId) =>
             Allowed(hub, HubPermissions.TaskEnqueue) &&
@@ -59,7 +65,10 @@ internal static class HubTenantIsolation
                     if (!Allowed(Arg<HubWorkflowStartRequest>()?.HubId, HubPermissions.WorkflowStart)) return Denied();
                     break;
                 case ("POST", "api/hub/definitions"):
-                    if (!Allowed(Arg<HubDefinitionRegistration>()?.HubId, HubPermissions.DefinitionRegister)) return Denied();
+                    if (Arg<HubDefinitionRegistration>() is not { } definition ||
+                        !Allowed(definition.HubId, HubPermissions.DefinitionRegister)) return Denied();
+                    if (!HubDefinitionStore.IsNative(definition))
+                        return Results.Conflict(new { error = "Tenant isolation requires a native workflow definition" });
                     break;
                 case ("POST", "api/hub/activity-registrations"):
                     var body = invocation.Arguments.OfType<JsonElement>().SingleOrDefault();
@@ -86,10 +95,7 @@ internal static class HubTenantIsolation
                     break;
                 case ("GET", "api/hub/workflows/{id:guid}/native-runtime"):
                 case ("GET", "api/hub/workflows/{id:guid}/runtime"):
-                    var runtimeHub = await ResourceHub(true, HubPermissions.WorkflowRuntime);
-                    if (runtimeHub is null || !Guid.TryParse(RouteValue("id"), out var workflowId) ||
-                        !await store.HasActiveWorkflowLeaseAsync(workflowId, runtimeHub, access.LeaseOwnerPrefix, ct))
-                        return Missing();
+                    if (await ResourceHub(true, HubPermissions.WorkflowRuntime) is null) return Missing();
                     break;
                 case ("POST", "api/hub/workflows/{id:guid}/native-commits"):
                     if (await ResourceHub(true, HubPermissions.WorkflowCommit) is null) return Missing();
@@ -98,6 +104,7 @@ internal static class HubTenantIsolation
                     break;
                 case ("POST", "api/hub/tasks"):
                     if (Arg<HubEnqueueRequest>() is not { } enqueue ||
+                        enqueue.TaskType is "__workflow__" or "__native_workflow__" ||
                         !await EnqueueAllowed(enqueue.HubId, enqueue.WorkflowId)) return Denied();
                     break;
                 case ("POST", "api/hub/affinity-tasks"):
@@ -112,10 +119,11 @@ internal static class HubTenantIsolation
                     if (Arg<HubClaimRequest>() is not { } claim || claim.Hubs is not { Length: > 0 } ||
                         claim.Capabilities is null ||
                         claim.Hubs.Any(h => !Allowed(h, HubPermissions.TaskClaim)) ||
-                        claim.Capabilities.Any(c => c is null || !claim.Hubs.Contains(c.HubId, StringComparer.Ordinal)) ||
+                        claim.Capabilities.Any(c => c is null || c.TaskType == "__workflow__" ||
+                            !claim.Hubs.Contains(c.HubId, StringComparer.Ordinal)) ||
                         claim.Workflows?.Any(w => w is null || !claim.Hubs.Contains(w.HubId, StringComparer.Ordinal)) == true)
                         return Denied();
-                    Replace(claim, claim with { WorkerId = access.BindWorker(claim.WorkerId) });
+                    Replace(claim, claim with { WorkerId = access.BindWorker(claim.WorkerId), TenantScoped = true });
                     break;
                 case ("POST", "api/hub/tasks/{id:guid}/heartbeat"):
                     if (await ResourceHub(false, HubPermissions.TaskHeartbeat) is null) return Missing();
@@ -151,7 +159,8 @@ internal static class HubTenantIsolation
                     if (Arg<HubPushProcessorRegistration>() is not { } registration ||
                         registration.Capabilities is not { Length: > 0 } ||
                         registration.Capabilities.Any(c => c is null ||
-                            !Allowed(c.HubId, HubPermissions.TaskClaim))) return Denied();
+                            !Allowed(c.HubId, HubPermissions.TaskClaim) ||
+                            c.Tasks?.Any(t => t?.TaskType == "__workflow__") == true)) return Denied();
                     break;
                 case ("PUT", "api/hub/workers/multiplexed-push/sessions/{id:guid}/grants"):
                 case ("DELETE", "api/hub/workers/multiplexed-push/sessions/{id:guid}"):

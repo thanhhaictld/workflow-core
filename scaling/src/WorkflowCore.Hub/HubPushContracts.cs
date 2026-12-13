@@ -22,7 +22,11 @@ public sealed record HubPushProcessorRegistration(Guid ProcessorId, int Partitio
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HubProcessorTopology? Topology { get; init; }
 }
-public sealed record HubPushOwnerSession(Guid SessionId, Guid InstanceId, string OwnerId);
+public sealed record HubPushOwnerSession(Guid SessionId, Guid InstanceId, string OwnerId)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte[]? RecoveryProof { get; init; }
+}
 public sealed record HubPushGrant(long Sequence, string HubId, int Partition, long OwnerEpoch,
     HubPushTaskKind Kind, int Credits);
 public sealed record HubPushGrantResult(Guid SessionId, HubPushGrant Grant, HubLeasedTask[] Tasks,

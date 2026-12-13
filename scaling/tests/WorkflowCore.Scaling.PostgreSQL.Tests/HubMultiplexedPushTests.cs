@@ -15,10 +15,10 @@ public sealed class HubMultiplexedPushTests
         var hub = fixture.Hub;
         var registration = fixture.Registration;
         var push = fixture.Push;
-        var session = push.Register(registration)!;
+        var session = (await push.RegisterAsync(registration, default))!;
         Assert.Same(session, push.Connect(session.Identity.SessionId));
         Assert.Null(push.Connect(session.Identity.SessionId));
-        Assert.Null(push.Register(registration));
+        Assert.Null(await push.RegisterAsync(registration, default));
         Assert.Equal(1, push.ConnectedCount);
 
         await fixture.SqlAsync("""
@@ -59,9 +59,12 @@ public sealed class HubMultiplexedPushTests
         push.Close(id, streamEnded: true);
     }
 
-    [Fact]
-    public async Task AmbiguousCommitAndDisconnectHoldCreditAcrossOwnerIncarnationUntilLeaseExpires()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AmbiguousCommitAndDisconnectHoldCreditAcrossOwnerIncarnationUntilLeaseExpires(bool isolated)
     {
+        if (isolated && Environment.GetEnvironmentVariable("WFC_TEST_HUB_TENANT_ISOLATION") != "1") return;
         var committed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var loseResponse = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var fixture = await Fixture.StartAsync(new HubCandidateClaimTestHooks(Commit: async (tx, ct) =>
@@ -73,7 +76,10 @@ public sealed class HubMultiplexedPushTests
         }));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var push = fixture.Push;
-        var session = push.Register(fixture.Registration)!;
+        var first = isolated ? new HubAccessContext("first-processor", [(fixture.Hub, HubPermissions.TaskClaim)]) : null;
+        var second = new HubAccessContext("second-processor", [(fixture.Hub, HubPermissions.TaskClaim)]);
+        var registration = fixture.Registration;
+        var session = (await push.RegisterAsync(registration, timeout.Token, access: first))!;
         Assert.Same(session, push.Connect(session.Identity.SessionId));
         await fixture.SqlAsync("""
             INSERT INTO wfc_scale.hub_task(id,hub_id,partition_id,task_type,task_version,payload)
@@ -85,7 +91,7 @@ public sealed class HubMultiplexedPushTests
         try
         {
             await committed.Task.WaitAsync(timeout.Token);
-            Assert.False(await push.IsRetiredAsync(recovery, timeout.Token));
+            Assert.False(await push.IsRetiredAsync(recovery, timeout.Token, first));
         }
         finally { loseResponse.TrySetResult(); }
         var uncertain = await session.Results.Reader.ReadAsync(timeout.Token);
@@ -93,29 +99,50 @@ public sealed class HubMultiplexedPushTests
         Assert.Empty(uncertain.Tasks);
         push.Close(session.Identity.SessionId, streamEnded: true);
         Assert.False(push.Offer(session.Identity.SessionId, [grant with { Sequence = 2 }]));
-        Assert.False(await push.IsRetiredAsync(recovery, timeout.Token));
+        Assert.False(await push.IsRetiredAsync(recovery, timeout.Token, first));
 
         var replacement = fixture.CreateOwnership();
         Assert.NotEqual(fixture.Ownership.NodeId, replacement.NodeId);
         var replacementPush = fixture.CreatePush(replacement);
         var unaccepted = recovery with { Grant = grant with { Sequence = 2 } };
-        Assert.False(await replacementPush.IsRetiredAsync(unaccepted, timeout.Token));
+        Assert.False(await replacementPush.IsRetiredAsync(unaccepted, timeout.Token, first));
         var initial = fixture.Owners[0];
         Assert.True(await fixture.Partitions.ReleaseAsync(fixture.Hub, 0, initial.OwnerId, initial.Epoch, timeout.Token));
         var takeover = await fixture.Partitions.AcquireOrReadAsync(fixture.Hub, 0, 4,
             replacement.NodeId, replacement.AdvertiseUrl, TimeSpan.FromSeconds(8), timeout.Token);
         Assert.True(takeover.Epoch > initial.Epoch);
-        Assert.True(await replacementPush.IsRetiredAsync(unaccepted, timeout.Token));
-        Assert.False(await replacementPush.IsRetiredAsync(recovery, timeout.Token));
+        await using var otherStore = first is null ? null : new HubTaskStore(fixture.Database);
+        if (first is not null)
+        {
+            // Model independent replicas and the serialization through the
+            // processor. Neither replica can use a local session to recover A.
+            replacementPush = fixture.CreatePush(replacement, new HubMatchingPartitionLeaseStore(otherStore!));
+            var wire = System.Text.Json.JsonSerializer.Serialize(recovery);
+            recovery = System.Text.Json.JsonSerializer.Deserialize<HubPushGrantRecovery>(wire)!;
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                replacementPush.IsRetiredAsync(recovery, timeout.Token, second));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                replacementPush.IsRetiredAsync(unaccepted, timeout.Token, second));
+            var forged = recovery with { Session = recovery.Session with { InstanceId = Guid.NewGuid() } };
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                replacementPush.IsRetiredAsync(forged, timeout.Token, first));
+            var reconnected = await replacementPush.RegisterAsync(registration, timeout.Token, access: first);
+            Assert.NotNull(reconnected);
+            Assert.True(await replacementPush.IsRetiredAsync(unaccepted, timeout.Token, first));
+            Assert.False(await replacementPush.IsRetiredAsync(recovery, timeout.Token, first));
+        }
+        Assert.True(await replacementPush.IsRetiredAsync(unaccepted, timeout.Token, first));
+        Assert.False(await replacementPush.IsRetiredAsync(recovery, timeout.Token, first));
         await fixture.SqlAsync("UPDATE wfc_scale.hub_task SET lease_until=clock_timestamp() WHERE id=@workflow");
-        Assert.True(await replacementPush.IsRetiredAsync(recovery, timeout.Token));
-        Assert.False(await fixture.Store.HeartbeatAsync(fixture.Workflow, recovery.LeaseOwner, 1,
+        Assert.True(await replacementPush.IsRetiredAsync(recovery, timeout.Token, first));
+        var originalWorker = first?.BindWorker(recovery.LeaseOwner) ?? recovery.LeaseOwner;
+        Assert.False(await fixture.Store.HeartbeatAsync(fixture.Workflow, originalWorker, 1,
             TimeSpan.FromSeconds(45), timeout.Token));
         var retried = Assert.Single(await fixture.Store.ClaimAsync("replacement", [fixture.Hub],
             [new(fixture.Hub, "activity", 1)], 1, TimeSpan.FromSeconds(45), timeout.Token,
             matchingPartition: 0, matchingPartitionCount: 4, ownerFence: new(takeover.OwnerId, takeover.Epoch)));
         Assert.Equal(2, retried.Attempts);
-        Assert.False(await fixture.Store.CompleteAsync(retried.Id, recovery.LeaseOwner, 1, "{}", timeout.Token));
+        Assert.False(await fixture.Store.CompleteAsync(retried.Id, originalWorker, 1, "{}", timeout.Token));
     }
 
     private sealed class Fixture : IAsyncDisposable
@@ -132,6 +159,7 @@ public sealed class HubMultiplexedPushTests
         public HubMatchingPartitionLeaseStore Partitions { get; }
         public HubMatchingOwnership Ownership { get; }
         public HubMultiplexedPush Push { get; }
+        public string Database => _database;
         public HubPushProcessorRegistration Registration => new(Guid.NewGuid(), 4, 2, 1,
             [new(Hub, HubPushTaskKind.Activity, [new(Hub, "activity", 1)]),
              new(Hub, HubPushTaskKind.Workflow, [new(Hub, "__native_workflow__", 1)], [new(Hub, "definition", 1)])]);
@@ -178,9 +206,9 @@ public sealed class HubMultiplexedPushTests
         public HubMatchingOwnership CreateOwnership() =>
             new(new HubMatchingLeaseStore(Store), Partitions, NullLogger<HubMatchingOwnership>.Instance);
 
-        public HubMultiplexedPush CreatePush(HubMatchingOwnership ownership) =>
+        public HubMultiplexedPush CreatePush(HubMatchingOwnership ownership, HubMatchingPartitionLeaseStore? partitions = null) =>
             new(new HubPushSessions(Store, ownership, _readiness, NullLogger<HubPushSessions>.Instance, _candidate),
-                ownership, Partitions, Store, _candidate, NullLogger<HubMultiplexedPush>.Instance);
+                ownership, partitions ?? Partitions, Store, _candidate, NullLogger<HubMultiplexedPush>.Instance);
 
         public HubPushGrant Grant(int sequence, int partition, HubPushTaskKind kind) =>
             new(sequence, Hub, partition, Owners[partition].Epoch, kind, 1);
