@@ -26,6 +26,8 @@ public sealed record HubClaimRequest(string WorkerId, string[] Hubs,
     // Set only by the Gateway from its captured session, never public claim JSON.
     [System.Text.Json.Serialization.JsonIgnore]
     internal HubProcessorTopology? ProcessorTopology { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool TenantScoped { get; init; }
 }
 // Internal claim fence for a future owner-directed delivery transport. It is
 // deliberately not part of the public worker claim request.
@@ -45,7 +47,7 @@ internal sealed record HubCandidateClaim(Guid TaskId, long ObservedEpoch,
     HubMatchingPartitionLease Owner, TimeSpan Lease, HubProcessorTopology? Topology = null);
 internal sealed record HubCandidateBatchItem(Guid TaskId, long ObservedEpoch, string? WorkerId = null,
     IReadOnlyList<HubCapability>? Capabilities = null, IReadOnlyList<HubWorkflowCapability>? Workflows = null,
-    HubProcessorTopology? Topology = null);
+    HubProcessorTopology? Topology = null, bool TenantScoped = false);
 internal sealed record HubCandidateBatchClaim(IReadOnlyList<HubCandidateBatchItem> Items, string WorkerId,
     string HubId, int Partition, int PartitionCount, IReadOnlyList<HubCapability> Capabilities,
     IReadOnlyList<HubWorkflowCapability>? Workflows, HubMatchingPartitionLease Owner, TimeSpan Lease,
@@ -105,6 +107,7 @@ public sealed class HubTaskStore : IAsyncDisposable
                 FROM wfc_scale.hub_task t
                 WHERE t.id=o.id AND t.epoch=o.epoch
                   AND t.hub_id=@hub AND t.partition_id % @count=@partition
+                  /*tenant_claim_scope*/
                   AND EXISTS (SELECT 1 FROM jsonb_to_recordset(o.capabilities) AS c(hub text,task_type text,version integer)
                       WHERE c.hub=t.hub_id AND c.task_type=t.task_type AND c.version=t.task_version)
                   AND CASE t.state
@@ -143,6 +146,18 @@ public sealed class HubTaskStore : IAsyncDisposable
         FROM picked p WHERE t.id=p.id AND t.id=ANY(ARRAY(SELECT id FROM picked))
         RETURNING t.id,t.hub_id,t.partition_id,t.task_type,t.task_version,t.workflow_id,t.payload::text,
             t.epoch,t.attempts,t.lease_until,COALESCE(t.workflow_step,t.native_step_id)
+        """;
+
+    // Sequential compatibility runs cannot advance through the scoped API.
+    // Standalone routing associations and Hub-managed activity chains are valid.
+    private const string ScopedClaimEligibility = """
+        t.task_type<>'__workflow__'
+        AND (t.task_type<>'__native_workflow__' OR EXISTS (
+            SELECT 1 FROM wfc_scale.hub_workflow w
+            WHERE w.id=t.workflow_id AND w.execution_mode='native'))
+        AND (t.workflow_step IS NULL OR NOT EXISTS (
+            SELECT 1 FROM wfc_scale.hub_workflow w
+            WHERE w.id=t.workflow_id AND w.execution_mode='remote'))
         """;
 
     private readonly NpgsqlDataSource _dataSource;
@@ -302,7 +317,8 @@ public sealed class HubTaskStore : IAsyncDisposable
         int maxTasks, TimeSpan lease, CancellationToken ct, IReadOnlyList<HubWorkflowCapability>? workflows = null,
         int? matchingPartition = null, int? matchingPartitionCount = null,
         bool deferWhenBusy = false, HubMatchingPartitionLease? matchingOwner = null,
-        HubClaimOwnerFence? ownerFence = null, HubProcessorTopology? topology = null)
+        HubClaimOwnerFence? ownerFence = null, HubProcessorTopology? topology = null,
+        bool tenantScoped = false)
     {
         topology?.Validate();
         using var span = HubTelemetry.Traces.StartActivity("hub.task.claim");
@@ -415,7 +431,7 @@ public sealed class HubTaskStore : IAsyncDisposable
         {
             var batchLeases = await ClaimUnconstrainedBatchAsync(db, workerId,
                 hubs, supported, pins, maxTasks, lease, matchPartition, matchCount, matchingBuckets, ct,
-                matchingOwner, ownerFence, topology);
+                matchingOwner, ownerFence, topology, tenantScoped);
             results.AddRange(batchLeases);
             span?.SetTag("tasks.batch_claimed", batchLeases.Count);
         }
@@ -443,7 +459,7 @@ public sealed class HubTaskStore : IAsyncDisposable
                 -- multiple hubs still share one global sequence order.
                 -- Share the workflow lookup between native status and version pins.
                 SELECT t.id FROM (
-                  SELECT id,sequence,hub_id,task_type,workflow_id FROM wfc_scale.hub_task
+                  SELECT id,sequence,hub_id,task_type,workflow_id,workflow_step FROM wfc_scale.hub_task
                   WHERE state IN (0,1) AND attempts < max_attempts
                     AND admission=1
                     AND (required_region IS NULL OR (required_region COLLATE "C"=@region AND (required_node_id IS NULL OR required_node_id COLLATE "C"=@node)))
@@ -458,6 +474,7 @@ public sealed class HubTaskStore : IAsyncDisposable
                 ) t
                 LEFT JOIN wfc_scale.hub_workflow w ON w.id = t.workflow_id
                 WHERE (w.id IS NULL OR w.execution_mode<>'native' OR w.native_status='Runnable')
+                  /*tenant_claim_scope*/
                   AND (t.task_type NOT IN ('__workflow__','__native_workflow__') OR @pins IS NULL OR EXISTS(
                     SELECT 1 FROM jsonb_to_recordset(@pins) AS p(hub text,definition text,version integer)
                     WHERE w.hub_id=p.hub
@@ -465,6 +482,7 @@ public sealed class HubTaskStore : IAsyncDisposable
                 ORDER BY t.sequence LIMIT 96
                 """.Replace("/*hub_filter*/", hubs.Count == 1
                     ? "hub_id = @hub" : "hub_id = ANY(@hubs)")
+                   .Replace("/*tenant_claim_scope*/", tenantScoped ? "AND " + ScopedClaimEligibility : "")
                    .Replace("/*partition_filter*/", matchCount == 1
                     ? "TRUE" : matchingBuckets is not null
                         ? "partition_id % 64 = ANY(@matchingBuckets)"
@@ -491,7 +509,7 @@ public sealed class HubTaskStore : IAsyncDisposable
             foreach (var taskId in candidates)
             {
                 found = await ClaimPullCandidateAsync(db, taskId, hubs[0], workerId, lease,
-                    matchPartition, matchCount, matchingBuckets, supported, pins, ownerFence, ct, topology);
+                    matchPartition, matchCount, matchingBuckets, supported, pins, ownerFence, ct, topology, tenantScoped);
                 if (found is not null) break;
             }
 
@@ -634,7 +652,12 @@ public sealed class HubTaskStore : IAsyncDisposable
             if (!await HubMatchingPartitionLeaseStore.LockOwnerForAdmissionAsync(db,tx,request.Owner,request.PartitionCount,ct))
                 return Finish(HubCandidateClaimStatus.OwnerLost, "owner_lost", []);
             var claimed = new List<(HubLeasedTask Lease, bool HasStep)>();
-            await using (var cmd = new NpgsqlCommand(CandidateBatchAdmissionSql,db,tx))
+            var tenantScoped = request.Items.Any(x => x.TenantScoped);
+            var sql = tenantScoped
+                ? CandidateBatchAdmissionSql.Replace("/*tenant_claim_scope*/",
+                    "AND (t.id<>ALL(@scoped_ids) OR (" + ScopedClaimEligibility + "))")
+                : CandidateBatchAdmissionSql;
+            await using (var cmd = new NpgsqlCommand(sql,db,tx))
             {
                 cmd.Parameters.Add("selected",NpgsqlDbType.Jsonb).Value = JsonSerializer.Serialize(request.Items.Select(x => new {
                     id=x.TaskId, epoch=x.ObservedEpoch, worker=x.WorkerId ?? request.WorkerId,
@@ -644,6 +667,9 @@ public sealed class HubTaskStore : IAsyncDisposable
                     node_id=(x.WorkerId is null ? request.Topology : x.Topology)?.NodeId,
                     labels=(x.WorkerId is null ? request.Topology : x.Topology)?.Labels
                 }));
+                if (tenantScoped)
+                    cmd.Parameters.AddWithValue("scoped_ids",
+                        request.Items.Where(x => x.TenantScoped).Select(x => x.TaskId).ToArray());
                 cmd.Parameters.AddWithValue("hub",request.HubId); cmd.Parameters.AddWithValue("count",request.PartitionCount);
                 cmd.Parameters.AddWithValue("partition",request.Partition);
                 cmd.Parameters.Add("lease",NpgsqlDbType.Interval).Value=request.Lease;
@@ -710,7 +736,7 @@ public sealed class HubTaskStore : IAsyncDisposable
     private static async Task<HubLeasedTask?> ClaimPullCandidateAsync(
         NpgsqlConnection db, Guid taskId, string ownerHub, string workerId, TimeSpan lease,
         int matchPartition, int matchCount, int[]? matchingBuckets, string[] supported, string? pins,
-        HubClaimOwnerFence? ownerFence, CancellationToken ct, HubProcessorTopology? topology)
+        HubClaimOwnerFence? ownerFence, CancellationToken ct, HubProcessorTopology? topology, bool tenantScoped)
     {
         HubLeasedTask found;
         await using var tx = await db.BeginTransactionAsync(ct);
@@ -722,6 +748,7 @@ public sealed class HubTaskStore : IAsyncDisposable
             SELECT id,hub_id,partition_id,task_type,task_version,workflow_id,
                    payload::text,attempts,COALESCE(workflow_step,native_step_id)
             FROM wfc_scale.hub_task t WHERE id = @id
+              /*tenant_claim_scope*/
               AND t.hub_id || '|' || t.task_type || '|' || t.task_version::text = ANY(@types)
               AND /*indexed_partition_filter*/
               AND (task_type NOT IN ('__workflow__','__native_workflow__') OR @pins IS NULL OR EXISTS(
@@ -741,7 +768,8 @@ public sealed class HubTaskStore : IAsyncDisposable
               AND ((state = 0 AND due_at <= now()) OR
                    (state = 1 AND lease_until < now()))
             FOR UPDATE SKIP LOCKED
-            """.Replace("/*indexed_partition_filter*/", matchCount == 1
+            """.Replace("/*tenant_claim_scope*/", tenantScoped ? "AND " + ScopedClaimEligibility : "")
+                .Replace("/*indexed_partition_filter*/", matchCount == 1
                 ? "TRUE" : matchingBuckets is not null
                     ? "partition_id % 64 = ANY(@matchingBuckets)"
                     : "partition_id % @matchCount = @matchPartition"), db, tx))
@@ -882,6 +910,7 @@ public sealed class HubTaskStore : IAsyncDisposable
 
     private const string BatchEligibility = """
             /*hub_filter*/ AND /*indexed_partition_filter*/
+            /*tenant_claim_scope*/
             AND t.hub_id || '|' || t.task_type || '|' || t.task_version::text = ANY(@types)
             AND t.attempts < t.max_attempts
             AND t.admission=1
@@ -920,7 +949,7 @@ public sealed class HubTaskStore : IAsyncDisposable
         string[] supported, string? pins, int maxTasks, TimeSpan lease,
         int matchingPartition, int matchingCount, int[]? matchingBuckets, CancellationToken ct,
         HubMatchingPartitionLease? matchingOwner = null, HubClaimOwnerFence? ownerFence = null,
-        HubProcessorTopology? topology = null)
+        HubProcessorTopology? topology = null, bool tenantScoped = false)
     {
         var started = Stopwatch.GetTimestamp();
         await using var tx = await db.BeginTransactionAsync(ct);
@@ -935,6 +964,7 @@ public sealed class HubTaskStore : IAsyncDisposable
                 SELECT t.id
                 FROM wfc_scale.hub_task t
                 WHERE /*hub_filter*/
+                  /*tenant_claim_scope*/
                   AND t.state IN (0,1)
                   AND /*indexed_partition_filter*/
                   AND t.hub_id || '|' || t.task_type || '|' || t.task_version::text = ANY(@types)
@@ -974,7 +1004,8 @@ public sealed class HubTaskStore : IAsyncDisposable
             RETURNING t.id,t.hub_id,t.partition_id,t.task_type,t.task_version,
                       t.workflow_id,t.payload::text,t.epoch,t.attempts,t.lease_until,
                       COALESCE(t.workflow_step,t.native_step_id)
-            """).Replace("/*hub_filter*/", hubs.Count == 1
+            """).Replace("/*tenant_claim_scope*/", tenantScoped ? "AND " + ScopedClaimEligibility : "")
+               .Replace("/*hub_filter*/", hubs.Count == 1
                 ? "t.hub_id = @hub" : "t.hub_id = ANY(@hubs)")
                .Replace("/*indexed_partition_filter*/", matchingCount == 1
                 ? "TRUE" : matchingBuckets is not null
@@ -1210,15 +1241,27 @@ public sealed class HubTaskStore : IAsyncDisposable
               (SELECT count(*) FROM pg_constraint WHERE convalidated AND (
                  (conrelid='wfc_scale.hub_task'::regclass AND conname='fk_hub_task_workflow_scope') OR
                  (conrelid='wfc_scale.hub_timer'::regclass AND conname='fk_hub_timer_workflow_scope') OR
-                 (conrelid='wfc_scale.hub_workflow_history'::regclass AND conname='fk_hub_history_task_scope')
-              ))=3 AND
+                 (conrelid='wfc_scale.hub_workflow_history'::regclass AND conname='fk_hub_history_task_scope') OR
+                 (conrelid='wfc_scale.hub_task_attempt'::regclass AND conname='fk_hub_attempt_task_scope') OR
+                 (conrelid='wfc_scale.hub_workflow_event'::regclass AND conname='fk_hub_event_task_scope')
+              ))=5 AND
               (SELECT count(*) FROM pg_trigger WHERE tgenabled IN ('O','A') AND (
                  (tgrelid='wfc_scale.hub_task'::regclass AND tgname='hub_task_scope_immutable') OR
                  (tgrelid='wfc_scale.hub_workflow'::regclass AND tgname='hub_workflow_scope_immutable')
               ))=2
             """);
         if (await cmd.ExecuteScalarAsync(ct) is not true)
-            throw new InvalidOperationException("Tenant isolation requires validated migration 044 and scope immutability");
+            throw new InvalidOperationException("Tenant isolation requires validated migrations 044 and 045 and scope immutability");
+        await ReadPushRecoveryKeyAsync(ct);
+    }
+
+    internal async Task<byte[]> ReadPushRecoveryKeyAsync(CancellationToken ct)
+    {
+        await using var cmd = _dataSource.CreateCommand("""
+            SELECT secret FROM wfc_scale.hub_push_recovery_key WHERE singleton
+            """);
+        return await cmd.ExecuteScalarAsync(ct) is byte[] { Length: 32 } secret
+            ? secret : throw new InvalidOperationException("Tenant isolation requires a push recovery key");
     }
 
     // Resolve ownership without loading customer payloads. Only the trusted
@@ -1233,22 +1276,19 @@ public sealed class HubTaskStore : IAsyncDisposable
         return await cmd.ExecuteScalarAsync(ct) as string;
     }
 
-    public async Task<bool> HasActiveWorkflowLeaseAsync(Guid id, string hub,
-        string ownerPrefix, CancellationToken ct)
-    {
-        await using var cmd = _dataSource.CreateCommand("""
-            SELECT EXISTS (
-                SELECT 1 FROM wfc_scale.hub_task
-                WHERE workflow_id=@id AND hub_id=@hub
-                  AND task_type IN ('__workflow__','__native_workflow__')
-                  AND state=1 AND lease_until>clock_timestamp()
-                  AND starts_with(owner,@prefix))
-            """);
-        cmd.Parameters.AddWithValue("id", id);
-        cmd.Parameters.AddWithValue("hub", hub);
-        cmd.Parameters.AddWithValue("prefix", ownerPrefix);
-        return await cmd.ExecuteScalarAsync(ct) is true;
-    }
+    // Used in the same repeatable-read snapshot as the runtime. Hold a share
+    // lock through the payload/inbox read and check expiry after any lock wait.
+    internal const string ScopedRuntimeLeaseSql = """
+         AND hub_id=@hub AND EXISTS (
+             WITH locked_lease AS MATERIALIZED (
+                 SELECT lease_until FROM wfc_scale.hub_task
+                 WHERE workflow_id=@id AND hub_id=@hub AND task_type=@task_type
+                   AND state=1 AND starts_with(owner,@prefix) AND lease_until>clock_timestamp()
+                 FOR SHARE
+             )
+             SELECT 1 FROM locked_lease WHERE lease_until>clock_timestamp()
+         )
+        """;
 
     public Task<HubTaskStatus?> GetAsync(Guid id, CancellationToken ct) =>
         GetCoreAsync(id, null, ct);

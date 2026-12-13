@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -147,9 +149,30 @@ public sealed class HubMatchingPartitionLeaseStore(HubTaskStore tasks)
         return leases;
     }
 
-    internal async Task<bool> IsPushGrantRetiredAsync(HubPushGrantRecovery recovery,
-        bool admissionStopped, CancellationToken ct, string? boundLeaseOwner = null)
+    internal async Task<HubPushOwnerSession> SignPushSessionAsync(HubPushOwnerSession session,
+        string principalPrefix, CancellationToken ct) =>
+        session with { RecoveryProof = await PushSessionProofAsync(session, principalPrefix, ct) };
+
+    private async Task<byte[]> PushSessionProofAsync(HubPushOwnerSession session,
+        string principalPrefix, CancellationToken ct)
     {
+        var payload = FormattableString.Invariant(
+            $"wfc-push-session-v1:{session.SessionId:N}:{session.InstanceId:N}:{principalPrefix}{session.OwnerId}");
+        return HMACSHA256.HashData(await tasks.ReadPushRecoveryKeyAsync(ct), Encoding.UTF8.GetBytes(payload));
+    }
+
+    internal async Task<bool> IsPushGrantRetiredAsync(HubPushGrantRecovery recovery,
+        bool admissionStopped, CancellationToken ct, string? principalPrefix = null, string? boundLeaseOwner = null)
+    {
+        if (principalPrefix is not null)
+        {
+            if (recovery.Session.RecoveryProof is not { Length: 32 } proof)
+                throw new UnauthorizedAccessException("Push recovery authority is invalid");
+            var expected = await PushSessionProofAsync(recovery.Session, principalPrefix, ct);
+            if (!CryptographicOperations.FixedTimeEquals(proof, expected))
+                throw new UnauthorizedAccessException("Push recovery authority is invalid");
+        }
+
         var grant = recovery.Grant;
         await using var db = await Source.OpenConnectionAsync(ct);
         await using var tx = await db.BeginTransactionAsync(ct);

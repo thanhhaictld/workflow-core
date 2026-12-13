@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - 'scaling/sql/**'
-      - 'scaling/tests/hub-tenant-isolation.sql'
+      - 'scaling/tests/hub-tenant-isolation*.sql'
       - 'scaling/src/WorkflowCore.Hub*/**'
       - '.github/workflows/hub-tenant-isolation.yml'
   workflow_dispatch:
@@ -42,9 +42,31 @@ jobs:
       - name: Install base Hub schema and validate isolation cutover
         run: |
           psql -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA wfc_scale'
-          for migration in 007_hub_gateway 008_hub_workflows 010_hub_remote_scheduler 044_hub_tenant_isolation; do
+          for migration in 007_hub_gateway 008_hub_workflows 009_hub_task_attempts 010_hub_remote_scheduler 044_hub_tenant_isolation; do
             psql -v ON_ERROR_STOP=1 -f "scaling/sql/${migration}.sql"
           done
-          # Idempotent schema replay must not silently remove integrity constraints.
+          upgrade=scaling/sql/045_hub_tenant_isolation_integrity.sql
+          fixture=scaling/tests/hub-tenant-isolation-upgrade.sql
+          seed() {
+            psql -v ON_ERROR_STOP=1 -v seed="$1" -v attempt="$2" -v event="$3" \
+              -v repair_attempt="$4" -v repair_event="$5" -f "$fixture"
+          }
+          rejects() {
+            if psql -v ON_ERROR_STOP=1 -f "$upgrade" > upgrade.log 2>&1; then
+              echo "Upgrade accepted an invalid relationship"
+              exit 1
+            fi
+            cat upgrade.log
+            grep -F "violates foreign key constraint \"$1\"" upgrade.log
+          }
+          seed true true false false false
+          rejects fk_hub_attempt_task_scope
+          seed false false true true false
+          rejects fk_hub_event_task_scope
+          seed false false false false true
+          psql -v ON_ERROR_STOP=1 -f "$upgrade"
+          key=$(psql -At -v ON_ERROR_STOP=1 -c 'SELECT md5(secret) FROM wfc_scale.hub_push_recovery_key')
           psql -v ON_ERROR_STOP=1 -f scaling/sql/044_hub_tenant_isolation.sql
+          psql -v ON_ERROR_STOP=1 -f "$upgrade"
+          test "$key" = "$(psql -At -v ON_ERROR_STOP=1 -c 'SELECT md5(secret) FROM wfc_scale.hub_push_recovery_key')"
           psql -v ON_ERROR_STOP=1 -f scaling/tests/hub-tenant-isolation.sql

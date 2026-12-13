@@ -12,6 +12,11 @@ public sealed class HubDefinitionStore(HubTaskStore tasks)
 {
     private NpgsqlDataSource Source => tasks.DataSource;
 
+    internal static bool IsNative(HubDefinitionRegistration definition) =>
+        definition.Metadata.ValueKind == JsonValueKind.Object &&
+        definition.Metadata.TryGetProperty("executionMode", out var mode) &&
+        mode.ValueKind == JsonValueKind.String && mode.GetString() == "native";
+
     public async Task<bool> RegisterAsync(HubDefinitionRegistration definition, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(definition.HubId) || definition.HubId.Length > 80 ||
@@ -44,14 +49,24 @@ public sealed class HubDefinitionStore(HubTaskStore tasks)
         cmd.Parameters.Add("metadata", NpgsqlDbType.Jsonb).Value = definition.Metadata.GetRawText();
     }
 
-    public async Task<HubDefinitionRegistration?> GetAsync(
-        string hub, string definition, int version, CancellationToken ct)
+    public Task<HubDefinitionRegistration?> GetAsync(
+        string hub, string definition, int version, CancellationToken ct) =>
+        GetCoreAsync(hub, definition, version, ct, null, null);
+
+    internal Task<HubDefinitionRegistration?> GetForStartAsync(
+        string hub, string definition, int version, NpgsqlConnection db, NpgsqlTransaction tx, CancellationToken ct) =>
+        GetCoreAsync(hub, definition, version, ct, db, tx);
+
+    private async Task<HubDefinitionRegistration?> GetCoreAsync(
+        string hub, string definition, int version, CancellationToken ct,
+        NpgsqlConnection? db, NpgsqlTransaction? tx)
     {
-        await using var cmd = Source.CreateCommand("""
+        const string sql = """
             SELECT partitions,step_count,metadata::text
             FROM wfc_scale.hub_definition
             WHERE hub_id=@hub AND definition_id=@definition AND version=@version
-            """);
+            """;
+        await using var cmd = db is null ? Source.CreateCommand(sql) : new NpgsqlCommand(sql + " FOR SHARE", db, tx);
         cmd.Parameters.AddWithValue("hub", hub);
         cmd.Parameters.AddWithValue("definition", definition);
         cmd.Parameters.AddWithValue("version", version);
