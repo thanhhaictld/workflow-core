@@ -143,6 +143,31 @@ internal static class HubTenantIsolation
                     if (requested is not { Length: > 0 } ||
                         requested.Any(h => !Allowed(h, HubPermissions.TaskClaim))) return Denied();
                     break;
+                case ("GET", "api/hub/workers/multiplexed-push/topology"):
+                case ("POST", "api/hub/workers/multiplexed-push/topology/{partition:int}"):
+                    if (!Allowed(QueryHub(), HubPermissions.TaskClaim)) return Denied();
+                    break;
+                case ("POST", "api/hub/workers/multiplexed-push/sessions"):
+                    if (Arg<HubPushProcessorRegistration>() is not { } registration ||
+                        registration.Capabilities is not { Length: > 0 } ||
+                        registration.Capabilities.Any(c => c is null ||
+                            !Allowed(c.HubId, HubPermissions.TaskClaim))) return Denied();
+                    break;
+                case ("PUT", "api/hub/workers/multiplexed-push/sessions/{id:guid}/grants"):
+                case ("DELETE", "api/hub/workers/multiplexed-push/sessions/{id:guid}"):
+                case ("GET", "api/hub/workers/multiplexed-push/sessions/{id:guid}/events"):
+                    if (!Guid.TryParse(RouteValue("id"), out var sessionId) ||
+                        !http.RequestServices.GetRequiredService<HubMultiplexedPush>()
+                            .AllowsSession(sessionId, access)) return Missing();
+                    if (method == "PUT" && (Arg<HubPushGrant[]>() is not { } grants ||
+                        grants.Any(g => g is null || !Allowed(g.HubId, HubPermissions.TaskClaim))))
+                        return Denied();
+                    break;
+                case ("POST", "api/hub/workers/multiplexed-push/retired"):
+                    if (Arg<HubPushGrantRecovery>() is not { } recovery ||
+                        recovery.Grant is null || !Allowed(recovery.Grant.HubId, HubPermissions.TaskClaim))
+                        return Denied();
+                    break;
                 // Other transports, global list/diagnostics and any newly added
                 // route remain denied until explicitly scoped and reviewed.
                 default:
