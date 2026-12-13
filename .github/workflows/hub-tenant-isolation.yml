@@ -1,0 +1,50 @@
+name: Hub tenant isolation schema
+
+on:
+  pull_request:
+    paths:
+      - 'scaling/sql/**'
+      - 'scaling/tests/hub-tenant-isolation.sql'
+      - 'scaling/src/WorkflowCore.Hub*/**'
+      - '.github/workflows/hub-tenant-isolation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tenant-schema:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: workflow
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: workflow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U workflow"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: workflow
+      PGPASSWORD: test-only
+      PGDATABASE: workflow
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Install base Hub schema and validate isolation cutover
+        run: |
+          psql -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA wfc_scale'
+          for migration in 007_hub_gateway 008_hub_workflows 010_hub_remote_scheduler 044_hub_tenant_isolation; do
+            psql -v ON_ERROR_STOP=1 -f "scaling/sql/${migration}.sql"
+          done
+          # Idempotent schema replay must not silently remove integrity constraints.
+          psql -v ON_ERROR_STOP=1 -f scaling/sql/044_hub_tenant_isolation.sql
+          psql -v ON_ERROR_STOP=1 -f scaling/tests/hub-tenant-isolation.sql
