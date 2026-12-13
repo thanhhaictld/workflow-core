@@ -148,7 +148,7 @@ public sealed class HubMatchingPartitionLeaseStore(HubTaskStore tasks)
     }
 
     internal async Task<bool> IsPushGrantRetiredAsync(HubPushGrantRecovery recovery,
-        bool admissionStopped, CancellationToken ct)
+        bool admissionStopped, CancellationToken ct, string? boundLeaseOwner = null)
     {
         var grant = recovery.Grant;
         await using var db = await Source.OpenConnectionAsync(ct);
@@ -182,7 +182,7 @@ public sealed class HubMatchingPartitionLeaseStore(HubTaskStore tasks)
             SELECT NOT EXISTS (SELECT 1 FROM locked_leases WHERE lease_until>clock_timestamp())
             """, db, tx);
         leases.Parameters.AddWithValue("hub", grant.HubId);
-        leases.Parameters.AddWithValue("worker", recovery.LeaseOwner);
+        leases.Parameters.AddWithValue("worker", boundLeaseOwner ?? recovery.LeaseOwner);
         return await leases.ExecuteScalarAsync(ct) is true;
     }
 
