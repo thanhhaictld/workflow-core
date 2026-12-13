@@ -1,6 +1,6 @@
 # Publish and maintain the golden documentation
 
-The GitHub Pages website uses MkDocs Material. The Distributed Hub track describes the validated runtime on `experiment/distributed-connectivity`; the original engine track documents upstream embedded Workflow Core. The publishing branch is master. Separately qualified master-only features such as [processor affinity](../architecture/processor-affinity.md) are explicitly labelled rather than presented as golden gRPC capabilities. A docs-only merge does not promote runtime code.
+The GitHub Pages website uses MkDocs Material. The unified sidebar organizes content by audience rather than runtime; the Distributed Hub guides describe the validated runtime on `experiment/distributed-connectivity`; the original engine reference documents upstream embedded Workflow Core. The publishing branch is master. Separately qualified master-only features such as [processor affinity](../architecture/processor-affinity.md) are explicitly labelled rather than presented as golden gRPC capabilities. A docs-only merge does not promote runtime code.
 
 ## Build and preview
 
@@ -27,3 +27,7 @@ CairoSVG requires Cairo on some local platforms. The generated golden topology a
 The [golden runtime CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47668157066) is separate from documentation deployment. Keep current guides aligned with the validated branch and canonical profile. Preserve historical reports in scaling/docs and link them from the engineering archive.
 
 [Architecture](../architecture/index.md) · [Configuration](../reference/configuration.md)
+
+## Navigation governance
+
+Keep one primary sidebar: Getting Started, Application Development, Workflow Reference, Deployment & Operations, Architecture & Internals, and Contributing. Do not re-enable top-level navigation tabs or automatically expanded navigation sections. Keep historical page paths and use cross-links instead of duplicating content. Label compatibility and planned features explicitly. See the [contributor guide](../contributing/index.md).

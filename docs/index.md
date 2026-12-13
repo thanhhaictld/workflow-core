@@ -2,6 +2,19 @@
 
 Build durable .NET workflows with the Distributed Workflow Hub or the original embedded Workflow Core engine.
 
+## Start with your role
+
+All guides share one navigation tree. Choose a section in the left sidebar; on small screens, open the navigation menu.
+
+| Section | What you will learn |
+| --- | --- |
+| Getting Started | [Run the local runtime](distributed/application/quick-start.md) and [build your first workflow](distributed/tutorials/day-1-first-workflow.md). |
+| Application Development | [Author, schedule and secure workflows](distributed/application/index.md). |
+| Workflow Reference | [Choose the correct API and understand workflow primitives](distributed/application/reference.md). |
+| Deployment & Operations | [Deploy and observe the runtime](distributed/operations/deployment.md), scale and recover. |
+| Architecture & Internals | [Understand the execution lifecycle](distributed/architecture/index.md), scheduling, matching, leasing and connectivity. |
+| Contributing | [Find the code and make a safe change](distributed/contributing/index.md). |
+
 ## Distributed Hub — golden runtime
 
 **Distributed gRPC + fast-path direct continuation** is the selected development and benchmarking architecture. Two active-active Hubs coordinate partition-owned matching; PostgreSQL owns every durable lease and commit. Remote processors connect to a single mTLS endpoint and do not require database credentials or private Hub networking.

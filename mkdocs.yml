@@ -11,10 +11,8 @@ theme:
   name: material
   language: en
   features:
-    - navigation.tabs
-    - navigation.sections
-    - navigation.indexes
     - navigation.top
+    - navigation.tracking
     - search.suggest
     - search.highlight
     - content.code.copy
@@ -51,48 +49,67 @@ markdown_extensions:
 
 nav:
   - Home: index.md
-  - Distributed Hub:
-      - Overview: distributed/index.md
-      - Learning path: distributed/learning-path.md
-      - Tutorials:
-          - Day 1 · First workflow: distributed/tutorials/day-1-first-workflow.md
-          - Day 2 · Two Hubs / one database: distributed/tutorials/day-2-multi-hub.md
-          - Day 2 · Batching and latency: distributed/tutorials/day-2-batching.md
-          - Day 2 · PostgreSQL topologies: distributed/tutorials/day-2-postgresql.md
-          - Benchmark worksheet: distributed/tutorials/benchmark-worksheet.md
-          - Processor affinity lab (master / SSE): distributed/tutorials/processor-affinity.md
-      - Architecture:
-          - Runtime overview: distributed/architecture/index.md
-          - Matching, leasing and gRPC: distributed/architecture/matching-and-leases.md
-          - Processor affinity (master / SSE): distributed/architecture/processor-affinity.md
-          - Direct continuation (fast path): distributed/architecture/fast-path.md
-          - Distributed connectivity and mTLS: distributed/architecture/connectivity.md
-      - Operations:
-          - Deploy and observe: distributed/operations/deployment.md
-          - Durability and failover: distributed/operations/failover.md
-          - Throughput tuning: distributed/operations/performance-tuning.md
-          - GitHub Pages publishing: distributed/operations/github-pages.md
-      - Reference:
-          - Configuration flags: distributed/reference/configuration.md
-          - Troubleshooting: distributed/reference/troubleshooting.md
-          - Engineering archive: distributed/reference/engineering-archive.md
-  - Original Workflow Core:
-      - Introduction: getting-started.md
-      - Activity workers: activities.md
-      - Control structures: control-structures.md
-      - External events: external-events.md
-      - Error handling: error-handling.md
-      - Saga transactions: sagas.md
-      - JSON / YAML definitions: json-yaml.md
-      - Persistence: persistence.md
+  - Getting Started:
+      - Choose a runtime: distributed/index.md
+      - Quick start with Docker Compose: distributed/application/quick-start.md
+      - Build your first workflow (.NET 10): distributed/tutorials/day-1-first-workflow.md
+      - Embedded Workflow Core quick start: getting-started.md
+      - Samples: samples.md
+  - Application Development:
+      - Development guide: distributed/application/index.md
+      - Workflow and activity authoring: distributed/application/authoring.md
+      - Task scheduling: distributed/application/scheduling.md
+      - Human / user tasks: distributed/application/human-tasks.md
+      - Resilience and reliability:
+          - Retries and backoff: distributed/application/reliability.md
+          - Error handling and compensation: distributed/application/errors.md
+      - Security:
+          - Authentication and authorization: distributed/application/authorization.md
+          - State and data integrity: distributed/application/integrity.md
+      - Processor affinity lab (master / SSE): distributed/tutorials/processor-affinity.md
+      - ASP.NET Core (embedded): using-with-aspnet-core.md
       - Middleware: workflow-middleware.md
-      - Multi-node clusters: multi-node-clusters.md
-      - Redis providers: redis.md
-      - ASP.NET Core: using-with-aspnet-core.md
-      - Elasticsearch plugin: elastic-search.md
-      - Test helpers: test-helpers.md
       - Extensions: extensions.md
       - Azure AI Foundry: azure-ai-foundry.md
-      - Samples: samples.md
-      - Performance: performance.md
+  - Workflow Reference:
+      - Workflow definition and compatibility: distributed/application/reference.md
+      - Activities: activities.md
+      - Control structures: control-structures.md
+      - External events: external-events.md
+      - Error handling policies: error-handling.md
+      - Saga transactions: sagas.md
+      - JSON / YAML definitions: json-yaml.md
+      - Persistence (embedded): persistence.md
+  - Deployment & Operations:
+      - Deploy and observe: distributed/operations/deployment.md
+      - Deployment topologies:
+          - Two Hubs / one database: distributed/tutorials/day-2-multi-hub.md
+          - PostgreSQL topologies: distributed/tutorials/day-2-postgresql.md
+          - Multi-node clusters (embedded): multi-node-clusters.md
+          - Redis providers (embedded): redis.md
+      - Configuration reference: distributed/reference/configuration.md
+      - Processor placement: distributed/architecture/processor-affinity.md
+      - Scaling with KEDA (planned): distributed/operations/keda.md
+      - Observability: distributed/operations/observability.md
+      - High availability and failover: distributed/operations/failover.md
+      - Performance and capacity planning:
+          - Throughput tuning: distributed/operations/performance-tuning.md
+          - Batching and latency: distributed/tutorials/day-2-batching.md
+          - Performance (embedded): performance.md
+      - Elasticsearch plugin (embedded): elastic-search.md
+      - Troubleshooting: distributed/reference/troubleshooting.md
+  - Architecture & Internals:
+      - Architecture overview: distributed/architecture/index.md
+      - Workflow execution lifecycle and state: distributed/architecture/state.md
+      - Workflow scheduling: distributed/architecture/scheduling.md
+      - Task matching, admission and leasing: distributed/architecture/matching-and-leases.md
+      - Fast path execution: distributed/architecture/fast-path.md
+      - Distributed connectivity and gRPC: distributed/architecture/connectivity.md
+  - Contributing:
+      - Contributor guide: distributed/contributing/index.md
+      - Day 1 / Day 2 learning path: distributed/learning-path.md
+      - Benchmark worksheet: distributed/tutorials/benchmark-worksheet.md
+      - Test helpers: test-helpers.md
       - Enhanced test reporting: enhanced-test-reporting.md
+      - Engineering archive: distributed/reference/engineering-archive.md
+      - Documentation and GitHub Pages: distributed/operations/github-pages.md
