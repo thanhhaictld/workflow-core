@@ -1202,6 +1202,18 @@ public sealed class HubTaskStore : IAsyncDisposable
         return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 1;
     }
 
+    // Resolve ownership without loading customer payloads. Only the trusted
+    // Gateway uses these metadata lookups to authorize existing resource IDs.
+    public async Task<string?> ResolveResourceHubAsync(Guid id, bool workflow, CancellationToken ct)
+    {
+        var sql = workflow
+            ? "SELECT hub_id FROM wfc_scale.hub_workflow WHERE id=@id"
+            : "SELECT hub_id FROM wfc_scale.hub_task WHERE id=@id";
+        await using var cmd = _dataSource.CreateCommand(sql);
+        cmd.Parameters.AddWithValue("id", id);
+        return await cmd.ExecuteScalarAsync(ct) as string;
+    }
+
     public async Task<HubTaskStatus?> GetAsync(Guid id, CancellationToken ct)
     {
         await using var cmd = _dataSource.CreateCommand("""
