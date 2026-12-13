@@ -2,6 +2,8 @@
 
 Processor affinity controls **where an activity may execute**, independently of which Hub owns the matching partition. Use it for data locality, access to private networks or node-local resources, and preferred regional execution with controlled fallback.
 
+Try both policies and inspect the resulting leases in the [processor affinity lab](../tutorials/processor-affinity.md).
+
 !!! important "Runtime compatibility"
     This feature is implemented on `master` (P0–P6), using the multiplexed SSE runtime. The separate [golden gRPC/direct-continuation branch](../index.md) does not yet contain these affinity contracts. Do not assume its transport or direct-lease path enforces affinity. Use the master implementation for the examples and qualification below.
 
