@@ -34,7 +34,39 @@ def check_nav(tree):
         if not path.is_file():
             errors.append(f"mkdocs.yml nav missing: {tree}")
 
-check_nav(config.get("nav", []))
+nav = config.get("nav", [])
+check_nav(nav)
+
+expected_sections = [
+    "Home", "Getting Started", "Application Development", "Workflow Reference",
+    "Deployment & Operations", "Architecture & Internals", "Contributing",
+]
+actual_sections = [next(iter(item)) for item in nav if isinstance(item, dict)]
+if actual_sections != expected_sections:
+    errors.append(f"Unexpected primary navigation: {actual_sections}")
+
+features = config.get("theme", {}).get("features", [])
+for feature in ("navigation.tabs", "navigation.sections", "navigation.expand"):
+    if feature in features:
+        errors.append(f"Single collapsible sidebar must not enable {feature}")
+
+def nav_paths(tree):
+    if isinstance(tree, list):
+        for child in tree:
+            yield from nav_paths(child)
+    elif isinstance(tree, dict):
+        for child in tree.values():
+            yield from nav_paths(child)
+    elif isinstance(tree, str) and tree.endswith(".md"):
+        yield tree
+
+from collections import Counter
+for path, count in Counter(nav_paths(nav)).items():
+    if count > 1:
+        errors.append(f"Duplicate navigation target: {path}")
+for path in sorted((DOCS / "distributed").rglob("*.md")):
+    if path.relative_to(DOCS).as_posix() not in set(nav_paths(nav)):
+        errors.append(f"Distributed guide missing from navigation: {path.relative_to(DOCS)}")
 
 # Inspect curated content only. The older upstream docs and engineering archive
 # remain untouched and have their own historical cross-link assumptions.
