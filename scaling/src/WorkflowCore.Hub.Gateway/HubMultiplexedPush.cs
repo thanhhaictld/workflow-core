@@ -28,7 +28,7 @@ internal sealed class HubMultiplexedPush(
 
     private readonly object _gate = new();
     private readonly Dictionary<Guid, Session> _sessions = new();
-    private readonly HashSet<Guid> _processors = new();
+    private readonly HashSet<(string? Principal, Guid Processor)> _processors = new();
     private readonly Guid _instance = Guid.NewGuid();
     private DateTime _lastPrune;
     private long _claims, _emptyClaims, _deliveries, _ended;
@@ -86,7 +86,7 @@ internal sealed class HubMultiplexedPush(
                     RemoveIfDrained(session);
                 }
             }
-            if (_sessions.Count >= 8192 || !_processors.Add(registration.ProcessorId)) return null;
+            if (_sessions.Count >= 8192 || !_processors.Add((access?.PrincipalId, registration.ProcessorId))) return null;
             var identity = new HubPushOwnerSession(Guid.NewGuid(), _instance, ownership.NodeId);
             var result = new Session(registration, identity, verifiedTopology, access);
             _sessions.Add(identity.SessionId, result);
@@ -255,7 +255,7 @@ internal sealed class HubMultiplexedPush(
     {
         if (!session.Closing || session.Connected || session.Pending.Count != 0 ||
             !_sessions.Remove(session.Identity.SessionId)) return;
-        _processors.Remove(session.Registration.ProcessorId);
+        _processors.Remove((session.Access?.PrincipalId, session.Registration.ProcessorId));
         Interlocked.Increment(ref _ended);
     }
 
