@@ -1202,6 +1202,25 @@ public sealed class HubTaskStore : IAsyncDisposable
         return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 1;
     }
 
+    /// <summary>Refuse tenant traffic before the scope-integrity cutover is installed.</summary>
+    public async Task EnsureTenantIsolationSchemaAsync(CancellationToken ct)
+    {
+        await using var cmd = _dataSource.CreateCommand("""
+            SELECT
+              (SELECT count(*) FROM pg_constraint WHERE convalidated AND (
+                 (conrelid='wfc_scale.hub_task'::regclass AND conname='fk_hub_task_workflow_scope') OR
+                 (conrelid='wfc_scale.hub_timer'::regclass AND conname='fk_hub_timer_workflow_scope') OR
+                 (conrelid='wfc_scale.hub_workflow_history'::regclass AND conname='fk_hub_history_task_scope')
+              ))=3 AND
+              (SELECT count(*) FROM pg_trigger WHERE tgenabled IN ('O','A') AND (
+                 (tgrelid='wfc_scale.hub_task'::regclass AND tgname='hub_task_scope_immutable') OR
+                 (tgrelid='wfc_scale.hub_workflow'::regclass AND tgname='hub_workflow_scope_immutable')
+              ))=2
+            """);
+        if (await cmd.ExecuteScalarAsync(ct) is not true)
+            throw new InvalidOperationException("Tenant isolation requires validated migration 044 and scope immutability");
+    }
+
     // Resolve ownership without loading customer payloads. Only the trusted
     // Gateway uses these metadata lookups to authorize existing resource IDs.
     public async Task<string?> ResolveResourceHubAsync(Guid id, bool workflow, CancellationToken ct)
@@ -1231,14 +1250,24 @@ public sealed class HubTaskStore : IAsyncDisposable
         return await cmd.ExecuteScalarAsync(ct) is true;
     }
 
-    public async Task<HubTaskStatus?> GetAsync(Guid id, CancellationToken ct)
+    public Task<HubTaskStatus?> GetAsync(Guid id, CancellationToken ct) =>
+        GetCoreAsync(id, null, ct);
+
+    public Task<HubTaskStatus?> GetForHubAsync(string hub, Guid id, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(hub);
+        return GetCoreAsync(id, hub, ct);
+    }
+
+    private async Task<HubTaskStatus?> GetCoreAsync(Guid id, string? hub, CancellationToken ct)
     {
         await using var cmd = _dataSource.CreateCommand("""
             SELECT id, hub_id, partition_id, task_type, task_version,
                    state, attempts, last_error, result_json::text
-            FROM wfc_scale.hub_task WHERE id=@id
+            FROM wfc_scale.hub_task WHERE id=@id AND (@hub IS NULL OR hub_id=@hub)
             """);
         cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.Add("hub", NpgsqlDbType.Text).Value = (object?)hub ?? DBNull.Value;
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) return null;
         var states = new[] { "Ready", "Leased", "Complete", "Dead" };
