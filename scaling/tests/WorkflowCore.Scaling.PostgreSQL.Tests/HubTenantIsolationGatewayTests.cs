@@ -255,6 +255,19 @@ public sealed class HubTenantIsolationGatewayTests
 
         await using (var tx = await db.BeginTransactionAsync())
         {
+            await using var renew = new NpgsqlCommand("""
+                UPDATE wfc_scale.hub_task SET lease_until=clock_timestamp()+interval '45 seconds' WHERE id=@task
+                """, db, tx);
+            renew.Parameters.AddWithValue("task", task);
+            await renew.ExecuteNonQueryAsync();
+            var read = a.GetStringAsync(url);
+            await WaitForBlockedRequest(host, db.ProcessID);
+            await tx.CommitAsync();
+            Assert.Contains("original", await read);
+        }
+
+        await using (var tx = await db.BeginTransactionAsync())
+        {
             await using var takeover = new NpgsqlCommand("""
                 UPDATE wfc_scale.hub_task SET owner=@worker,epoch=epoch+1 WHERE id=@task;
                 UPDATE wfc_scale.hub_workflow SET revision=revision+1,input_json='{"secret":"changed"}'

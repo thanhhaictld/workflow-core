@@ -135,13 +135,9 @@ public sealed class HubNativeWorkflowStore(HubTaskStore tasks, HubDefinitionStor
     public Task<HubNativeRuntime?> GetRuntimeAsync(Guid id, CancellationToken ct) =>
         GetRuntimeCoreAsync(id, null, null, ct);
 
-    internal async Task<HubNativeRuntime?> GetRuntimeForLeaseAsync(Guid id, string hub, string ownerPrefix,
-        CancellationToken ct)
-    {
-        try { return await GetRuntimeCoreAsync(id, hub, ownerPrefix, ct); }
-        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.SerializationFailure)
-        { return null; }
-    }
+    internal Task<HubNativeRuntime?> GetRuntimeForLeaseAsync(Guid id, string hub, string ownerPrefix,
+        CancellationToken ct) =>
+        HubTaskStore.ReadScopedRuntimeAsync(() => GetRuntimeCoreAsync(id, hub, ownerPrefix, ct));
 
     private async Task<HubNativeRuntime?> GetRuntimeCoreAsync(Guid id, string? scope, string? ownerPrefix,
         CancellationToken ct)

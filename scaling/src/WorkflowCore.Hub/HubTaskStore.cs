@@ -1290,6 +1290,22 @@ public sealed class HubTaskStore : IAsyncDisposable
          )
         """;
 
+    internal static async Task<TRuntime?> ReadScopedRuntimeAsync<TRuntime>(Func<Task<TRuntime?>> read)
+        where TRuntime : class
+    {
+        // PostgreSQL can invalidate the snapshot when a heartbeat changes the
+        // lease row before the share lock is acquired. Recheck authority in a
+        // fresh snapshot once, then fail closed if the read still contends.
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return await read(); }
+            catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.SerializationFailure)
+            {
+                if (attempt > 0) return null;
+            }
+        }
+    }
+
     public Task<HubTaskStatus?> GetAsync(Guid id, CancellationToken ct) =>
         GetCoreAsync(id, null, ct);
 
