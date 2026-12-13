@@ -17,7 +17,7 @@ public sealed record HubTaskStatus(Guid Id, string HubId, int PartitionId,
 
 // Completion routing is immutable task metadata. Resolve once instead of making
 // three independent classification queries and reloading task metadata after ACK.
-public enum HubCompletionKind { Standalone, Managed, Remote, Native }
+public enum HubCompletionKind { Standalone, Managed, Remote, Native, Processor }
 public sealed record HubCompletionRoute(string HubId, HubCompletionKind Kind);
 public sealed record HubClaimRequest(string WorkerId, string[] Hubs,
     HubCapability[] Capabilities, int MaxTasks = 8, HubWorkflowCapability[]? Workflows = null,
@@ -1126,9 +1126,9 @@ public sealed class HubTaskStore : IAsyncDisposable
     {
         await using var cmd = _dataSource.CreateCommand("""
             SELECT t.hub_id,
-                   CASE WHEN t.dispatch_key IS NOT NULL THEN 3
-                        WHEN w.execution_mode='remote' AND t.workflow_step IS NOT NULL
-                             AND t.task_type<>'__workflow__' THEN 2
+                   CASE WHEN t.task_type IN ('__workflow__','__native_workflow__') THEN 4
+                        WHEN t.dispatch_key IS NOT NULL THEN 3
+                        WHEN w.execution_mode='remote' AND t.workflow_step IS NOT NULL THEN 2
                         WHEN t.workflow_step IS NOT NULL THEN 1
                         ELSE 0 END
             FROM wfc_scale.hub_task t
@@ -1141,24 +1141,39 @@ public sealed class HubTaskStore : IAsyncDisposable
         return new(reader.GetString(0), (HubCompletionKind)reader.GetInt32(1));
     }
 
+    internal async Task<HubCompletionKind?> GetLegacyCompletionKindAsync(Guid id, CancellationToken ct)
+    {
+        await using var cmd = _dataSource.CreateCommand("""
+            SELECT CASE WHEN task_type IN ('__workflow__','__native_workflow__') THEN 4
+                        WHEN workflow_step IS NOT NULL THEN 1
+                        ELSE 0 END
+            FROM wfc_scale.hub_task WHERE id=@id
+            """);
+        cmd.Parameters.AddWithValue("id", id);
+        return await cmd.ExecuteScalarAsync(ct) is int kind ? (HubCompletionKind)kind : null;
+    }
+
     public async Task<bool> CompleteAsync(Guid id, string worker, long epoch,
         string resultJson, CancellationToken ct)
     {
         await using var cmd = _dataSource.CreateCommand("""
-            UPDATE wfc_scale.hub_task
-            SET state=2, owner=NULL, lease_until=NULL, result_json=@result, updated_at=now()
-            WHERE id=@id AND owner=@owner AND epoch=@epoch
-              AND state=1 AND lease_until>now()
-            RETURNING task_type
+            WITH locked_lease AS MATERIALIZED (
+                SELECT id,lease_until FROM wfc_scale.hub_task
+                WHERE id=@id AND owner=@owner AND epoch=@epoch AND state=1
+                  AND task_type NOT IN ('__workflow__','__native_workflow__')
+                FOR UPDATE
+            )
+            UPDATE wfc_scale.hub_task t
+            SET state=2, owner=NULL, lease_until=NULL, result_json=@result, updated_at=clock_timestamp()
+            FROM locked_lease l WHERE t.id=l.id AND l.lease_until>clock_timestamp()
             """);
         cmd.Parameters.AddWithValue("id", id);
         cmd.Parameters.AddWithValue("owner", worker);
         cmd.Parameters.AddWithValue("epoch", epoch);
         cmd.Parameters.Add("result", NpgsqlDbType.Jsonb).Value = resultJson;
-        if (await cmd.ExecuteScalarAsync(ct) is string taskType)
+        if (await cmd.ExecuteNonQueryAsync(ct) == 1)
         {
-            if (taskType is not ("__workflow__" or "__native_workflow__"))
-                HubTelemetry.ActivitiesCompleted.Add(1);
+            HubTelemetry.ActivitiesCompleted.Add(1);
             return true;
         }
 
@@ -1166,6 +1181,7 @@ public sealed class HubTaskStore : IAsyncDisposable
         await using var check = _dataSource.CreateCommand("""
             SELECT 1 FROM wfc_scale.hub_task
             WHERE id=@id AND state=2 AND last_owner=@owner AND epoch=@epoch
+              AND task_type NOT IN ('__workflow__','__native_workflow__')
               AND result_json=@result
             """);
         check.Parameters.AddWithValue("id", id);
@@ -1180,20 +1196,37 @@ public sealed class HubTaskStore : IAsyncDisposable
     {
         if (retryDelay < TimeSpan.Zero || retryDelay > TimeSpan.FromHours(1))
             return false;
+        // Final processor failures follow the same lock order as workflow commits and status changes.
         await using var cmd = _dataSource.CreateCommand("""
-            WITH failed AS (UPDATE wfc_scale.hub_task
-            SET state=CASE WHEN attempts >= max_attempts THEN 3 ELSE 0 END,
-                owner=NULL, lease_until=NULL, due_at=now()+@delay,
-                last_error=@error, updated_at=now()
-            WHERE id=@id AND state=1 AND owner=@owner AND epoch=@epoch
-              AND lease_until>now() RETURNING id,state),
-            closed AS (
+            WITH locked_workflows AS MATERIALIZED (
+                SELECT w.id,w.revision FROM wfc_scale.hub_workflow w
+                JOIN wfc_scale.hub_task t ON t.workflow_id=w.id
+                WHERE t.id=@id AND t.state=1 AND t.owner=@owner AND t.epoch=@epoch
+                  AND t.attempts>=t.max_attempts AND t.task_type IN ('__workflow__','__native_workflow__')
+                FOR UPDATE OF w
+            ), locked_leases AS MATERIALIZED (
+                SELECT t.id,t.lease_until,w.id AS workflow_id,w.revision FROM wfc_scale.hub_task t
+                LEFT JOIN locked_workflows w ON w.id=t.workflow_id
+                  AND t.task_type IN ('__workflow__','__native_workflow__')
+                WHERE t.id=@id AND t.state=1 AND t.owner=@owner AND t.epoch=@epoch
+                FOR UPDATE OF t
+            ), failed AS (
+                UPDATE wfc_scale.hub_task t
+                SET state=CASE WHEN attempts>=max_attempts THEN 3 ELSE 0 END,
+                    owner=NULL,lease_until=NULL,due_at=clock_timestamp()+@delay,
+                    last_error=@error,updated_at=clock_timestamp()
+                FROM locked_leases l WHERE t.id=l.id AND l.lease_until>clock_timestamp()
+                RETURNING t.id,t.state,t.task_type,t.request_key,t.last_error,t.attempts,t.epoch,
+                          l.workflow_id,l.revision
+            ), closed AS (
               UPDATE wfc_scale.hub_task_attempt a SET finished_at=clock_timestamp(),
                 outcome=CASE WHEN f.state=3 THEN 'Failed' ELSE 'RetryScheduled' END
               FROM failed f WHERE a.task_id=f.id AND a.epoch=@epoch AND a.finished_at IS NULL
               RETURNING a.task_id
-            ) SELECT count(*) FROM failed
-            """);
+            ), exhausted AS (
+                SELECT * FROM failed WHERE state=3 AND workflow_id IS NOT NULL
+            ),
+            """ + ProcessorExhaustionSql + "SELECT count(*) FROM failed");
         cmd.Parameters.AddWithValue("id", id);
         cmd.Parameters.AddWithValue("owner", worker);
         cmd.Parameters.AddWithValue("epoch", epoch);
@@ -1297,16 +1330,63 @@ public sealed class HubTaskStore : IAsyncDisposable
     public async Task<int> DeadLetterExpiredAsync(CancellationToken ct)
     {
         await using var cmd = _dataSource.CreateCommand("""
-            WITH expired AS (UPDATE wfc_scale.hub_task SET state=3, owner=NULL, lease_until=NULL,
-                updated_at=now(), last_error=coalesce(last_error,'Lease expired after max attempts')
-            WHERE state=1 AND lease_until<now() AND attempts>=max_attempts RETURNING id),
-            closed AS (
+            WITH locked_workflows AS MATERIALIZED (
+                SELECT w.id,w.revision FROM wfc_scale.hub_workflow w
+                WHERE w.id IN (
+                    SELECT t.workflow_id FROM wfc_scale.hub_task t
+                    WHERE t.state=1 AND t.lease_until<=now() AND t.attempts>=t.max_attempts
+                      AND t.task_type IN ('__workflow__','__native_workflow__')
+                )
+                ORDER BY w.id FOR UPDATE
+            ), locked_leases AS MATERIALIZED (
+                SELECT t.id,t.lease_until,w.id AS workflow_id,w.revision FROM wfc_scale.hub_task t
+                LEFT JOIN locked_workflows w ON w.id=t.workflow_id
+                  AND t.task_type IN ('__workflow__','__native_workflow__')
+                WHERE t.state=1 AND t.lease_until<=now() AND t.attempts>=t.max_attempts
+                ORDER BY t.id FOR UPDATE OF t
+            ), expired AS (
+                UPDATE wfc_scale.hub_task t
+                SET state=3,owner=NULL,lease_until=NULL,updated_at=clock_timestamp(),
+                    last_error=CASE WHEN l.workflow_id IS NOT NULL THEN 'Lease expired after max attempts'
+                                    ELSE coalesce(t.last_error,'Lease expired after max attempts') END
+                FROM locked_leases l WHERE t.id=l.id AND l.lease_until<=clock_timestamp()
+                RETURNING t.id,t.task_type,t.request_key,t.last_error,t.attempts,t.epoch,
+                          l.workflow_id,l.revision
+            ), closed AS (
               UPDATE wfc_scale.hub_task_attempt a SET finished_at=clock_timestamp(),outcome='LeaseExpired'
               FROM expired e WHERE a.task_id=e.id AND a.finished_at IS NULL RETURNING a.task_id
-            ) SELECT count(*) FROM expired
-            """);
+            ), exhausted AS (
+                SELECT * FROM expired WHERE workflow_id IS NOT NULL
+            ),
+            """ + ProcessorExhaustionSql + "SELECT count(*) FROM expired");
         return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
     }
+
+    // A live native task is the unique queued turn for its workflow. Its status and task
+    // are changed together by native commits and status changes under the workflow lock.
+    // Sequential tasks also carry their revision in their request key.
+    private const string ProcessorExhaustionSql = """
+        affected AS (
+            UPDATE wfc_scale.hub_workflow w
+            SET state=CASE WHEN w.execution_mode='native' THEN 1 ELSE 3 END,
+                native_status=CASE WHEN w.execution_mode='native' THEN 'Suspended' ELSE w.native_status END,
+                completed_at=CASE WHEN w.execution_mode='remote' THEN clock_timestamp() ELSE NULL END,
+                last_error=COALESCE(e.last_error,'Task exhausted its lease/retry limit'),
+                revision=w.revision+1,updated_at=clock_timestamp()
+            FROM exhausted e WHERE w.id=e.workflow_id AND w.revision=e.revision AND w.state IN (0,1)
+              AND ((e.task_type='__native_workflow__' AND w.execution_mode='native' AND w.native_status='Runnable')
+                   OR (e.task_type='__workflow__' AND w.execution_mode='remote' AND w.waiting_for IS NULL
+                       AND e.request_key='wf:'||replace(w.id::text,'-','')||':r:'||w.revision))
+            RETURNING w.id,w.next_step,e.id AS task_id,e.task_type,e.attempts,e.epoch,w.last_error
+        ), journal AS (
+            INSERT INTO wfc_scale.hub_workflow_event
+                (workflow_id,step_index,task_id,activity_type,event_type,payload)
+            SELECT id,next_step,task_id,task_type,'WorkflowTaskExhausted',
+                   jsonb_build_object('error',last_error,'attempts',attempts,'epoch',epoch)
+            FROM affected
+        )
+
+        """;
 
     public async Task<HubDatabaseDiagnostics> DiagnosticsAsync(CancellationToken ct)
     {

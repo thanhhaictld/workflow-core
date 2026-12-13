@@ -117,28 +117,29 @@ public sealed class HubTimerStore(HubTaskStore tasks) : IHubTimerStore
                 VALUES(@workflow,@step,'__native_workflow__','TimerFired',@pointer,jsonb_build_object('timerId',@timer))
                 """,ct,("workflow",workflowId),("step",timerStep),("pointer",pointerId),("timer",timerId));
             await HubNativeWorkflowStore.WakeAsync(db,tx,workflowId,hub,partition,ct);
-            await tx.CommitAsync(ct);
-            return true;
         }
-        await using(var update=new NpgsqlCommand("""
-            UPDATE wfc_scale.hub_workflow
-            SET next_step=next_step+1,revision=revision+1,
-                waiting_for=NULL,updated_at=now(),
-                results_json=jsonb_set(results_json,ARRAY[@key],
-                    jsonb_build_object('timerFired',true),true)
-            WHERE id=@id AND revision=@revision
-            """,db,tx))
+        else
         {
-            update.Parameters.AddWithValue("id",workflowId);
-            update.Parameters.AddWithValue("revision",revision);
-            update.Parameters.AddWithValue("key",step.ToString());
-            if(await update.ExecuteNonQueryAsync(ct)!=1)
-                throw new InvalidOperationException("Workflow changed during timer firing");
+            await using(var update=new NpgsqlCommand("""
+                UPDATE wfc_scale.hub_workflow
+                SET next_step=next_step+1,revision=revision+1,
+                    waiting_for=NULL,updated_at=now(),
+                    results_json=jsonb_set(results_json,ARRAY[@key],
+                        jsonb_build_object('timerFired',true),true)
+                WHERE id=@id AND revision=@revision
+                """,db,tx))
+            {
+                update.Parameters.AddWithValue("id",workflowId);
+                update.Parameters.AddWithValue("revision",revision);
+                update.Parameters.AddWithValue("key",step.ToString());
+                if(await update.ExecuteNonQueryAsync(ct)!=1)
+                    throw new InvalidOperationException("Workflow changed during timer firing");
+            }
+            await HubRemoteWorkflowStore.JournalAsync(db,tx,workflowId,step,null,timerKey,
+                "TimerFired",JsonSerializer.Serialize(new{timerId}),ct);
+            await HubRemoteWorkflowStore.WakeProcessorAsync(db,tx,workflowId,hub,
+                partition,revision+1,ct);
         }
-        await HubRemoteWorkflowStore.JournalAsync(db,tx,workflowId,step,null,timerKey,
-            "TimerFired",JsonSerializer.Serialize(new{timerId}),ct);
-        await HubRemoteWorkflowStore.WakeProcessorAsync(db,tx,workflowId,hub,
-            partition,revision+1,ct);
         await tx.CommitAsync(ct);
         HubTelemetry.TimerFired.Add(1,HubTelemetry.HubTag(hub));
         HubTelemetry.TimerFireLag.Record(Math.Max(0,
