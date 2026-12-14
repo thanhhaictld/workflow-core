@@ -22,16 +22,28 @@ public sealed class HubDefinitionStore(HubTaskStore tasks)
             definition.Metadata.GetRawText().Length > 65536)
             throw new ArgumentException("Invalid workflow definition registration");
 
+        var portable = definition.DefinitionId.StartsWith("portable-", StringComparison.Ordinal);
+        if (portable != definition.Metadata.TryGetProperty("portableFormatVersion", out var format) ||
+            (portable && (format.ValueKind != JsonValueKind.Number || !format.TryGetInt32(out var version) ||
+                version != 1 || !definition.Metadata.TryGetProperty("executionMode", out var mode) ||
+                mode.ValueKind != JsonValueKind.String || mode.GetString() != "native")))
+            throw new ArgumentException("Invalid portable workflow registration");
+
         await using var cmd = Source.CreateCommand("""
             INSERT INTO wfc_scale.hub_definition
                 (hub_id,definition_id,version,partitions,step_count,metadata)
             VALUES (@hub,@definition,@version,@partitions,@steps,@metadata)
             ON CONFLICT (hub_id,definition_id,version) DO UPDATE
             SET partitions=EXCLUDED.partitions,step_count=EXCLUDED.step_count,metadata=EXCLUDED.metadata
+            WHERE hub_definition.definition_id NOT LIKE 'portable-%'
+                OR (hub_definition.partitions=EXCLUDED.partitions AND hub_definition.step_count=EXCLUDED.step_count
+                    AND hub_definition.metadata=EXCLUDED.metadata)
             RETURNING xmax=0
             """);
         BindDefinition(cmd, definition);
-        return (bool)(await cmd.ExecuteScalarAsync(ct))!;
+        return await cmd.ExecuteScalarAsync(ct) is bool created
+            ? created
+            : throw new InvalidOperationException("Portable workflow definition conflicts with an existing version");
     }
 
     private static void BindDefinition(NpgsqlCommand cmd, HubDefinitionRegistration definition)

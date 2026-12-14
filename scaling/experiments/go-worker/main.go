@@ -121,7 +121,8 @@ func run(ctx context.Context) error {
  code,err:=w.post(ctx,"/api/hub/activity-registrations",map[string]any{"hubId":namespace,"activityType":activity,"version":1,"partitions":4})
  if err!=nil||code<200||code>=300{return fmt.Errorf("registration: %d %v",code,err)}
  capabilities := []any{map[string]any{"hubId":namespace,"taskType":activity,"version":1}}
- mixed := os.Getenv("WFC_GO_MIXED_WORKFLOW") == "true"
+ runPortable := os.Getenv("WFC_GO_PORTABLE_WORKFLOW") == "true"
+ mixed := runPortable || os.Getenv("WFC_GO_MIXED_WORKFLOW") == "true"
  if mixed {
   code, err = w.post(ctx, "/api/hub/activity-registrations", mixedRegistration)
   if err != nil || code < 200 || code >= 300 {
@@ -129,12 +130,27 @@ func run(ctx context.Context) error {
   }
   capabilities = append(capabilities, map[string]any{"hubId":namespace,"taskType":mixedActivity,"version":1})
  }
+ laneCapabilities := []any{map[string]any{"hubId": namespace, "kind": 0, "tasks": capabilities}}
+ lanes, workflowSlots := 1, 0
+ if runPortable {
+  if err := portableExample.Validate(); err != nil { return err }
+  code, err := w.post(ctx, "/api/hub/definitions", portableRegistration())
+  if err != nil || code < 200 || code >= 300 {
+   return fmt.Errorf("portable workflow registration: %d %v", code, err)
+  }
+  laneCapabilities = append(laneCapabilities, map[string]any{
+   "hubId": namespace, "kind": 1,
+   "tasks": []any{map[string]any{"hubId": namespace, "taskType": nativeWorkflow, "version": 1}},
+   "workflows": []any{map[string]any{"hubId": namespace, "definitionId": portableExample.ID, "version": portableExample.Version}},
+  })
+  lanes, workflowSlots = 2, 1
+ }
  conn,err:=grpc.NewClient(address,grpc.WithTransportCredentials(credentials.NewTLS(cfg)),grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(8<<20),grpc.MaxCallSendMsgSize(8<<20)))
  if err!=nil{return err};defer conn.Close()
  ctx,cancel:=context.WithCancel(metadata.AppendToOutgoingContext(ctx,"authorization","Bearer "+token));defer cancel()
  stub:=wire.NewWorkerTransportClient(conn)
  control,err:=stub.Control(ctx);if err!=nil{return err}
- registration:=map[string]any{"processorId":uuid(),"partitionCount":4,"activitySlots":1,"workflowSlots":0,"capabilities":[]any{map[string]any{"hubId":namespace,"kind":0,"tasks":capabilities}}}
+ registration:=map[string]any{"processorId":uuid(),"partitionCount":4,"activitySlots":1,"workflowSlots":workflowSlots,"capabilities":laneCapabilities}
  if err=control.Send(pack("register-distributed",registration));err!=nil{return err}
  ready,err:=control.Recv();if err!=nil{return err}
  var session identity
@@ -161,10 +177,11 @@ func run(ctx context.Context) error {
   case e:=<-errs:return e
   case <-ticker.C:
    if pending!=nil||len(routes)==0{continue}
-   r:=routes[next%len(routes)];next++
+   kind := next % lanes
+   r:=routes[(next/lanes)%len(routes)];next++
    if r.HubID!=namespace||!r.LeaseUntil.After(time.Now()){continue}
    seq++
-   offer:=recovery{r.Session,grant{seq,r.HubID,r.Partition,r.OwnerEpoch,0,1}}
+   offer:=recovery{r.Session,grant{seq,r.HubID,r.Partition,r.OwnerEpoch,kind,1}}
    pending=&offer
    if err:=control.Send(pack("distributed-grants",[]recovery{offer}));err!=nil{return err}
   case f:=<-frames:
@@ -179,21 +196,31 @@ func run(ctx context.Context) error {
     if len(a.Tasks)==1{
      t:=a.Tasks[0]
      if t.HubID!=namespace||t.PartitionID!=pending.Grant.Partition||t.Version!=1||t.Epoch<1||!t.LeaseUntil.After(time.Now()){return fmt.Errorf("invalid task assignment")}
-     var out any
-     switch {
-     case t.TaskType == activity && t.WorkflowID == "":
-      out, err = handle(t.Payload)
-     case mixed && t.TaskType == mixedActivity:
-      out, err = handleMixed(t)
-     default:
-      return fmt.Errorf("unexpected activity identity %q", t.TaskType)
-     }
-     if err != nil { return err }
-     frozen:=map[string]any{"workerId":pending.owner(),"epoch":t.Epoch,"result":out}
      // Verify that the external REST heartbeat accepts the actual fenced lease.
      heartbeat,err:=w.post(ctx,"/api/hub/tasks/"+t.ID+"/heartbeat",map[string]any{"workerId":pending.owner(),"epoch":t.Epoch})
      if err!=nil||heartbeat!=204{return fmt.Errorf("heartbeat: %d %v",heartbeat,err)}
-     request:=pack("complete",frozen);request.Correlation=uuid();request.ResourceId=t.ID
+     kind, resource, fallback := "complete", t.ID, "/api/hub/tasks/" + t.ID + "/complete"
+     var frozen map[string]any
+     if pending.Grant.Kind == 1 {
+      if !runPortable || t.TaskType != nativeWorkflow || t.WorkflowID == "" {
+       return fmt.Errorf("unexpected workflow task %q", t.TaskType)
+      }
+      kind, resource, fallback = "commit", t.WorkflowID, "/api/hub/workflows/" + t.WorkflowID + "/native-commits"
+      frozen, err = portableCommit(execution, t, pending.owner())
+     } else {
+      var out any
+      switch {
+      case t.TaskType == activity && t.WorkflowID == "":
+       out, err = handle(t.Payload)
+      case mixed && t.TaskType == mixedActivity:
+       out, err = handleMixed(t)
+      default:
+       return fmt.Errorf("unexpected activity identity %q", t.TaskType)
+      }
+      frozen = map[string]any{"workerId": pending.owner(), "epoch": t.Epoch, "result": out}
+     }
+     if err != nil { return err }
+     request:=pack(kind,frozen);request.Correlation=uuid();request.ResourceId=resource
      err=execution.Send(request)
      if err==nil {
       var reply *wire.Frame
@@ -204,7 +231,11 @@ func run(ctx context.Context) error {
         if err := replayCompletion(execution, request); err != nil { return err }
         log.Printf("replayed completion for %s", t.ID)
        }
-       log.Printf("completed %s epoch=%d over gRPC",t.ID,t.Epoch)
+       if kind == "commit" {
+        log.Printf("committed workflow %s epoch=%d over gRPC", t.WorkflowID, t.Epoch)
+       } else {
+        log.Printf("completed %s epoch=%d over gRPC",t.ID,t.Epoch)
+       }
        pending=nil
        continue
       }
@@ -213,7 +244,7 @@ func run(ctx context.Context) error {
      // Retry only the frozen result; never execute the body again in this lease.
      // Stop after REST recovery rather than trust a potentially broken session.
      for t.LeaseUntil.After(time.Now()){
-      code,err:=w.post(ctx,"/api/hub/tasks/"+t.ID+"/complete",frozen)
+      code,err:=w.post(ctx,fallback,frozen)
       if err==nil&&code>=200&&code<300{return fmt.Errorf("completion recovered over REST; session retired")}
       if err==nil&&code<500&&code!=408&&code!=429{return fmt.Errorf("REST completion rejected: %d",code)}
       select{case <-ctx.Done():return ctx.Err();case <-time.After(250*time.Millisecond):}

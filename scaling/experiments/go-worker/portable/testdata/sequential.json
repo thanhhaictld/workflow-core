@@ -1,0 +1,23 @@
+{
+  "workflowId": "run-1",
+  "decisionAt": "2026-01-01T00:00:00Z",
+  "definition": {
+    "formatVersion": 1,
+    "definitionId": "portable-example",
+    "version": 1,
+    "steps": [
+      {
+        "kind": "activity", "activity": "read-value", "activityVersion": 1,
+        "inputs": {"Value": "Input"}, "outputs": {"value": "Result"}
+      },
+      {"kind": "timer", "delayMillis": 250},
+      {"kind": "event", "eventName": "approved", "eventKey": "example", "destination": "Approved"}
+    ]
+  },
+  "input": {"Input": 18446744073709551615},
+  "activityInput": {"Value": 18446744073709551615},
+  "activityResult": {"value": 9007199254740993},
+  "expectedDeadline": "2026-01-01T00:00:00.250Z",
+  "eventData": null,
+  "finalData": {"Input": 18446744073709551615, "Result": 9007199254740993, "Approved": null}
+}
