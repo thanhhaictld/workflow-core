@@ -93,6 +93,11 @@ Bootstrap, monitor build and Windows validation jobs passed. Native combined-hos
 - Local Release build, all 296 PostgreSQL tests on a freshly migrated database, 68 upstream unit tests, 46 upstream integration tests, Go race tests, and the forced Hub and Provisioner restart smoke passed. An earlier PostgreSQL run had 12 disk-space failures. The Go worker completed 16 standalone activities through one Hub's public mTLS gRPC listener, each with one durable attempt. The two-Hub Compose lab ran out of disk space at container creation. P2.4 requires separate verification of the full golden topology and CI.
 - Both local 1,000-workflow jobs accepted all starts and reached the 360-second CI timeout. The legacy job had 0 completions and the candidate job had 28 at the final sample. Resuming the candidate workload from its durable database verified 1,000 completions, zero failures, ten sampled histories and 4,000 expected activities. A 12-workflow legacy run passed the updated verifier, including ten sampled histories and 48 expected activities. Controlled benchmark evidence remains pending.
 
+### P2 GitHub Actions follow-up
+
+- At `db0be4f8`, [Distributed runtime](https://github.com/thanhhaictld/workflow-core/actions/runs/49331736595) passed all 296 PostgreSQL tests and both 1,000-workflow jobs. [Go interoperability](https://github.com/thanhhaictld/workflow-core/actions/runs/49331712370), [SSE end-to-end](https://github.com/thanhhaictld/workflow-core/actions/runs/49331736379), and [candidate observability](https://github.com/thanhhaictld/workflow-core/actions/runs/49331736302) passed.
+- The separate crash-recovery smoke received HTTP 401 when opening the SSE-mode Hub on port 5102. The gateway now selects the worker token on port 5102 only in distributed mode. The same managed-host smoke command passed locally on port 5102 after the fix. Fresh GitHub Actions verification is pending.
+
 ## 6. Remaining implementation plan
 
 Each phase should have its own stacked PR, concise design decisions, tests and CI evidence. Do not begin expensive downstream engine work before P2 is green. The following are proposed implementation details, not completed changes.

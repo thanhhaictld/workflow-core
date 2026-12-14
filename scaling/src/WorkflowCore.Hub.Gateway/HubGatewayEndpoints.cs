@@ -80,8 +80,9 @@ public static class HubGatewayEndpoints
             var authorization = context.HttpContext.Request.Headers.Authorization.ToString();
             var candidate = authorization.StartsWith("Bearer ", StringComparison.Ordinal)
                 ? authorization["Bearer ".Length..] : "";
-            var expectedToken=context.HttpContext.Connection.LocalPort==5102
-                ? Environment.GetEnvironmentVariable("WFC_HUB_WORKER_TOKEN")??"" : token;
+            var publicWorkerListener = HubConnectivityRouter.Enabled && context.HttpContext.Connection.LocalPort == 5102;
+            var expectedToken = publicWorkerListener
+                ? Environment.GetEnvironmentVariable("WFC_HUB_WORKER_TOKEN") ?? "" : token;
             var expectedBytes = Encoding.UTF8.GetBytes(expectedToken);
             var actualBytes = Encoding.UTF8.GetBytes(candidate);
             if (expectedBytes.Length<24 || actualBytes.Length != expectedBytes.Length ||
