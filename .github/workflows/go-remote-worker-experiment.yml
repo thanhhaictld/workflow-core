@@ -26,6 +26,7 @@ jobs:
       OBS_ENV_FILE: scaling/observability/.env.example
       OWNER_PYTHON: python3
       OBS_PROCESSOR_COUNT: 4
+      WFC_GO_MIXED_WORKFLOW: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -43,7 +44,7 @@ jobs:
           cd scaling/experiments/go-worker
           go mod tidy -diff
           go test -race ./...
-          go build -o /tmp/wfc-go-worker .
+          CGO_ENABLED=0 go build -o /tmp/wfc-go-worker .
       - name: Start golden distributed Hub and .NET processors
         run: make ups-4
       - name: Execute Go activities over public mTLS gRPC
@@ -61,6 +62,35 @@ jobs:
           python3 scaling/experiments/go-worker/verify.py
           kill -0 "$worker"
           test "$(grep -c 'over gRPC' artifacts/go-worker/worker.log)" -eq 16
+      - name: Execute mixed .NET and Go workflows with a network-isolated Go worker
+        run: |
+          set -euo pipefail
+          certs="$PWD/artifacts/connectivity-certs/$OWNER_PROJECT"
+          worker=$(docker run -d --network "${OWNER_PROJECT}_workers" \
+            -v /tmp/wfc-go-worker:/worker:ro \
+            -v "$certs/ca.crt:/lab/ca.crt:ro" -v "$certs/client.crt:/lab/client.crt:ro" \
+            -v "$certs/client.key:/lab/client.key:ro" \
+            -e WFC_GO_ADDRESS=worker-lb:443 -e WFC_GO_TOKEN=lab-worker-only-token-not-for-production-01 \
+            -e WFC_GO_CA=/lab/ca.crt -e WFC_GO_CERT=/lab/client.crt -e WFC_GO_KEY=/lab/client.key \
+            -e WFC_GO_MIXED_WORKFLOW=true -e WFC_GO_REPLAY_COMPLETION=true alpine:3.22 /worker)
+          trap 'docker logs "$worker" > artifacts/go-worker/mixed-worker.log 2>&1; docker rm -f "$worker" >/dev/null' EXIT
+          python3 scaling/experiments/go-worker/verify_mixed.py
+          for attempt in {1..20}; do
+            docker logs "$worker" > artifacts/go-worker/mixed-worker.log 2>&1
+            if test "$(grep -c 'replayed completion' artifacts/go-worker/mixed-worker.log || true)" -eq 3; then break; fi
+            sleep 1
+          done
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          evidence = Path("artifacts/go-worker")
+          runs = json.loads((evidence / "mixed-results.json").read_text())
+          logs = (evidence / "mixed-worker.log").read_text()
+          ids = [task for run in runs for task in run["goTaskIds"]]
+          assert len(ids) == len(set(ids)) == 3, ids
+          assert all(logs.count(f"completed {task} ") == 1 and
+                     logs.count(f"replayed completion for {task}") == 1 for task in ids), logs
+          PY
       - name: Existing .NET workload regression
         run: make obs-test-light
       - uses: actions/upload-artifact@v4
@@ -70,6 +100,8 @@ jobs:
           path: |
             artifacts/go-worker/results.json
             artifacts/go-worker/worker.log
+            artifacts/go-worker/mixed-results.json
+            artifacts/go-worker/mixed-worker.log
       - if: failure()
         run: make obs-logs
       - if: always()

@@ -33,6 +33,7 @@ services:
       WFC_HUB_WORKER_CA: /connectivity/ca.crt
       WFC_HUB_WORKER_CERT: /connectivity/client.pfx
       WFC_HUB_WORKER_CERT_PASSWORD: "workflow-lab"
+      WFC_GO_MIXED_WORKFLOW: "${WFC_GO_MIXED_WORKFLOW:-false}"
     volumes:
       - ${WFC_CONNECTIVITY_CERT_DIR:?Run owner-recovery launcher}/client:/connectivity:ro
     networks: [workers]

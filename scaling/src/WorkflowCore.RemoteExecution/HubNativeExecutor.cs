@@ -84,8 +84,12 @@ internal sealed class HubActivityMiddleware(HubNativeCatalog catalog,HubExecutio
             if(reply.Error is not null)throw new InvalidOperationException(reply.Error);
             if(reply.Outputs is not JsonElement outputs || reply.Result is not JsonElement result)
                 throw new InvalidOperationException("Incomplete typed activity result");
+            if (route.IsExternal && (result.ValueKind != JsonValueKind.Object ||
+                !result.TryGetProperty("proceed", out var proceed) || proceed.ValueKind != JsonValueKind.True ||
+                result.EnumerateObject().Count() != 1))
+                throw new InvalidOperationException("External activity must return a simple successful result");
             HubTypedActivity.Apply(body,outputs,route.Outputs);
-            return Task.FromResult(codec.Decode<ExecutionResult>(result));
+            return Task.FromResult(route.IsExternal ? ExecutionResult.Next() : codec.Decode<ExecutionResult>(result));
         }
         var dispatchKey=pointer.Id+":"+Guid.NewGuid().ToString("N");
         var properties=route.ReadInputs(body, codec);
@@ -198,7 +202,7 @@ public sealed class HubNativeExecutor(IServiceProvider services,HubNativeCatalog
                 if(pointer.Status!=PointerStatus.WaitingForEvent || pointer.EndTime is not null)continue;
                 pointer.ExtensionAttributes["hubEventAsOf"]=subscription.SubscribeAsOf.ToUniversalTime().Ticks.ToString();
                 if(subscription.EventName!=Event.EventTypeActivity)continue;
-                var route=catalog.Activities.SingleOrDefault(a=>a.Registration.HubId==runtime.HubId && a.Registration.ActivityType==subscription.EventKey)
+                var route=catalog.ExecutableActivities.SingleOrDefault(a=>a.Registration.HubId==runtime.HubId && a.Registration.ActivityType==subscription.EventKey)
                     ?? throw new InvalidOperationException("Native Activity name must have an activity registration");
                 var key=pointer.Id+":"+Guid.NewGuid().ToString("N");
                 pointer.ExtensionAttributes["hubDispatchKey"]=key;
@@ -252,7 +256,7 @@ public sealed class HubNativeExecutor(IServiceProvider services,HubNativeCatalog
 
     public async Task<JsonElement> ExecuteActivityAsync(HubLeasedTask task,CancellationToken ct=default)
     {
-        var route=catalog.Activities.Single(a=>a.Registration.HubId==task.HubId && a.Registration.ActivityType==task.TaskType &&
+        var route=catalog.ExecutableActivities.Single(a=>a.Registration.HubId==task.HubId && a.Registration.ActivityType==task.TaskType &&
             (a.Registration.Version==task.Version || task.Version==1 && services.GetRequiredService<HubRuntimeOptions>().SequentialVersionOneCompatibility));
         if(!task.Payload.TryGetProperty("__hubContext",out _))
         {

@@ -83,6 +83,13 @@ public sealed class HubDefinitionStore(HubTaskStore tasks)
             activity.Version < 1 || activity.Partitions is < 1 or > 4096 ||
             activity.Contract?.GetRawText().Length > 65536)
             throw new ArgumentException("Invalid activity registration");
+        if (activity.Contract is { ValueKind: JsonValueKind.Object } contract &&
+            contract.TryGetProperty("portableContractVersion", out var version))
+        {
+            if (version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var schemaVersion) ||
+                schemaVersion != 1 || !HasPortableFields(contract, "inputs") || !HasPortableFields(contract, "outputs"))
+                throw new ArgumentException("Invalid portable activity contract");
+        }
 
         // The two required historical columns are unused by Hub admission.
         await using var cmd = Source.CreateCommand("""
@@ -91,6 +98,10 @@ public sealed class HubDefinitionStore(HubTaskStore tasks)
             VALUES (@hub,@type,@version,@partitions,@contract,1,1)
             ON CONFLICT (hub_id,activity_type,version) DO UPDATE
             SET partitions=EXCLUDED.partitions,contract=EXCLUDED.contract
+            WHERE (hub_activity_registration.contract->'portableContractVersion' IS NULL
+                    AND EXCLUDED.contract->'portableContractVersion' IS NULL)
+                OR (hub_activity_registration.partitions=EXCLUDED.partitions
+                    AND hub_activity_registration.contract IS NOT DISTINCT FROM EXCLUDED.contract)
             RETURNING xmax=0
             """);
         cmd.Parameters.AddWithValue("hub", activity.HubId);
@@ -99,7 +110,27 @@ public sealed class HubDefinitionStore(HubTaskStore tasks)
         cmd.Parameters.AddWithValue("partitions", activity.Partitions);
         cmd.Parameters.Add("contract", NpgsqlDbType.Jsonb).Value =
             (object?)activity.Contract?.GetRawText() ?? DBNull.Value;
-        return (bool)(await cmd.ExecuteScalarAsync(ct))!;
+        return await cmd.ExecuteScalarAsync(ct) is bool created
+            ? created
+            : throw new InvalidOperationException("Portable activity contract conflicts with an existing version");
+    }
+
+    private static bool HasPortableFields(JsonElement contract, string key)
+    {
+        if (!contract.TryGetProperty(key, out var fields) || fields.ValueKind != JsonValueKind.Array)
+            return false;
+
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var field in fields.EnumerateArray())
+        {
+            if (field.ValueKind != JsonValueKind.Object || !field.TryGetProperty("name", out var name) ||
+                name.ValueKind != JsonValueKind.String || name.GetString() is not { Length: > 0 } property ||
+                property.StartsWith("__hub", StringComparison.Ordinal) || !names.Add(property) ||
+                !field.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String ||
+                type.GetString() is not ("integer" or "number" or "boolean" or "string" or "object" or "array" or "json"))
+                return false;
+        }
+        return true;
     }
 
     public async Task<HubTaskRoute?> ResolveAsync(

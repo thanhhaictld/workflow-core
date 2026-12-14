@@ -46,7 +46,7 @@ internal sealed class HubRuntimePublisher(HubRestClient client,HubNativeCatalog 
             await client.RegisterAsync("api/hub/definitions",definition,ct);
         if(options.SequentialVersionOneCompatibility)
         {
-            foreach(var activity in catalog.Activities)
+            foreach(var activity in catalog.ExecutableActivities)
                 await client.RegisterAsync("api/hub/activity-registrations",activity.Registration with{Version=1,Contract=null},ct);
             var sequential=(RemoteWorkflowRegistry?)services.GetService(typeof(RemoteWorkflowRegistry));
             if(sequential is not null)
@@ -109,8 +109,8 @@ internal sealed class HubNativeWorkflowWorker(HubRestClient client,HubNativeCata
 internal sealed class HubNativeActivityWorker(HubRestClient client,HubNativeCatalog catalog,HubRuntimeOptions options,
     HubNativeExecutor executor,ILogger<HubNativeActivityWorker> logger)
     : HubRuntimeWorker(client,logger,HubPushTaskKind.Activity,
-        catalog.Activities.Where(a=>options.WorkerHub is null || a.Registration.HubId==options.WorkerHub).Select(a=>new HubCapability(a.Registration.HubId,a.Registration.ActivityType,a.Registration.Version))
-            .Concat(options.SequentialVersionOneCompatibility ? catalog.Activities.Where(a=>options.WorkerHub is null || a.Registration.HubId==options.WorkerHub).Select(a=>new HubCapability(a.Registration.HubId,a.Registration.ActivityType,1)) : [])
+        catalog.ExecutableActivities.Where(a=>options.WorkerHub is null || a.Registration.HubId==options.WorkerHub).Select(a=>new HubCapability(a.Registration.HubId,a.Registration.ActivityType,a.Registration.Version))
+            .Concat(options.SequentialVersionOneCompatibility ? catalog.ExecutableActivities.Where(a=>options.WorkerHub is null || a.Registration.HubId==options.WorkerHub).Select(a=>new HubCapability(a.Registration.HubId,a.Registration.ActivityType,1)) : [])
             .Distinct().ToArray())
 {
     protected override async Task<object> Execute(HubLeasedTask task,string owner,CancellationToken ct,HubGrpcSession? grpc)=>

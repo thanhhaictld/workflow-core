@@ -71,6 +71,8 @@ public sealed record HubTypedActivity(Type StepType, HubActivityRegistration Reg
     IReadOnlyList<PropertyInfo> Inputs, IReadOnlyList<PropertyInfo> Outputs, PropertyInfo? ResultProperty = null,
     PropertyInfo? ParametersProperty = null, IReadOnlyList<PropertyInfo>? SequentialOutputs = null)
 {
+    internal bool IsExternal { get; init; }
+
     internal JsonElement ReadInputs(IStepBody body, HubSnapshotCodec codec) => Read(body, Inputs, codec);
     internal JsonElement ReadOutputs(IStepBody body, HubSnapshotCodec codec) => Read(body, Outputs, codec);
     internal JsonElement ReadSequentialOutputs(IStepBody body, HubSnapshotCodec codec) =>
@@ -111,7 +113,16 @@ public sealed class HubRuntimeRegistrationBuilder(IServiceCollection services)
     }
 
     public HubRuntimeRegistrationBuilder AddActivity<TStep>(string hubId,string name,int version,
-        Action<HubActivityOptions<TStep>> configure) where TStep : class,IStepBody
+        Action<HubActivityOptions<TStep>> configure) where TStep : class,IStepBody =>
+        RegisterActivity(hubId, name, version, configure, isExternal: false);
+
+    /// <summary>Maps a workflow step to a portable activity executed by another worker.</summary>
+    public HubRuntimeRegistrationBuilder AddExternalActivity<TStep>(string hubId, string name, int version,
+        Action<HubActivityOptions<TStep>> configure) where TStep : class, IStepBody =>
+        RegisterActivity(hubId, name, version, configure, isExternal: true);
+
+    private HubRuntimeRegistrationBuilder RegisterActivity<TStep>(string hubId, string name, int version,
+        Action<HubActivityOptions<TStep>> configure, bool isExternal) where TStep : class, IStepBody
     {
         var options=new HubActivityOptions<TStep>();configure(options);
         if(string.IsNullOrWhiteSpace(hubId)||hubId.Length>80||string.IsNullOrWhiteSpace(name)||name.Length>80||
@@ -122,15 +133,22 @@ public sealed class HubRuntimeRegistrationBuilder(IServiceCollection services)
             throw new ArgumentException("Duplicate activity properties");
         if(options.ParametersProperty is not null && options.Inputs.Count!=1)
             throw new ArgumentException("ActivityParameters maps the entire native Activity input to one declared property");
-        var contract=JsonSerializer.SerializeToElement(new{
-            inputs=options.Inputs.Select(p=>new{name=HubTypedActivity.PropertyName(p),type=PortableType(p.PropertyType)}).ToArray(),
-            outputs=options.Outputs.Select(p=>new{name=HubTypedActivity.PropertyName(p),type=PortableType(p.PropertyType)}).ToArray(),
+        if (isExternal && (options.ParametersProperty is not null || options.ResultProperty is not null ||
+            options.SequentialOutputs.Count > 0))
+            throw new ArgumentException("External activities use named typed step inputs and outputs");
+        var inputs = options.Inputs.Select(p => new { name = HubTypedActivity.PropertyName(p), type = PortableType(p.PropertyType) }).ToArray();
+        var outputs = options.Outputs.Select(p => new { name = HubTypedActivity.PropertyName(p), type = PortableType(p.PropertyType) }).ToArray();
+        var contract = isExternal
+            ? JsonSerializer.SerializeToElement(new { portableContractVersion = 1, inputs, outputs })
+            : JsonSerializer.SerializeToElement(new{
+            inputs,
+            outputs,
             activityResult=options.ResultProperty?.Name,
             activityParameters=options.ParametersProperty?.Name
         });
         services.TryAddTransient<TStep>();
         services.AddSingleton(new HubTypedActivity(typeof(TStep),new(hubId,name,version,options.Partitions,contract),options.Inputs.ToArray(),options.Outputs.ToArray(),options.ResultProperty,options.ParametersProperty,
-            options.SequentialOutputs.ToArray()));
+            options.SequentialOutputs.ToArray()) { IsExternal = isExternal });
         return this;
     }
     private static string PortableType(Type type)
@@ -187,13 +205,15 @@ public sealed class HubNativeCatalog
 {
     private readonly Dictionary<(string Hub,string Id,int Version),WorkflowDefinition> _definitions=[];
     public IReadOnlyList<HubTypedActivity> Activities { get; }
+    internal IReadOnlyList<HubTypedActivity> ExecutableActivities { get; }
     public IReadOnlyList<HubDefinitionRegistration> Definitions { get; }
 
     internal HubNativeCatalog(IEnumerable<HubWorkflowRegistration> registrations,IEnumerable<HubTypedActivity> activities,
         IWorkflowRegistry registry,IServiceProvider sp,HubRuntimeOptions options)
     {
         Activities=activities.ToArray();
-        if(options.SequentialVersionOneCompatibility && Activities.GroupBy(a=>(a.Registration.HubId,a.Registration.ActivityType)).Any(g=>g.Count()>1))
+        ExecutableActivities = Activities.Where(activity => !activity.IsExternal).ToArray();
+        if(options.SequentialVersionOneCompatibility && ExecutableActivities.GroupBy(a=>(a.Registration.HubId,a.Registration.ActivityType)).Any(g=>g.Count()>1))
             throw new InvalidOperationException("Sequential v1 aliases require one target version per activity name");
         if(Activities.GroupBy(a=>(a.Registration.HubId,a.StepType)).Any(g=>g.Count()>1) ||
            Activities.GroupBy(a=>(a.Registration.HubId,a.Registration.ActivityType,a.Registration.Version)).Any(g=>g.Count()>1))

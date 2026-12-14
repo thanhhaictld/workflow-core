@@ -11,7 +11,31 @@ namespace WorkflowCore.Scaling.PostgreSQL.Tests;
 
 public sealed class HubRegistrationTests
 {
+    [Fact]
+    public async Task PortableActivityContractCannotBeReplacedOrDowngraded()
+    {
+        var database = Environment.GetEnvironmentVariable("WFC_TEST_PG");
+        if (database is null) return;
+        var hub = "external-" + Guid.NewGuid().ToString("N");
+        await using var tasks = new HubTaskStore(database);
+        var definitions = new HubDefinitionStore(tasks);
+        var contract = JsonSerializer.SerializeToElement(new
+        {
+            portableContractVersion = 1,
+            inputs = new[] { new { name = "value", type = "integer" } },
+            outputs = new[] { new { name = "doubled", type = "integer" } }
+        });
+        var registration = new HubActivityRegistration(hub, "double", 1, 4, contract);
 
+        Assert.True(await definitions.RegisterActivityAsync(registration, default));
+        Assert.False(await definitions.RegisterActivityAsync(registration, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            definitions.RegisterActivityAsync(registration with { Contract = null }, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            definitions.RegisterActivityAsync(registration with { Partitions = 8 }, default));
+        Assert.True(await definitions.RegisterActivityAsync(registration with { Version = 2, Partitions = 8 }, default));
+        Assert.Equal(4, (await definitions.ResolveAsync(hub, "double", 1, default))!.PartitionCount);
+    }
 
     public sealed class Data { public int Result { get; set; } }
 
