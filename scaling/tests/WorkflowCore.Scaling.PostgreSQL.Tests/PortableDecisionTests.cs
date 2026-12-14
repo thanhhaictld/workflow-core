@@ -13,6 +13,11 @@ public sealed class PortableDecisionTests
         Dictionary<string, JsonElement> ActivityResult, DateTimeOffset ExpectedDeadline,
         JsonElement EventData, Dictionary<string, JsonElement> FinalData);
 
+    private sealed record BranchCase(string Name, Dictionary<string, JsonElement> Input, int Next, string Status);
+
+    private sealed record BranchVector(string WorkflowId, DateTimeOffset DecisionAt, PortableDefinition Definition,
+        BranchCase[] Cases);
+
     [Fact]
     public void PublishedDefinitionPreservesZeroStepIndexAndPortableIdentity()
     {
@@ -74,5 +79,36 @@ public sealed class PortableDecisionTests
         Assert.Equal(expected.Count, actual.Count);
         foreach (var (key, value) in expected)
             Assert.True(JsonElement.DeepEquals(value, actual[key]), $"Unexpected JSON for {key}");
+    }
+
+    [Fact]
+    public void BranchVectorSelectsOnlyOneDurablePath()
+    {
+        var fixture = JsonSerializer.Deserialize<BranchVector>(
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "portable-branch.json")),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        foreach (var test in fixture.Cases)
+        {
+            var start = new PortableSnapshot(PortableWorkflow.FormatVersion, 0, "Runnable", test.Input);
+            var runtime = new PortableRuntime(fixture.WorkflowId, start, test.Input, [], fixture.DecisionAt);
+            var chosen = PortableWorkflow.Decide(fixture.Definition, runtime);
+            Assert.Equal(test.Next, chosen.Snapshot.StepIndex);
+            Assert.Equal(test.Status, chosen.Snapshot.Status);
+            Assert.Null(chosen.Activity);
+            Assert.Null(chosen.Subscription);
+            AssertData(test.Input, chosen.Snapshot.Data);
+            if (test.Status == "Failed")
+                Assert.Equal("branch input must be a JSON boolean", chosen.Snapshot.Error);
+            if (test.Status == "Runnable")
+            {
+                var waiting = PortableWorkflow.Decide(fixture.Definition, runtime with { Snapshot = chosen.Snapshot });
+                Assert.Equal(new PortableSubscription("branch-run:1", "reviewed", "demo"), waiting.Subscription);
+            }
+        }
+
+        var branch = fixture.Definition.Steps[0];
+        var backward = branch with { Branch = branch.Branch! with { IfTrue = 0 } };
+        Assert.Throws<ArgumentException>(() => PortableWorkflow.Validate(
+            fixture.Definition with { Steps = [backward, fixture.Definition.Steps[1]] }));
     }
 }

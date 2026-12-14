@@ -115,3 +115,50 @@ func TestMissingOutputCannotPartiallyApplyBindings(t *testing.T) {
 		t.Fatal("unsupported definition version was accepted")
 	}
 }
+
+func TestBranchVectorSelectsOnlyOneDurablePath(t *testing.T) {
+	var fixture struct {
+		WorkflowID string
+		DecisionAt time.Time
+		Definition Definition
+		Cases      []struct {
+			Name   string
+			Input  Data
+			Next   int
+			Status string
+		}
+	}
+	raw, err := os.ReadFile("testdata/branch.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range fixture.Cases {
+		t.Run(test.Name, func(t *testing.T) {
+			start := Snapshot{FormatVersion: FormatVersion, Status: "Runnable", Data: test.Input}
+			run := Runtime{WorkflowID: fixture.WorkflowID, Snapshot: &start, DecisionAt: fixture.DecisionAt}
+			chosen, err := Decide(fixture.Definition, run)
+			if err != nil || chosen.Snapshot.StepIndex != test.Next || chosen.Snapshot.Status != test.Status ||
+				chosen.Activity != nil || chosen.Subscription != nil || !reflect.DeepEqual(test.Input, chosen.Snapshot.Data) {
+				t.Fatalf("unexpected branch decision: %+v, %v", chosen, err)
+			}
+			if test.Status == "Failed" && chosen.Snapshot.Error != "branch input must be a JSON boolean" {
+				t.Fatalf("unexpected branch failure: %s", chosen.Snapshot.Error)
+			}
+			if test.Status == "Runnable" {
+				run.Snapshot = &chosen.Snapshot
+				wait, err := Decide(fixture.Definition, run)
+				expected := Subscription{PointerID: "branch-run:1", Name: "reviewed", Key: "demo"}
+				if err != nil || wait.Subscription == nil || *wait.Subscription != expected {
+					t.Fatalf("selected review step was not scheduled: %+v, %v", wait, err)
+				}
+			}
+		})
+	}
+	fixture.Definition.Steps[0].Branch.IfTrue = 0
+	if err := fixture.Definition.Validate(); err == nil {
+		t.Fatal("branch back to the current step was accepted")
+	}
+}

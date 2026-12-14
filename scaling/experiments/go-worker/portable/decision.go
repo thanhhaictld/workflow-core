@@ -31,6 +31,13 @@ type Step struct {
 	EventName       string            `json:"eventName,omitempty"`
 	EventKey        string            `json:"eventKey,omitempty"`
 	Destination     string            `json:"destination,omitempty"`
+	Branch          *Branch           `json:"branch,omitempty"`
+}
+
+type Branch struct {
+	Key     string `json:"key"`
+	IfTrue  int    `json:"ifTrue"`
+	IfFalse int    `json:"ifFalse"`
 }
 
 func (definition Definition) Validate() error {
@@ -55,6 +62,13 @@ func (definition Definition) Validate() error {
 		case "event":
 			if step.EventName == "" || step.EventKey == "" || step.Destination == "" {
 				return fmt.Errorf("step %d has an incomplete event subscription", index)
+			}
+		case "branch":
+			branch := step.Branch
+			if branch == nil || branch.Key == "" ||
+				branch.IfTrue <= index || branch.IfTrue > len(definition.Steps) ||
+				branch.IfFalse <= index || branch.IfFalse > len(definition.Steps) {
+				return fmt.Errorf("step %d has an invalid forward branch", index)
 			}
 		default:
 			return fmt.Errorf("step %d has unsupported kind %q", index, step.Kind)
@@ -155,6 +169,24 @@ func Decide(definition Definition, runtime Runtime) (Decision, error) {
 	}
 
 	step := definition.Steps[snapshot.StepIndex]
+	if step.Kind == "branch" {
+		if snapshot.Status != "Runnable" {
+			return Decision{}, fmt.Errorf("portable branch must be runnable")
+		}
+		value := bytes.TrimSpace(snapshot.Data[step.Branch.Key])
+		switch string(value) {
+		case "true":
+			setNext(&decision, step.Branch.IfTrue, len(definition.Steps))
+		case "false":
+			setNext(&decision, step.Branch.IfFalse, len(definition.Steps))
+		default:
+			decision.Snapshot.Status = "Failed"
+			decision.Snapshot.WakeAt = nil
+			decision.Snapshot.Error = "branch input must be a JSON boolean"
+		}
+		return decision, nil
+	}
+
 	pointer := fmt.Sprintf("%s:%d", runtime.WorkflowID, snapshot.StepIndex)
 	dispatch := pointer + ":1"
 
@@ -233,10 +265,14 @@ func Decide(definition Definition, runtime Runtime) (Decision, error) {
 }
 
 func advance(decision *Decision, steps int) {
+	setNext(decision, decision.Snapshot.StepIndex+1, steps)
+}
+
+func setNext(decision *Decision, next, steps int) {
 	decision.Snapshot.WakeAt = nil
-	decision.Snapshot.StepIndex++
+	decision.Snapshot.StepIndex = next
 	decision.Snapshot.Status = "Runnable"
-	if decision.Snapshot.StepIndex == steps {
+	if next == steps {
 		decision.Snapshot.Status = "Complete"
 	}
 }

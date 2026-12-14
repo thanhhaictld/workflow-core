@@ -9,8 +9,8 @@ their existing identities and capabilities.
 ## Definition and state
 
 A definition has `formatVersion: 1`, an ID, a version, and an ordered `steps`
-array. The initial execution slice supports an activity, a timer, and an
-external event. A step's index is its durable ID and remains stable within a
+array. The runtime supports activities, timers, external events, and boolean
+branches. A step's index is its durable ID and remains stable within a
 definition version.
 
 - An activity names a registered activity and version in the same Hub. An
@@ -21,6 +21,11 @@ definition version.
 - An event specifies a name, correlation key, and destination data key. The
   decision subscribes using the stable step identity. It copies the JSON
   payload to the destination key when the Hub delivers the matching event.
+- A branch specifies a data `key` and the step indexes `ifTrue` and `ifFalse`.
+  Both targets must follow the branch. An index equal to the step count
+  completes the workflow. The branch commits the chosen index with no
+  external effects. Missing values, null, strings, and numbers fail the
+  workflow because the field must contain a JSON boolean.
 
 The definition and activity contracts remain immutable for an advertised
 version. Unsupported versions, step kinds, or contract mismatches fail
@@ -47,14 +52,14 @@ workflow-level retry creates a new dispatch identity with a higher logical
 attempt. A completed task can be acknowledged more than once for the same
 owner, epoch, and result. External effects remain at least once across lease loss.
 
-The first slice executes an ordered graph with terminal success or failure.
-Branching, joins, retries, cancellation effects and compensation need explicit
-transition semantics and cross-runtime vectors before deployment.
+Forward branches retain stable activity IDs across retries of a decision.
+Loops, parallel joins, workflow-level retries, cancellation, and compensation
+need transition semantics and cross-runtime vectors.
 
 ## Implementation status
 
-The Go and .NET reference decisions share a fixture for initialization, activity
-output, timer resume, and external event delivery. The Go worker uses v2 gRPC
+The Go and .NET decisions share fixtures for initialization, activity output,
+timer resume, external event delivery, and both branch paths. The Go worker uses v2 gRPC
 to register capabilities, receive leases, read runtime state, and commit a
 fenced decision. Set `WFC_GO_PORTABLE_WORKFLOW=true` to publish and offer the
 `portable-double` workflow and its activity capability. The smoke exercises

@@ -11,6 +11,8 @@
           Link="portable-contract.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../experiments/go-worker/portable/testdata/sequential.json"
           Link="portable-sequential.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../experiments/go-worker/portable/testdata/branch.json"
+          Link="portable-branch.json" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/WorkflowCore.Scaling.PostgreSQL/WorkflowCore.Scaling.PostgreSQL.csproj" />
     <ProjectReference Include="../../src/WorkflowCore.Hub/WorkflowCore.Hub.csproj" />
     <ProjectReference Include="../../src/WorkflowCore.Hub.Gateway/WorkflowCore.Hub.Gateway.csproj" />

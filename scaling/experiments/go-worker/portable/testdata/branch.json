@@ -1,0 +1,21 @@
+{
+  "workflowId": "branch-run",
+  "decisionAt": "2026-01-01T03:30:00+05:30",
+  "definition": {
+    "formatVersion": 1,
+    "definitionId": "portable-branch",
+    "version": 2,
+    "steps": [
+      {"kind": "branch", "branch": {"key": "approved", "ifTrue": 2, "ifFalse": 1}},
+      {"kind": "event", "eventName": "reviewed", "eventKey": "demo", "destination": "review"}
+    ]
+  },
+  "cases": [
+    {"name": "skip review", "input": {"approved": true}, "next": 2, "status": "Complete"},
+    {"name": "request review", "input": {"approved": false}, "next": 1, "status": "Runnable"},
+    {"name": "missing", "input": {}, "next": 0, "status": "Failed"},
+    {"name": "null", "input": {"approved": null}, "next": 0, "status": "Failed"},
+    {"name": "string", "input": {"approved": "false"}, "next": 0, "status": "Failed"},
+    {"name": "number", "input": {"approved": 0}, "next": 0, "status": "Failed"}
+  ]
+}
