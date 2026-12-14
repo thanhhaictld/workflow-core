@@ -19,7 +19,10 @@ Repository: [thanhhaictld/workflow-core](https://github.com/thanhhaictld/workflo
 | Mainline | master | 8d598239d9503d0694f53c46e6a71776c3038812 | untouched by these PRs |
 | gRPC golden experimental base | experiment/distributed-connectivity | 3ae070aed841497ba4d5ced7df25b37184e0293c | existing baseline |
 | P0/P1 | experiment/go-remote-worker | 71334ec62f08605ad84ff20d47ed7a9a78f063f3 | [#88](https://github.com/thanhhaictld/workflow-core/pull/88), open draft |
-| P2 | experiment/portable-execution-contracts | e39f2c270049b33a8f2fdde4eec42951ca98210a | [#89](https://github.com/thanhhaictld/workflow-core/pull/89), open draft, CI red |
+| P2 | experiment/portable-execution-contracts | f41ef5ce | [#89](https://github.com/thanhhaictld/workflow-core/pull/89), draft, five checks passed |
+| P3 | experiment/portable-execution-mixed-go | 4330bf6b | [#90](https://github.com/thanhhaictld/workflow-core/pull/90), draft, five checks passed |
+| P4 | experiment/portable-execution-ir | 45cb2cea | [#91](https://github.com/thanhhaictld/workflow-core/pull/91), draft, five checks passed |
+| P5 | experiment/portable-execution-conformance | ee589230 | [#92](https://github.com/thanhhaictld/workflow-core/pull/92), draft, both takeover directions passed locally |
 
 PR #88 targets the gRPC experimental base; PR #89 targets #88's branch. The P2 head above is the code commit before this handoff documentation commit. Continue P2 fixes directly on #89's head. Create P3 and subsequent phases as stacked draft PRs targeting their immediate predecessor. Do not merge or retarget the stack without owner review. Reconcile with current master before a final integration PR: the gRPC base diverged from master (previous comparison 19 ahead / 39 behind); master used SSE/REST and lacked worker.proto, despite documentation describing the experimental golden gRPC path. Do not silently lose newer master changes (affinity, heartbeat resilience, tenant isolation). Check latest comparisons rather than assuming historical counts.
 
@@ -84,7 +87,7 @@ Bootstrap, monitor build and Windows validation jobs passed. Native combined-hos
 - [x] **P2.2 benchmark consumer:** The verifier reads the portable snapshot fields and checks the version, final state, output and step order. The 1,000-workflow acceptance runs are tracked under P2.4.
 - [x] Audit the old wire consumers. Migrated the transport fixtures, PowerShell recovery check, k6 scripts and Python recovery analyzers. The monitor carries the snapshot as opaque JSON.
 - [x] **P2.3 CI and fixtures:** Enabled the Go workflow for the portable branch and stacked PRs. Pinned dependencies and added a fixture read by both runtimes. Focused .NET tests and Go race tests passed locally. Full golden and CI verification remain under P2.4.
-- [ ] **P2.4 gate:** all required CI green including 295+ tests, SSE E2E, candidate failover, combined-host recovery, both 1,000-workflow benchmarks and actual golden gRPC interoperability. Inspect artifacts and exact commit SHA, compare against matched pre-change baseline. If CI fails, diagnose, fix, rerun; record results and limitations here. Keep #89 draft until review.
+- [x] **P2.4 validation:** At `f41ef5ce`, all 296 PostgreSQL tests, SSE end-to-end, candidate failover, combined-host recovery, both 1,000-workflow jobs, and golden Go gRPC interoperability passed. The controlled baseline comparison remains under P7.
 
 ### P2 follow-up from PR head `aea7a755`
 
@@ -96,7 +99,7 @@ Bootstrap, monitor build and Windows validation jobs passed. Native combined-hos
 ### P2 GitHub Actions follow-up
 
 - At `db0be4f8`, [Distributed runtime](https://github.com/thanhhaictld/workflow-core/actions/runs/49331736595) passed all 296 PostgreSQL tests and both 1,000-workflow jobs. [Go interoperability](https://github.com/thanhhaictld/workflow-core/actions/runs/49331712370), [SSE end-to-end](https://github.com/thanhhaictld/workflow-core/actions/runs/49331736379), and [candidate observability](https://github.com/thanhhaictld/workflow-core/actions/runs/49331736302) passed.
-- The separate crash-recovery smoke received HTTP 401 when opening the SSE-mode Hub on port 5102. The gateway now selects the worker token on port 5102 only in distributed mode. The same managed-host smoke command passed locally on port 5102 after the fix. Fresh GitHub Actions verification is pending.
+- The separate crash-recovery smoke received HTTP 401 when opening the SSE-mode Hub on port 5102. The gateway now selects the worker token on port 5102 only in distributed mode. The managed-host smoke passed locally and in [GitHub Actions](https://github.com/thanhhaictld/workflow-core/actions/runs/49333324771) after the fix.
 
 ## 6. Remaining implementation plan
 
@@ -106,7 +109,7 @@ Each phase should have its own stacked PR, concise design decisions, tests and C
 - [x] Define version 1 of the portable activity contract. Versioned registrations reject changes to the input/output shape or partition count for the same identity.
 - [x] Separate external step declarations from local activity execution and advertised worker capabilities. The .NET processor publishes the declaration and applies the mapped outputs.
 - [x] Extend the Go lab worker to execute workflow-associated activities and return portable results while preserving dispatch identity.
-- [ ] Real CI against PostgreSQL + golden gRPC Hub + separate .NET and Go workers: .NET step -> Go step -> .NET step consumes Go output -> complete; assert only Go executed the remote capability, exact final data, durable history and empty inbox. Validate error/retry and duplicate result behavior. Include a Go-only worker with no private DB/network access. Keep standalone P1 regression.
+- [x] Golden [two-Hub CI](https://github.com/thanhhaictld/workflow-core/actions/runs/49335895379) verified .NET → Go → .NET, exact final data, durable retries, duplicate result behavior, empty inbox, and standalone Go activities. The Go container used the worker network only.
 
 The local one-Hub mTLS gRPC smoke passed both mixed workflows. A configured failed
 Go attempt triggered a distinct durable dispatch. All three dispatches completed
@@ -117,7 +120,7 @@ passed. The GitHub Actions job also exercises a Go container attached only to
 the worker network of the two-Hub lab.
 
 ### P4 — portable protocol and Go-native workflow runtime
-- The initial sequential slice uses a versioned portable definition, a reserved identity namespace, and shared deterministic decisions in .NET and Go. The Go worker can execute the portable activity, wait on a durable timer, restart, and then resume on an external event. The local one-Hub smoke passed over typed gRPC v2 with frozen REST commit replays. A deployed .NET portable interpreter, cross-runtime takeover and direct continuation over v2 are pending. See the [portable runtime contract](portable/README.md).
+- The sequential slice uses a versioned portable definition, a reserved identity namespace, and shared deterministic decisions in .NET and Go. The [golden job](https://github.com/thanhhaictld/workflow-core/actions/runs/49340130951) verified typed gRPC v2, a worker restart at a durable event wait, and frozen REST commit replays. The .NET adapter and cross-runtime takeover are covered in P5. Direct continuation over v2 remains open. See the [portable runtime contract](portable/README.md).
 - [ ] Freeze a versioned language-neutral definition/state/effects specification before implementing a second interpreter. Arbitrary C# fluent expressions, delegates and inline steps cannot be translated automatically. Decide between a portable declarative DSL/IR with standardized expressions or language-specific registered code definitions with a distinct runtime kind. For true interchangeable workflow execution, implement the common IR in both runtimes. Keep native runtime-kind capability matching separate until conformance proves compatibility.
 - [ ] Specify deterministic step IDs, statuses, branching, joins, retry, timers, external events, cancellation, compensation, state/data/persistence, error representation, numeric/date semantics, schema IDs and revision rules. Distinguish application JSON from runtime-owned state.
 - [ ] Replace generic JSON Frame envelopes with typed Protobuf transport messages for handshake, capability, topology, grants, leases, heartbeat, completion/failure, runtime/commit and retirement. JSON remains application data; use explicit message/oneof fields for control. Generate .NET and Go bindings from one schema, pin tooling. Break old protocol if useful; coordinate all workers and tests in disposable environments.
@@ -131,6 +134,7 @@ the worker network of the two-Hub lab.
 - [ ] Test mixed worker versions/definition contracts; reject unsupported protocol/runtime rather than silently misroute. If cross-runtime takeover is not supported for a definition, explicitly reject it.
 
 ### P6 — recovery, scaling and security
+- The Go lab worker reconnects both streams together. Before returning capacity it requires Hub retirement proof for the original owner, session, and grant. It retries transient pre-execution heartbeat failures within the acknowledged lease and retries the frozen result after a lost completion reply. A local PostgreSQL run killed and restarted the Hub at a durable event wait. The same Go process reconciled the outstanding grant, attached new streams, completed the workflow, and replayed the frozen commit. Race tests cover transient and stale heartbeats, exact retirement proof, and rejected or malformed recovery acknowledgements.
 - [ ] General Go worker SDK: bounded activity/workflow concurrency, registry/handler context, graceful shutdown, continuous heartbeat; renew transient failures while durable lease remains valid, stop on definitive loss or local deadline. Port the corrected master heartbeat behavior, not the experimental immediate-cancellation bug.
 - [ ] Reconnect both streams together, reconcile uncertain grants/leases with exact owner/sequence, retire stale epochs, prevent credit leaks/overcommit. Preserve frozen completion across lost ACK without duplicate execution in the same lease; external effects need idempotency across takeover.
 - [ ] Exercise hub crash/graceful shutdown, worker crash/graceful shutdown, remote-admission lost response, completion lost response, lease expiry/renewal, duplicate/stale completion, owner takeover, partition routing and concurrency/affinity. Use real DB fault windows and existing connectivity/failover harnesses where suitable. Ensure direct continuation fallback correct.
