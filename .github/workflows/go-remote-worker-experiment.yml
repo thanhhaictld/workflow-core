@@ -102,6 +102,16 @@ jobs:
           done
           test "$(grep -c 'replayed workflow commit' artifacts/go-worker/mixed-worker.log)" -ge 7
           test "$(docker inspect --format '{{.State.Running}}' "$worker")" = true
+          export WFC_PORTABLE_VERIFY_RESULTS=artifacts/go-worker/cross-runtime-results.json
+          python3 scaling/experiments/go-worker/verify_portable.py stage
+          docker stop "$worker" >/dev/null
+          processor=$(docker ps \
+            --filter "label=com.docker.compose.project=$OWNER_PROJECT" \
+            --filter label=com.docker.compose.service=processor --format '{{.ID}}' | sed -n '1p')
+          test -n "$processor"
+          docker exec -d -e WFC_DOTNET_PORTABLE_WORKFLOW=true "$processor" \
+            dotnet WorkflowCore.Offboarding.Processor.dll
+          python3 scaling/experiments/go-worker/verify_portable.py finish
       - name: Existing .NET workload regression
         run: make obs-test-light
       - uses: actions/upload-artifact@v4
@@ -114,6 +124,7 @@ jobs:
             artifacts/go-worker/mixed-results.json
             artifacts/go-worker/mixed-worker.log
             artifacts/go-worker/portable-results.json
+            artifacts/go-worker/cross-runtime-results.json
       - if: failure()
         run: make obs-logs
       - if: always()

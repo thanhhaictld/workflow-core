@@ -8,6 +8,7 @@ using WorkflowCore.Hub;
 using WorkflowCore.Hub.Client;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
+using WorkflowCore.RemoteExecution.Portable;
 
 namespace WorkflowCore.RemoteExecution;
 
@@ -102,6 +103,15 @@ public sealed record HubTypedActivity(Type StepType, HubActivityRegistration Reg
 
 public sealed class HubRuntimeRegistrationBuilder(IServiceCollection services)
 {
+    public HubRuntimeRegistrationBuilder AddPortableWorkflow(string hubId, PortableDefinition definition, int partitions)
+    {
+        PortableWorkflow.Validate(definition);
+        if (string.IsNullOrWhiteSpace(hubId) || hubId.Length > 80 || partitions is < 1 or > 4096)
+            throw new ArgumentException("Invalid portable workflow registration");
+        services.AddSingleton(new PortableHubRegistration(hubId, partitions, definition));
+        return this;
+    }
+
     public HubRuntimeRegistrationBuilder AddWorkflow<TWorkflow,TData>(string hubId,int partitions=32)
         where TWorkflow : class,IWorkflow<TData> where TData : new()
     {
@@ -183,7 +193,8 @@ public static class HubWorkflowRuntimeExtensions
         services.AddSingleton<HubRuntimeStartup>();
         services.AddSingleton<ILifeCycleEventPublisher,HubNativeLifeCyclePublisher>();
         services.AddSingleton(sp=>new HubNativeCatalog(sp.GetServices<HubWorkflowRegistration>(),
-            sp.GetServices<HubTypedActivity>(),sp.GetRequiredService<IWorkflowRegistry>(),sp,options));
+            sp.GetServices<HubTypedActivity>(),sp.GetServices<PortableHubRegistration>(),
+            sp.GetRequiredService<IWorkflowRegistry>(),sp,options));
         services.AddSingleton<HubSnapshotCodec>();
         services.AddTransient<HubNativeExecutor>();
         services.AddTransient<HubWorkflowClient>();
@@ -204,11 +215,13 @@ public static class HubWorkflowRuntimeExtensions
 public sealed class HubNativeCatalog
 {
     private readonly Dictionary<(string Hub,string Id,int Version),WorkflowDefinition> _definitions=[];
+    private readonly Dictionary<(string Hub, string Id, int Version), PortableDefinition> _portable = [];
     public IReadOnlyList<HubTypedActivity> Activities { get; }
     internal IReadOnlyList<HubTypedActivity> ExecutableActivities { get; }
     public IReadOnlyList<HubDefinitionRegistration> Definitions { get; }
 
     internal HubNativeCatalog(IEnumerable<HubWorkflowRegistration> registrations,IEnumerable<HubTypedActivity> activities,
+        IEnumerable<PortableHubRegistration> portableRegistrations,
         IWorkflowRegistry registry,IServiceProvider sp,HubRuntimeOptions options)
     {
         Activities=activities.ToArray();
@@ -234,8 +247,16 @@ public sealed class HubNativeCatalog
                         activityType=Activities.SingleOrDefault(a=>a.Registration.HubId==registration.HubId && a.StepType==s.BodyType)?.Registration.ActivityType,
                         kind=Activities.Any(a=>a.Registration.HubId==registration.HubId && a.StepType==s.BodyType)?"Activity":"Native"}).ToArray()})));
         }
+        foreach (var registration in portableRegistrations)
+        {
+            var definition = registration.Definition;
+            _portable.Add((registration.HubId, definition.DefinitionId, definition.Version), definition);
+            metadata.Add(registration.Describe());
+        }
         Definitions=metadata;
     }
+    internal PortableDefinition? FindPortable(string hub, string id, int version) =>
+        _portable.GetValueOrDefault((hub, id, version));
     internal WorkflowDefinition FindUnique(string id,int version)=>_definitions.Where(x=>x.Key.Id==id&&x.Key.Version==version).Select(x=>x.Value).Single();
     public WorkflowDefinition Find(string hub,string id,int version) => _definitions.GetValueOrDefault((hub,id,version))
         ?? throw new InvalidOperationException("Native workflow version is not registered in this host");

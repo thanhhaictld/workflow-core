@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using WorkflowCore.RemoteExecution;
 using WorkflowCore.RemoteExecution.Portable;
 using Xunit;
 
@@ -10,6 +12,23 @@ public sealed class PortableDecisionTests
         Dictionary<string, JsonElement> Input, Dictionary<string, JsonElement> ActivityInput,
         Dictionary<string, JsonElement> ActivityResult, DateTimeOffset ExpectedDeadline,
         JsonElement EventData, Dictionary<string, JsonElement> FinalData);
+
+    [Fact]
+    public void PublishedDefinitionPreservesZeroStepIndexAndPortableIdentity()
+    {
+        using var fixture = JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "portable-sequential.json")));
+        var expected = fixture.RootElement.GetProperty("definition");
+        var definition = expected.Deserialize<PortableDefinition>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        var services = new ServiceCollection().AddLogging();
+        services.AddHubWorkflowRuntime().AddPortableWorkflow("portable-tests", definition, partitions: 4);
+        using var provider = services.BuildServiceProvider();
+        var published = Assert.Single(provider.GetRequiredService<HubNativeCatalog>().Definitions);
+
+        Assert.Equal(0, published.Metadata.GetProperty("steps")[0].GetProperty("stepId").GetInt32());
+        Assert.Equal(1, published.Metadata.GetProperty("portableFormatVersion").GetInt32());
+        Assert.True(JsonElement.DeepEquals(expected, published.Metadata.GetProperty("definition")));
+    }
 
     [Fact]
     public void SequentialVectorRetainsExactValuesAndDurableWaits()

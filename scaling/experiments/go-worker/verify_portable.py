@@ -1,4 +1,4 @@
-"""Exercise a Go-defined workflow across a worker restart and event delivery."""
+"""Exercise a portable workflow across a worker restart and event delivery."""
 import argparse
 import json
 import os
@@ -13,7 +13,7 @@ def stage(report):
         lambda: request("definitions"),
         lambda entries: any(entry["hubId"] == "go-experiment"
                             and entry["definitionId"] == "portable-double" for entry in entries),
-        "Go workflow registration",
+        "portable workflow registration",
     )
     workflow_id = request("workflows", {
         "hubId": "go-experiment",
@@ -26,13 +26,13 @@ def stage(report):
         lambda: request(f"workflows/{workflow_id}/native-runtime"),
         lambda value: (value["snapshot"] or {}).get("stepIndex") == 2
                       and value["snapshot"]["status"] == "Waiting",
-        "persisted Go event subscription",
+        "persisted portable event subscription",
     )
     data = runtime["snapshot"]["data"]
     assert data == {"seed": 21, "failFirst": False, "doubled": 42, "runtime": "go"}, data
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps({"workflowId": workflow_id, "waitingRevision": runtime["revision"]}) + "\n")
-    print(f"Go workflow {workflow_id} is waiting durably for an event")
+    print(f"Portable workflow {workflow_id} is waiting durably for an event")
 
 
 def finish(report):
@@ -49,7 +49,7 @@ def finish(report):
     status = wait_for(
         lambda: request(path),
         lambda value: value["state"] in {"Complete", "Failed", "Terminated"},
-        "Go workflow completion after event delivery",
+        "portable workflow completion after event delivery",
     )
     assert status["state"] == "Complete", status
     runtime = request(f"{path}/native-runtime")
@@ -65,7 +65,7 @@ def finish(report):
     assert event_types.count("ActivityResultReceived") == 1, event_types
     evidence.update({"completedRevision": runtime["revision"], "data": expected, "stepIndexes": completed})
     report.write_text(json.dumps(evidence, indent=2) + "\n")
-    print("Verified Go workflow completion after a durable timer, restart, and external event")
+    print("Verified portable workflow completion after a durable timer, restart, and external event")
 
 
 def main():

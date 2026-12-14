@@ -125,6 +125,7 @@ the worker network of the two-Hub lab.
 - [ ] Acceptance: actual Go-defined workflow completes via Hub; mixed-language activities and restart from persisted state. Do not label arbitrary C# workflow code portable.
 
 ### P5 — cross-language conformance
+- Both takeover directions passed locally for the sequential slice. The Go and .NET workers shared an immutable definition, used their respective gRPC v2 and v1 connections, and resumed the same persisted event wait after the first worker stopped. The CI smoke also exercises Go-to-.NET takeover inside the two-Hub lab. The broader conformance cases below remain open.
 - [ ] Publish canonical JSON/proto fixtures and shared state-transition vectors for .NET/Go. Check semantic equality rather than incidental JSON key order. Verify null/missing distinction, numbers/precision, enums, ISO dates/time zones, opaque user fields, untrusted metadata, schema mismatches and runtime routing.
 - [ ] Verify equal effects and final state for supported IR in both engines, including parallel joins, loops, external events, retries, timers, cancellation and saga compensation. Compare observed history/attempts, not random GUIDs or wall-clock timestamps.
 - [ ] Test mixed worker versions/definition contracts; reject unsupported protocol/runtime rather than silently misroute. If cross-runtime takeover is not supported for a definition, explicitly reject it.

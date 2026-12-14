@@ -5,6 +5,7 @@ using WorkflowCore.Hub;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 using WorkflowCore.Models.LifeCycleEvents;
+using WorkflowCore.RemoteExecution.Portable;
 
 namespace WorkflowCore.RemoteExecution;
 
@@ -116,6 +117,11 @@ public sealed class HubNativeExecutor(IServiceProvider services,HubNativeCatalog
         string owner,CancellationToken ct=default)
     {
         if(runtime.ProtocolVersion!=1)throw new NotSupportedException("Unknown Hub runtime protocol");
+        if (catalog.FindPortable(runtime.HubId, runtime.DefinitionId, runtime.Version) is { } portable)
+        {
+            ct.ThrowIfCancellationRequested();
+            return PortableHubExecution.Decide(portable, runtime, lease, owner, clock.UtcNow);
+        }
         var definition=catalog.Find(runtime.HubId,runtime.DefinitionId,runtime.Version);
         using var scope=services.CreateScope();
         var sp=scope.ServiceProvider;
