@@ -1,0 +1,299 @@
+syntax = "proto3";
+
+package workflow.worker.v2;
+option csharp_namespace = "WorkflowCore.Hub.Grpc.V2";
+
+import "google/protobuf/timestamp.proto";
+
+// Typed public worker streams.
+service WorkerTransport {
+  rpc Control(stream ControlRequest) returns (stream ControlReply);
+  rpc Execution(stream ExecutionRequest) returns (stream ExecutionReply);
+}
+
+message Session {
+  string session_id = 1;
+  string instance_id = 2;
+  string owner_id = 3;
+}
+
+enum Lane {
+  LANE_UNSPECIFIED = 0;
+  LANE_ACTIVITY = 1;
+  LANE_WORKFLOW = 2;
+}
+
+message Capability {
+  string hub_id = 1;
+  string activity_type = 2;
+  uint32 activity_version = 3;
+}
+
+message Definition {
+  string hub_id = 1;
+  string definition_id = 2;
+  uint32 version = 3;
+  uint32 portable_format_version = 4;
+}
+
+message Register {
+  string processor_id = 1;
+  uint32 partition_count = 2;
+  uint32 activity_slots = 3;
+  uint32 workflow_slots = 4;
+  repeated Capability activities = 5;
+  repeated Definition workflows = 6;
+}
+
+message Route {
+  string hub_id = 1;
+  uint32 partition = 2;
+  int64 owner_epoch = 3;
+  google.protobuf.Timestamp lease_until = 4;
+  Session owner_session = 5;
+}
+
+message Topology {
+  repeated Route routes = 1;
+}
+
+message Grant {
+  int64 sequence = 1;
+  string hub_id = 2;
+  uint32 partition = 3;
+  int64 owner_epoch = 4;
+  Lane lane = 5;
+  uint32 credits = 6;
+  Session owner_session = 7;
+}
+
+message GrantBatch {
+  repeated Grant grants = 1;
+}
+
+message TaskLease {
+  string task_id = 1;
+  string worker_id = 2;
+  int64 epoch = 3;
+}
+
+message Task {
+  TaskLease lease = 1;
+  google.protobuf.Timestamp lease_until = 2;
+  string hub_id = 3;
+  uint32 partition_id = 4;
+  string workflow_id = 5;
+  uint32 attempt = 6;
+  oneof kind {
+    ActivityTask activity = 7;
+    WorkflowTask workflow = 8;
+  }
+}
+
+message WorkflowTask {
+  uint32 task_version = 1;
+}
+
+message ActivityTask {
+  Capability identity = 1;
+  bytes input_json = 2;
+  string dispatch_key = 3;
+  string pointer_id = 4;
+  uint32 retry_count = 5;
+}
+
+message Assignment {
+  Grant grant = 1;
+  repeated Task tasks = 2;
+  bool uncertain = 3;
+  string session_id = 4;
+}
+
+message Pulse {}
+
+message ControlRequest {
+  oneof command {
+    Register register = 1;
+    GrantBatch grant_batch = 2;
+    GrantBatch retire_grants = 3;
+  }
+}
+
+message ControlReply {
+  oneof response {
+    Session ready = 1;
+    Topology topology = 2;
+    Assignment assignment = 3;
+    Pulse pulse = 4;
+  }
+}
+
+message RuntimeRead {
+  string workflow_id = 1;
+  TaskLease lease = 2;
+}
+
+message Heartbeat {
+  TaskLease lease = 1;
+}
+
+message ActivitySuccess {
+  bytes outputs_json = 1;
+  bytes data_json = 2;
+}
+
+message ActivityFailure {
+  string message = 1;
+}
+
+message ActivityReply {
+  string dispatch_key = 1;
+  oneof outcome {
+    ActivitySuccess success = 2;
+    ActivityFailure failure = 3;
+  }
+}
+
+message Completion {
+  TaskLease lease = 1;
+  oneof result {
+    bytes standalone_json = 2;
+    ActivityReply activity = 3;
+  }
+}
+
+message TaskFailure {
+  TaskLease lease = 1;
+  string reason = 2;
+  optional uint32 retry_delay_seconds = 3;
+}
+
+enum WorkflowState {
+  WORKFLOW_STATE_UNSPECIFIED = 0;
+  WORKFLOW_STATE_RUNNABLE = 1;
+  WORKFLOW_STATE_WAITING = 2;
+  WORKFLOW_STATE_COMPLETE = 3;
+  WORKFLOW_STATE_FAILED = 4;
+  WORKFLOW_STATE_SUSPENDED = 5;
+  WORKFLOW_STATE_TERMINATED = 6;
+}
+
+message PortableSnapshot {
+  uint32 format_version = 1;
+  uint32 step_index = 2;
+  WorkflowState state = 3;
+  bytes data_json = 4;
+  google.protobuf.Timestamp wake_at = 5;
+  string error = 6;
+}
+
+message RuntimeSnapshot {
+  oneof format {
+    bytes native_json = 1;
+    PortableSnapshot portable = 2;
+  }
+}
+
+message InboxEntry {
+  int64 id = 1;
+  string pointer_id = 2;
+  oneof payload {
+    ActivityReply activity = 3;
+    bytes event_json = 4;
+  }
+}
+
+message Runtime {
+  Definition definition = 1;
+  string workflow_id = 2;
+  int64 revision = 3;
+  bytes input_json = 4;
+  RuntimeSnapshot snapshot = 5;
+  repeated InboxEntry inbox = 6;
+  google.protobuf.Timestamp created_at = 7;
+  WorkflowState state = 8;
+}
+
+message Subscription {
+  string pointer_id = 1;
+  string name = 2;
+  string key = 3;
+  google.protobuf.Timestamp effective_at = 4;
+}
+
+message Timer {
+  string pointer_id = 1;
+  uint32 step_index = 2;
+  google.protobuf.Timestamp wake_at = 3;
+}
+
+message ActivityDispatch {
+  ActivityTask activity = 1;
+  uint32 step_index = 2;
+  google.protobuf.Timestamp not_before = 3;
+}
+
+message HistoryEntry {
+  string event_type = 1;
+  string pointer_id = 2;
+  uint32 step_index = 3;
+  string parent_id = 4;
+  repeated string scope = 5;
+  uint32 attempt = 6;
+  bytes details_json = 7;
+}
+
+message Commit {
+  string workflow_id = 1;
+  TaskLease lease = 2;
+  int64 expected_revision = 3;
+  RuntimeSnapshot snapshot = 4;
+  WorkflowState state = 5;
+  bool runnable_now = 6;
+  repeated int64 consumed_inbox = 7;
+  repeated Subscription subscriptions = 8;
+  repeated ActivityDispatch activities = 9;
+  repeated HistoryEntry history = 10;
+  repeated string active_dispatches = 11;
+  Timer timer = 12;
+}
+
+message CommitAcknowledgement {
+  int64 revision = 1;
+}
+
+enum ResultCode {
+  RESULT_CODE_UNSPECIFIED = 0;
+  RESULT_CODE_OK = 1;
+  RESULT_CODE_STALE_LEASE = 2;
+  RESULT_CODE_STALE_REVISION = 3;
+  RESULT_CODE_BAD_REQUEST = 4;
+  RESULT_CODE_NOT_FOUND = 5;
+  RESULT_CODE_TEMPORARILY_UNAVAILABLE = 6;
+}
+
+message ExecutionRequest {
+  string correlation_id = 1;
+  oneof command {
+    Session attach = 2;
+    RuntimeRead runtime_read = 3;
+    Commit commit = 4;
+    Completion complete = 5;
+    TaskFailure fail = 6;
+    Heartbeat heartbeat = 7;
+    Grant query_retirement = 8;
+  }
+}
+
+message ExecutionReply {
+  string correlation_id = 1;
+  ResultCode code = 2;
+  string error = 3;
+  oneof payload {
+    Session ready = 4;
+    Runtime runtime = 5;
+    CommitAcknowledgement committed = 6;
+    google.protobuf.Timestamp lease_until = 7;
+    bool retired = 8;
+  }
+}

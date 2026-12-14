@@ -222,6 +222,8 @@ public sealed class HubNativeCatalog
         foreach(var registration in registrations)
         {
             var definition=registration.Register(registry,sp);
+            if (definition.Id.StartsWith("portable-", StringComparison.Ordinal))
+                throw new ArgumentException("The portable- definition prefix is reserved for portable workflows");
             if(definition.Steps.Any(s=>typeof(WorkflowCore.Primitives.SubWorkflowStepBody).IsAssignableFrom(s.BodyType)))
                 throw new NotSupportedException("Upstream SubWorkflowStepBody is unimplemented and cannot be registered");
             _definitions.Add((registration.HubId,definition.Id,definition.Version),definition);

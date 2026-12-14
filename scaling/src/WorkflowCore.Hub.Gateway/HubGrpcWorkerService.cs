@@ -156,7 +156,8 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
                 catch(OperationCanceledException) when(stop.IsCancellationRequested){throw;}
                 catch(Exception) {answer=WorkerWire.Pack("reply",null,frame.Correlation,status:503);}
                 HubTelemetry.GrpcWorkerOperations.Add(1,
-                    new KeyValuePair<string,object?>("operation",frame.Kind is "runtime" or "complete" or "commit"?frame.Kind:"invalid"),
+                    new KeyValuePair<string,object?>("operation",frame.Kind is "runtime" or "complete" or "commit" or
+                        "heartbeat" or "fail" or "retired"?frame.Kind:"invalid"),
                     new KeyValuePair<string,object?>("outcome",answer.Status is >=200 and <300?"success":answer.Status>=500?"unavailable":"rejected"));
                 await results.Writer.WriteAsync(answer,stop.Token);
             }
@@ -187,6 +188,17 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
             case "commit":
                 result=await HubGatewayEndpoints.CommitNativeAsync(id,WorkerWire.Read<HubNativeCommit>(frame),
                     native,Get<HubReadinessBroadcaster>(),Get<HubCandidateAcquisition>(),ct);
+                break;
+            case "heartbeat":
+                result = await HubGatewayEndpoints.HeartbeatTaskAsync(id, WorkerWire.Read<HubTaskHeartbeatRequest>(frame),
+                    Get<HubTaskStore>(), ct);
+                break;
+            case "fail":
+                result = await HubGatewayEndpoints.FailTaskAsync(id, WorkerWire.Read<HubTaskFailureRequest>(frame),
+                    Get<HubTaskStore>(), Get<HubWorkflowStore>(), Get<HubReadinessBroadcaster>(), Get<HubCandidateAcquisition>(), ct);
+                break;
+            case "retired" when distributed:
+                result = Results.Ok(await Router.RetiredAsync(WorkerWire.Read<HubPushGrantRecovery>(frame), ct));
                 break;
             default: result=Results.BadRequest();break;
         }

@@ -93,7 +93,8 @@ if(distributed)app.Use(async(context,next)=>
     {
         var path=context.Request.Path.Value??"";
         var method=context.Request.Method;
-        var allowed=path is "/workflow.worker.v1.WorkerTransport/Control" or "/workflow.worker.v1.WorkerTransport/Execution" ||
+        var allowed=path is "/workflow.worker.v1.WorkerTransport/Control" or "/workflow.worker.v1.WorkerTransport/Execution" or
+            "/workflow.worker.v2.WorkerTransport/Control" or "/workflow.worker.v2.WorkerTransport/Execution" ||
             method=="POST"&&(path is "/api/hub/definitions" or "/api/hub/activity-registrations" or
                 "/api/hub/workers/multiplexed-push/retired" or "/api/hub/tasks/direct-continuation/retired" ||
                 System.Text.RegularExpressions.Regex.IsMatch(path,@"^/api/hub/(tasks/[0-9a-fA-F-]{36}/(heartbeat|complete|fail)|workflows/[0-9a-fA-F-]{36}/(native-commits|transitions))$")) ||
@@ -104,7 +105,11 @@ if(distributed)app.Use(async(context,next)=>
 });
 app.MapHubGateway();
 if(grpcExperiment)app.MapGrpcService<HubGrpcWorkerService>();
-if(distributed)app.MapGrpcService<HubMatchingPeerService>();
+if(distributed)
+{
+    app.MapGrpcService<HubMatchingPeerService>();
+    app.MapGrpcService<HubGrpcWorkerV2Service>();
+}
 app.MapGet("/health/live", () => Results.Ok(new { status = "live" }));
 app.MapGet("/health/ready", async (HubTaskStore store, CancellationToken ct) =>
 {

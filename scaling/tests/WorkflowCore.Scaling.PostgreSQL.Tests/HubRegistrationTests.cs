@@ -37,6 +37,27 @@ public sealed class HubRegistrationTests
         Assert.Equal(4, (await definitions.ResolveAsync(hub, "double", 1, default))!.PartitionCount);
     }
 
+    [Fact]
+    public async Task PortableDefinitionIdentityKeepsItsOriginalMetadata()
+    {
+        var database = Environment.GetEnvironmentVariable("WFC_TEST_PG");
+        if (database is null) return;
+        var hub = "portable-definition-" + Guid.NewGuid().ToString("N");
+        await using var tasks = new HubTaskStore(database);
+        var definitions = new HubDefinitionStore(tasks);
+        var metadata = JsonSerializer.SerializeToElement(new { executionMode = "native", portableFormatVersion = 1 });
+        var registration = new HubDefinitionRegistration(hub, "portable-test", 1, 4, 1, metadata);
+        Assert.True(await definitions.RegisterAsync(registration, default));
+        Assert.False(await definitions.RegisterAsync(registration, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            definitions.RegisterAsync(registration with { StepCount = 2 }, default));
+        await Assert.ThrowsAsync<ArgumentException>(() => definitions.RegisterAsync(registration with
+        {
+            Metadata = JsonSerializer.SerializeToElement(new { executionMode = "native" })
+        }, default));
+        Assert.Equal(1, (await definitions.GetAsync(hub, "portable-test", 1, default))!.StepCount);
+    }
+
     public sealed class Data { public int Result { get; set; } }
 
     public class WaitingWorkflow(string label) : IWorkflow<Data>

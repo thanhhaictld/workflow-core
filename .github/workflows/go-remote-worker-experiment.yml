@@ -62,7 +62,7 @@ jobs:
           python3 scaling/experiments/go-worker/verify.py
           kill -0 "$worker"
           test "$(grep -c 'over gRPC' artifacts/go-worker/worker.log)" -eq 16
-      - name: Execute mixed .NET and Go workflows with a network-isolated Go worker
+      - name: Verify mixed and Go workflows on the worker-only network
         run: |
           set -euo pipefail
           certs="$PWD/artifacts/connectivity-certs/$OWNER_PROJECT"
@@ -72,7 +72,8 @@ jobs:
             -v "$certs/client.key:/lab/client.key:ro" \
             -e WFC_GO_ADDRESS=worker-lb:443 -e WFC_GO_TOKEN=lab-worker-only-token-not-for-production-01 \
             -e WFC_GO_CA=/lab/ca.crt -e WFC_GO_CERT=/lab/client.crt -e WFC_GO_KEY=/lab/client.key \
-            -e WFC_GO_MIXED_WORKFLOW=true -e WFC_GO_REPLAY_COMPLETION=true alpine:3.22 /worker)
+            -e WFC_GO_MIXED_WORKFLOW=true -e WFC_GO_REPLAY_COMPLETION=true \
+            -e WFC_GO_PORTABLE_WORKFLOW=true alpine:3.22 /worker)
           trap 'docker logs "$worker" > artifacts/go-worker/mixed-worker.log 2>&1; docker rm -f "$worker" >/dev/null' EXIT
           python3 scaling/experiments/go-worker/verify_mixed.py
           for attempt in {1..20}; do
@@ -91,6 +92,16 @@ jobs:
           assert all(logs.count(f"completed {task} ") == 1 and
                      logs.count(f"replayed completion for {task}") == 1 for task in ids), logs
           PY
+          python3 scaling/experiments/go-worker/verify_portable.py stage
+          docker restart --time 5 "$worker" >/dev/null
+          python3 scaling/experiments/go-worker/verify_portable.py finish
+          for attempt in {1..20}; do
+            docker logs "$worker" > artifacts/go-worker/mixed-worker.log 2>&1
+            if test "$(grep -c 'replayed workflow commit' artifacts/go-worker/mixed-worker.log || true)" -ge 7; then break; fi
+            sleep 1
+          done
+          test "$(grep -c 'replayed workflow commit' artifacts/go-worker/mixed-worker.log)" -ge 7
+          test "$(docker inspect --format '{{.State.Running}}' "$worker")" = true
       - name: Existing .NET workload regression
         run: make obs-test-light
       - uses: actions/upload-artifact@v4
@@ -102,6 +113,7 @@ jobs:
             artifacts/go-worker/worker.log
             artifacts/go-worker/mixed-results.json
             artifacts/go-worker/mixed-worker.log
+            artifacts/go-worker/portable-results.json
       - if: failure()
         run: make obs-logs
       - if: always()

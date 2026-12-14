@@ -82,7 +82,7 @@ func handleMixed(t task) (mixedReply, error) {
 	return reply, nil
 }
 
-func replayCompletion(execution wire.WorkerTransport_ExecutionClient, request *wire.Frame) error {
+func replayCompletion(execution executionLane, request *wire.Frame) error {
 	replay := &wire.Frame{
 		Kind: request.Kind, Correlation: uuid(), ResourceId: request.ResourceId, Payload: request.Payload,
 	}

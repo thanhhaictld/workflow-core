@@ -9,5 +9,6 @@
     <PackageReference Include="Grpc.Core.Api" Version="2.71.0" />
     <PackageReference Include="Grpc.Tools" Version="2.71.0" PrivateAssets="All" />
     <Protobuf Include="worker.proto" GrpcServices="Both" />
+    <Protobuf Include="worker_v2.proto" GrpcServices="Both" />
   </ItemGroup>
 </Project>
