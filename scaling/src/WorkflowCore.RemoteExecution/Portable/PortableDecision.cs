@@ -7,7 +7,10 @@ public sealed record PortableDefinition(int FormatVersion, string DefinitionId, 
 
 public sealed record PortableStep(string Kind, string? Activity = null, int ActivityVersion = 0,
     IReadOnlyDictionary<string, string>? Inputs = null, IReadOnlyDictionary<string, string>? Outputs = null,
-    long DelayMillis = 0, string? EventName = null, string? EventKey = null, string? Destination = null);
+    long DelayMillis = 0, string? EventName = null, string? EventKey = null, string? Destination = null,
+    PortableBranch? Branch = null);
+
+public sealed record PortableBranch(string Key, int IfTrue, int IfFalse);
 
 public sealed record PortableSnapshot(int FormatVersion, int StepIndex, string Status,
     IReadOnlyDictionary<string, JsonElement> Data, DateTimeOffset? WakeAt = null, string? Error = null);
@@ -40,8 +43,9 @@ public static class PortableWorkflow
             definition.Version < 1 || definition.Steps.Count is < 1 or > 128)
             throw new ArgumentException("Invalid portable definition identity or version");
 
-        foreach (var step in definition.Steps)
+        for (var index = 0; index < definition.Steps.Count; index++)
         {
+            var step = definition.Steps[index];
             switch (step.Kind)
             {
                 case "activity" when !string.IsNullOrEmpty(step.Activity) && step.ActivityVersion >= 1 &&
@@ -49,6 +53,9 @@ public static class PortableWorkflow
                 case "timer" when step.DelayMillis is >= 1 and <= 86_400_000:
                 case "event" when !string.IsNullOrEmpty(step.EventName) && !string.IsNullOrEmpty(step.EventKey) &&
                     !string.IsNullOrEmpty(step.Destination):
+                case "branch" when step.Branch is { } branch && !string.IsNullOrEmpty(branch.Key) &&
+                    branch.IfTrue > index && branch.IfTrue <= definition.Steps.Count &&
+                    branch.IfFalse > index && branch.IfFalse <= definition.Steps.Count:
                     break;
                 default:
                     throw new ArgumentException($"Invalid or unsupported portable step {step.Kind}");
@@ -81,6 +88,9 @@ public static class PortableWorkflow
             throw new ArgumentException("Invalid nonterminal snapshot");
 
         var step = definition.Steps[snapshot.StepIndex];
+        if (step.Kind == "branch")
+            return new(ChooseBranch(snapshot, step.Branch!, definition.Steps.Count));
+
         var pointer = $"{runtime.WorkflowId}:{snapshot.StepIndex}";
         var dispatch = pointer + ":1";
 
@@ -137,11 +147,24 @@ public static class PortableWorkflow
         return new(Advance(snapshot with { Data = data }, definition.Steps.Count), Consumed: [inbox.Id]);
     }
 
-    private static PortableSnapshot Advance(PortableSnapshot snapshot, int stepCount)
+    private static PortableSnapshot ChooseBranch(PortableSnapshot snapshot, PortableBranch branch, int stepCount)
     {
-        var next = snapshot.StepIndex + 1;
-        return snapshot with { StepIndex = next, Status = next == stepCount ? "Complete" : "Runnable", WakeAt = null };
+        if (snapshot.Status != "Runnable")
+            throw new ArgumentException("Portable branch must be runnable");
+
+        return snapshot.Data.GetValueOrDefault(branch.Key).ValueKind switch
+        {
+            JsonValueKind.True => SetNext(snapshot, branch.IfTrue, stepCount),
+            JsonValueKind.False => SetNext(snapshot, branch.IfFalse, stepCount),
+            _ => snapshot with { Status = "Failed", WakeAt = null, Error = "branch input must be a JSON boolean" }
+        };
     }
+
+    private static PortableSnapshot Advance(PortableSnapshot snapshot, int stepCount) =>
+        SetNext(snapshot, snapshot.StepIndex + 1, stepCount);
+
+    private static PortableSnapshot SetNext(PortableSnapshot snapshot, int next, int stepCount) =>
+        snapshot with { StepIndex = next, Status = next == stepCount ? "Complete" : "Runnable", WakeAt = null };
 
     private static PortableDecision Fail(PortableSnapshot snapshot, long inboxId, string error) =>
         new(snapshot with { Status = "Failed", Error = error }, Consumed: [inboxId]);
