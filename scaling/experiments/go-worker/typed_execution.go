@@ -20,20 +20,20 @@ type typedExecution struct {
 	stream wirev2.WorkerTransport_ExecutionClient
 }
 
-func renewTypedLease(execution executionLane, task task, owner string) error {
+func renewTypedLease(execution executionLane, task task, owner string) (int, error) {
 	request := pack("heartbeat", map[string]any{"workerId": owner, "epoch": task.Epoch})
 	request.Correlation, request.ResourceId = uuid(), task.ID
 	if err := execution.Send(request); err != nil {
-		return err
+		return 0, err
 	}
 	reply, err := execution.Recv()
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if reply.Kind != "reply" || reply.Correlation != request.Correlation || reply.Status != 200 {
-		return fmt.Errorf("typed heartbeat rejected: %d", reply.Status)
+	if reply.Kind != "reply" || reply.Correlation != request.Correlation {
+		return 0, fmt.Errorf("invalid typed heartbeat acknowledgement")
 	}
-	return nil
+	return int(reply.Status), nil
 }
 
 func (execution typedExecution) Send(frame *wire.Frame) error {
