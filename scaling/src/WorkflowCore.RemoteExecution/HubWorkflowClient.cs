@@ -4,7 +4,7 @@ using WorkflowCore.Hub.Client;
 
 namespace WorkflowCore.RemoteExecution;
 
-/// <summary>Hub operations with native CLR value preservation for object-valued
+/// <summary>Hub operations with portable JSON for
 /// workflow inputs and events. This never calls the legacy host/controller.</summary>
 public sealed class HubWorkflowClient(HubRestClient client,HubSnapshotCodec codec)
 {

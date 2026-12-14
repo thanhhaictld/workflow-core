@@ -1,144 +1,199 @@
+using System.Numerics;
 using System.Text.Json;
 using Newtonsoft.Json;
-using Newtonsoft.Json.Serialization;
 using Newtonsoft.Json.Linq;
+using Newtonsoft.Json.Serialization;
 using WorkflowCore.Models;
 
 namespace WorkflowCore.RemoteExecution;
 
-/// <summary>Retains native pointer persistence types across process restarts.
-/// Type metadata is restricted to registered application assemblies and safe value/container types.</summary>
+/// <summary>Portable JSON. Only locally registered definitions choose CLR data
+/// types; no type name received over the wire is ever used to load a type.
+/// Runtime-owned pointer state has explicit language-neutral discriminators.</summary>
 public sealed class HubSnapshotCodec
 {
     private readonly HubNativeCatalog _catalog;
     private readonly JsonSerializerSettings? _sharedSettings;
-
-    public HubSnapshotCodec(HubNativeCatalog catalog) : this(catalog, reuseContracts: null) { }
-
-    public HubSnapshotCodec(HubNativeCatalog catalog, bool? reuseContracts)
+    public HubSnapshotCodec(HubNativeCatalog catalog) : this(catalog,null) { }
+    public HubSnapshotCodec(HubNativeCatalog catalog,bool? reuseContracts)
     {
-        _catalog = catalog;
-        var enabled = reuseContracts ?? Environment.GetEnvironmentVariable(
-            "WFC_HUB_REUSE_SNAPSHOT_CONTRACTS") is "true" or "1" or "True";
-        // Json.NET creates a serializer per operation. Private settings and the
-        // resolver's contract metadata are reused within this catalog. Our
-        // converters are stateless; application converter attributes must also
-        // support concurrent reuse when opting in.
-        if (enabled) _sharedSettings = CreateSettings(catalog);
+        _catalog=catalog;
+        if(reuseContracts ?? Environment.GetEnvironmentVariable("WFC_HUB_REUSE_SNAPSHOT_CONTRACTS") is "true" or "1" or "True")
+            _sharedSettings=CreateSettings();
     }
-
-    public JsonElement EncodeValue(object? value) => Encode(new HubSnapshotValue{NativeValue=value});
-    internal static bool IsEncodedValue(JsonElement value) => value.ValueKind==JsonValueKind.Object &&
-        value.TryGetProperty("$hubValueFormat",out var format) && format.ValueKind==JsonValueKind.String && format.GetString()=="v1";
-    public object? DecodeValue(JsonElement value) => IsEncodedValue(value)?Decode<HubSnapshotValue>(value).NativeValue:
-        throw new InvalidOperationException("Unknown native value format");
-    private JsonSerializerSettings Settings => _sharedSettings ?? CreateSettings(_catalog);
-    private static JsonSerializerSettings CreateSettings(HubNativeCatalog catalog) => new()
+    private JsonSerializerSettings Settings=>_sharedSettings??CreateSettings();
+    private static JsonSerializerSettings CreateSettings()=>new()
     {
-        TypeNameHandling=TypeNameHandling.Auto,
+        TypeNameHandling=TypeNameHandling.None,
+        MetadataPropertyHandling=MetadataPropertyHandling.Ignore,
+        DateParseHandling=DateParseHandling.None,
         DateTimeZoneHandling=DateTimeZoneHandling.Utc,
-        SerializationBinder=new SnapshotBinder(catalog),
-        ContractResolver=new SnapshotResolver(new SnapshotBinder(catalog)),
+        ContractResolver=new PortableResolver(),
         Converters=[new JsonElementConverter()]
     };
-    public JsonElement Encode(object value) =>
-        JsonDocument.Parse(JsonConvert.SerializeObject(value,Settings)).RootElement.Clone();
-    public T Decode<T>(JsonElement value) => JsonConvert.DeserializeObject<T>(value.GetRawText(),Settings)
-        ?? throw new InvalidOperationException("Empty native snapshot");
-    public object? Decode(JsonElement value,Type type) => JsonConvert.DeserializeObject(value.GetRawText(),type,Settings);
+    private Newtonsoft.Json.JsonSerializer Serializer()=>Newtonsoft.Json.JsonSerializer.Create(Settings);
 
-    private sealed class JsonElementConverter : JsonConverter<JsonElement>
+    public JsonElement EncodeValue(object? value)=>Encode(value);
+    public object? DecodeValue(JsonElement value)=>DecodeUntyped(value);
+    internal static object? DecodeUntyped(JsonElement value)=>ReadValue(Parse(value));
+    public JsonElement Encode(object? value)
     {
-        public override void WriteJson(JsonWriter writer,JsonElement value,Newtonsoft.Json.JsonSerializer serializer) =>
-            writer.WriteRawValue(value.GetRawText());
-        public override JsonElement ReadJson(JsonReader reader,Type type,JsonElement existing,bool hasExisting,Newtonsoft.Json.JsonSerializer serializer) =>
-            JsonDocument.Parse(JToken.Load(reader).ToString(Formatting.None)).RootElement.Clone();
+        var serializer=Serializer();
+        JToken token;
+        if(value is WorkflowInstance workflow)
+        {
+            var document=JObject.FromObject(workflow,serializer);
+            document["executionPointers"]=new JArray(workflow.ExecutionPointers.Select(p=>WritePointer(p,serializer)));
+            token=document;
+        }
+        else if(value is ExecutionPointer pointer)token=WritePointer(pointer,serializer);
+        else token=value is null?JValue.CreateNull():JToken.FromObject(value,serializer);
+        using var json=JsonDocument.Parse(token.ToString(Formatting.None));
+        return json.RootElement.Clone();
+    }
+    public T Decode<T>(JsonElement value)
+    {
+        if(typeof(T)==typeof(WorkflowInstance))
+            return (T)(object)DecodeWorkflow(value);
+        if(typeof(T)==typeof(ExecutionPointer))
+            return (T)(object)ReadPointer((JObject)Parse(value),Serializer());
+        return (T)(Decode(value,typeof(T))??throw new InvalidOperationException("Empty portable value"));
+    }
+    public object? Decode(JsonElement value,Type type)
+    {
+        if(type==typeof(object))return DecodeValue(value);
+        return JsonConvert.DeserializeObject(value.GetRawText(),type,Settings);
+    }
+    public WorkflowInstance DecodeWorkflow(JsonElement value,string? hub=null)
+    {
+        var serializer=Serializer();
+        var doc=(JObject)Parse(value);
+        var definitionId=(string?)doc["workflowDefinitionId"]??throw new InvalidOperationException("Missing definition identity");
+        var version=(int?)doc["version"]??throw new InvalidOperationException("Missing definition version");
+        var definition=hub is null?_catalog.FindUnique(definitionId,version):_catalog.Find(hub,definitionId,version);
+        var data=doc["data"];
+        var pointers=doc["executionPointers"] as JArray??throw new InvalidOperationException("Missing execution pointers");
+        // Rehydrate the data from the local definition, not from the document.
+        doc.Remove("data");doc.Remove("executionPointers");
+        var workflow=doc.ToObject<WorkflowInstance>(serializer)??throw new InvalidOperationException("Empty workflow snapshot");
+        workflow.Data=definition.DataType==typeof(object)?ReadValue(data):data?.ToObject(definition.DataType,serializer);
+        foreach(var p in pointers)workflow.ExecutionPointers.Add(ReadPointer((JObject)p,serializer));
+        return workflow;
+    }
+    private static JObject WritePointer(ExecutionPointer p,Newtonsoft.Json.JsonSerializer serializer)
+    {
+        var doc=JObject.FromObject(p,serializer);
+        doc["persistenceKind"]=p.PersistenceData switch
+        {
+            IteratorPersistenceData=>"iterator",
+            ControlPersistenceData=>"control",
+            SchedulePersistenceData=>"schedule",
+            _=>"json"
+        };
+        doc["eventKind"]=p.EventData switch
+        {
+            HubActivityReply=>"activity-reply",
+            ActivityResult=>"activity-result",
+            _=>"json"
+        };
+        return doc;
+    }
+    private static ExecutionPointer ReadPointer(JObject doc,Newtonsoft.Json.JsonSerializer serializer)
+    {
+        var pointer=doc.ToObject<ExecutionPointer>(serializer)??throw new InvalidOperationException("Empty execution pointer");
+        pointer.PersistenceData=(string?)doc["persistenceKind"] switch
+        {
+            "iterator"=>doc["persistenceData"]?.ToObject<IteratorPersistenceData>(serializer),
+            "control"=>doc["persistenceData"]?.ToObject<ControlPersistenceData>(serializer),
+            "schedule"=>doc["persistenceData"]?.ToObject<SchedulePersistenceData>(serializer),
+            "json"=>pointer.PersistenceData,
+            _=>throw new InvalidOperationException("Unknown pointer persistence kind")
+        };
+        pointer.EventData=(string?)doc["eventKind"] switch
+        {
+            "activity-reply"=>doc["eventData"]?.ToObject<HubActivityReply>(serializer),
+            "activity-result"=>doc["eventData"]?.ToObject<ActivityResult>(serializer),
+            "json"=>pointer.EventData,
+            _=>throw new InvalidOperationException("Unknown pointer event kind")
+        };
+        return pointer;
+    }
+    // JSON scalars use predictable CLR primitives; complex untyped values stay
+    // JSON trees, and can be mapped into a declared local property type.
+    private static object? ReadValue(JToken? token)=>token?.Type switch
+    {
+        null or JTokenType.Null or JTokenType.Undefined=>null,
+        JTokenType.Integer=>Integer(token),
+        JTokenType.Float=>token.Value<double>(),
+        JTokenType.Boolean=>token.Value<bool>(),
+        JTokenType.String=>token.Value<string>(),
+        _=>token.DeepClone()
+    };
+    private static JToken Parse(JsonElement value)
+    {
+        using var text = new StringReader(value.GetRawText());
+        using var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None };
+        return JToken.Load(reader);
     }
 
-    // Json.NET does not emit primitive type names in object slots. Preserve the
-    // actual CLR type of context items, outcomes, persistence and branch values.
-    private sealed class SnapshotResolver(SnapshotBinder binder) : DefaultContractResolver
+    private static object Integer(JToken token)
     {
-        private readonly JsonConverter _boxed=new BoxedValueConverter(binder);
+        if (((JValue)token).Value is BigInteger large)
+            return large;
+
+        var n=token.Value<long>();
+        if(n>=int.MinValue&&n<=int.MaxValue)return (int)n;
+        return n;
+    }
+    private sealed class PortableResolver : DefaultContractResolver
+    {
+        private readonly JsonConverter _object=new PortableObjectConverter();
+
+        public PortableResolver()
+        {
+            NamingStrategy = new CamelCaseNamingStrategy
+            {
+                ProcessDictionaryKeys = false,
+                ProcessExtensionDataNames = false,
+                OverrideSpecifiedNames = false
+            };
+        }
+
         protected override Newtonsoft.Json.Serialization.JsonProperty CreateProperty(System.Reflection.MemberInfo member,MemberSerialization serialization)
         {
-            var property=base.CreateProperty(member,serialization);
-            if(property.PropertyType==typeof(object))property.Converter=_boxed;
-            return property;
-        }
-        protected override JsonArrayContract CreateArrayContract(Type type)
-        {
-            var contract=base.CreateArrayContract(type);
-            if(contract.CollectionItemType==typeof(object))contract.ItemConverter=_boxed;
-            return contract;
+            var p=base.CreateProperty(member,serialization);
+            if(p.PropertyType==typeof(object))p.Converter=_object;
+            return p;
         }
         protected override JsonDictionaryContract CreateDictionaryContract(Type type)
         {
-            var contract=base.CreateDictionaryContract(type);
-            if(contract.DictionaryValueType==typeof(object))contract.ItemConverter=_boxed;
-            return contract;
+            var c=base.CreateDictionaryContract(type);
+            if(c.DictionaryValueType==typeof(object))c.ItemConverter=_object;
+            return c;
+        }
+        protected override JsonArrayContract CreateArrayContract(Type type)
+        {
+            var c=base.CreateArrayContract(type);
+            if(c.CollectionItemType==typeof(object))c.ItemConverter=_object;
+            return c;
         }
     }
-    private sealed class BoxedValueConverter(SnapshotBinder binder) : JsonConverter
+    private sealed class PortableObjectConverter : JsonConverter
     {
+        public override bool CanWrite=>false;
         public override bool CanConvert(Type type)=>type==typeof(object);
-        public override void WriteJson(JsonWriter writer,object? value,Newtonsoft.Json.JsonSerializer serializer)
-        {
-            if(value is null){writer.WriteNull();return;}
-            binder.BindToName(value.GetType(),out var assembly,out var name);
-            writer.WriteStartObject();writer.WritePropertyName("clrType");writer.WriteValue(name);
-            writer.WritePropertyName("clrAssembly");writer.WriteValue(assembly);
-            writer.WritePropertyName("value");
-            if(value is JsonElement element)writer.WriteRawValue(element.GetRawText());
-            else serializer.Serialize(writer,value,value.GetType());
-            writer.WriteEndObject();
-        }
+        public override void WriteJson(JsonWriter writer,object? value,Newtonsoft.Json.JsonSerializer serializer)=>throw new NotSupportedException();
         public override object? ReadJson(JsonReader reader,Type type,object? existing,Newtonsoft.Json.JsonSerializer serializer)
-        {
-            if(reader.TokenType==JsonToken.Null)return null;
-            var token=JObject.Load(reader);
-            var actual=binder.BindToType((string?)token["clrAssembly"],(string?)token["clrType"]
-                ?? throw new JsonSerializationException("Missing boxed snapshot type"));
-            return token["value"]!.ToObject(actual,serializer);
-        }
+            =>ReadValue(JToken.Load(reader));
     }
-
-    private sealed class SnapshotBinder(HubNativeCatalog catalog) : ISerializationBinder
+    private sealed class JsonElementConverter : JsonConverter<JsonElement>
     {
-        private readonly DefaultSerializationBinder _default=new();
-        public Type BindToType(string? assemblyName,string typeName)
+        public override void WriteJson(JsonWriter writer,JsonElement value,Newtonsoft.Json.JsonSerializer serializer)
+            =>writer.WriteRawValue(value.ValueKind==JsonValueKind.Undefined?"null":value.GetRawText());
+        public override JsonElement ReadJson(JsonReader reader,Type type,JsonElement existing,bool hasExisting,Newtonsoft.Json.JsonSerializer serializer)
         {
-            var type=_default.BindToType(assemblyName,typeName);
-            if(!Allowed(type))throw new JsonSerializationException("Unregistered snapshot type: "+typeName);
-            return type;
-        }
-        public void BindToName(Type serializedType,out string? assemblyName,out string? typeName)
-        {
-            if(!Allowed(serializedType))throw new JsonSerializationException("Unregistered snapshot type: "+serializedType);
-            _default.BindToName(serializedType,out assemblyName,out typeName);
-        }
-        private bool Allowed(Type type)
-        {
-            if(typeof(Delegate).IsAssignableFrom(type)||typeof(Type).IsAssignableFrom(type))return false;
-            if(typeof(JToken).IsAssignableFrom(type))return true;
-            if(type.IsArray)return Allowed(type.GetElementType()!);
-            if(type.IsPrimitive || type.IsEnum || type==typeof(object) || type==typeof(JsonElement) || type==typeof(string) || type==typeof(decimal) ||
-               type==typeof(DateTime) || type==typeof(DateTimeOffset) || type==typeof(TimeSpan) || type==typeof(Guid))return true;
-            if(type.IsGenericType)
-            {
-                var generic=type.GetGenericTypeDefinition();
-                if(generic==typeof(List<>)||generic==typeof(Dictionary<,>)||generic==typeof(Nullable<>)||generic==typeof(HashSet<>))
-                    return type.GetGenericArguments().All(Allowed);
-                return catalog.SnapshotAssemblies.Contains(generic.Assembly) && type.GetGenericArguments().All(Allowed);
-            }
-            return catalog.SnapshotAssemblies.Contains(type.Assembly);
+            using var doc=JsonDocument.Parse(JToken.Load(reader).ToString(Formatting.None));
+            return doc.RootElement.Clone();
         }
     }
-}
-
-public sealed class HubSnapshotValue
-{
-    [JsonProperty("$hubValueFormat")]
-    public string Format=>"v1";
-    public object? NativeValue { get; set; }
 }

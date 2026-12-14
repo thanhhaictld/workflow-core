@@ -107,7 +107,7 @@ export function teardown(data) {
   if (!id) throw new Error("No persisted sample workflow for " + MODE);
   const runtime = get("/api/hub/workflows/" + id + "/native-runtime", "policy_runtime");
   if (runtime.status !== 200 ||
-      runtime.json("snapshot.Data.value.Completed") !== true)
+      runtime.json("snapshot.data.completed") !== true)
     throw new Error("Workflow did not persist business result: " + id);
   const totalSeconds = (Date.now() - data.startedAt) / 1000;
   const serverSeconds = (Date.parse(summary.lastCompletedAt) -

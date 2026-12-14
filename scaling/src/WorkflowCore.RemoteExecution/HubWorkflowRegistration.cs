@@ -71,23 +71,19 @@ public sealed record HubTypedActivity(Type StepType, HubActivityRegistration Reg
     IReadOnlyList<PropertyInfo> Inputs, IReadOnlyList<PropertyInfo> Outputs, PropertyInfo? ResultProperty = null,
     PropertyInfo? ParametersProperty = null, IReadOnlyList<PropertyInfo>? SequentialOutputs = null)
 {
-    internal JsonElement ReadInputs(IStepBody body) => Read(body,Inputs);
-    internal JsonElement ReadOutputs(IStepBody body) => Read(body,Outputs);
-    internal JsonElement ReadSequentialOutputs(IStepBody body) => Read(body,SequentialOutputs is { Count: >0 }?SequentialOutputs:Outputs);
+    internal JsonElement ReadInputs(IStepBody body, HubSnapshotCodec codec) => Read(body, Inputs, codec);
+    internal JsonElement ReadOutputs(IStepBody body, HubSnapshotCodec codec) => Read(body, Outputs, codec);
+    internal JsonElement ReadSequentialOutputs(IStepBody body, HubSnapshotCodec codec) =>
+        Read(body, SequentialOutputs is { Count: > 0 } ? SequentialOutputs : Outputs, codec);
     internal static string PropertyName(PropertyInfo p) => JsonNamingPolicy.CamelCase.ConvertName(p.Name);
-    internal static Dictionary<string,object?> ReadValues(IStepBody body,IReadOnlyList<PropertyInfo> properties) =>
-        properties.ToDictionary(PropertyName,p=>p.GetValue(body));
-    private static JsonElement Read(IStepBody body,IReadOnlyList<PropertyInfo> properties) =>
-        JsonSerializer.SerializeToElement(ReadValues(body,properties),HubNativeExecutor.JsonOptions);
-    internal static void ApplyValues(IStepBody body,object? values,IReadOnlyList<PropertyInfo> properties)
+    private static JsonElement Read(IStepBody body, IReadOnlyList<PropertyInfo> properties, HubSnapshotCodec codec)
     {
-        var dictionary=values as Dictionary<string,object?> ?? throw new InvalidOperationException("Invalid typed activity values");
-        foreach(var property in properties)
+        var values = properties.ToDictionary(PropertyName, property =>
         {
-            if(!dictionary.TryGetValue(PropertyName(property),out var value))
-                throw new InvalidOperationException("Missing typed activity property: "+property.Name);
-            property.SetValue(body,value);
-        }
+            var value = property.GetValue(body);
+            return property.PropertyType == typeof(object) ? codec.EncodeValue(value) : value;
+        });
+        return JsonSerializer.SerializeToElement(values, HubNativeExecutor.JsonOptions);
     }
     internal static void Apply(IStepBody body,JsonElement payload,IReadOnlyList<PropertyInfo> properties)
     {
@@ -95,7 +91,9 @@ public sealed record HubTypedActivity(Type StepType, HubActivityRegistration Reg
         {
             if(!payload.TryGetProperty(PropertyName(property),out var value))
                 throw new InvalidOperationException("Missing activity property: "+property.Name);
-            property.SetValue(body,value.Deserialize(property.PropertyType,HubNativeExecutor.JsonOptions));
+            property.SetValue(body,property.PropertyType==typeof(object)
+                ? HubSnapshotCodec.DecodeUntyped(value)
+                : value.Deserialize(property.PropertyType,HubNativeExecutor.JsonOptions));
         }
     }
 }
@@ -125,16 +123,26 @@ public sealed class HubRuntimeRegistrationBuilder(IServiceCollection services)
         if(options.ParametersProperty is not null && options.Inputs.Count!=1)
             throw new ArgumentException("ActivityParameters maps the entire native Activity input to one declared property");
         var contract=JsonSerializer.SerializeToElement(new{
-            inputs=options.Inputs.Select(p=>new{name=HubTypedActivity.PropertyName(p),type=p.PropertyType.FullName}).ToArray(),
-            outputs=options.Outputs.Select(p=>new{name=HubTypedActivity.PropertyName(p),type=p.PropertyType.FullName}).ToArray(),
+            inputs=options.Inputs.Select(p=>new{name=HubTypedActivity.PropertyName(p),type=PortableType(p.PropertyType)}).ToArray(),
+            outputs=options.Outputs.Select(p=>new{name=HubTypedActivity.PropertyName(p),type=PortableType(p.PropertyType)}).ToArray(),
             activityResult=options.ResultProperty?.Name,
-            activityParameters=options.ParametersProperty?.Name,
-            implementation=typeof(TStep).Assembly.ManifestModule.ModuleVersionId
+            activityParameters=options.ParametersProperty?.Name
         });
         services.TryAddTransient<TStep>();
         services.AddSingleton(new HubTypedActivity(typeof(TStep),new(hubId,name,version,options.Partitions,contract),options.Inputs.ToArray(),options.Outputs.ToArray(),options.ResultProperty,options.ParametersProperty,
             options.SequentialOutputs.ToArray()));
         return this;
+    }
+    private static string PortableType(Type type)
+    {
+        type=Nullable.GetUnderlyingType(type)??type;
+        if(type==typeof(object))return "json";
+        if(type==typeof(string)||type==typeof(Guid)||type==typeof(DateTime)||type==typeof(DateTimeOffset)||type==typeof(TimeSpan))return "string";
+        if(type==typeof(bool))return "boolean";
+        if(type.IsEnum||type==typeof(int)||type==typeof(long)||type==typeof(short)||type==typeof(byte)||type==typeof(uint)||type==typeof(ulong)||type==typeof(ushort)||type==typeof(sbyte))return "integer";
+        if(type==typeof(double)||type==typeof(float)||type==typeof(decimal))return "number";
+        if(type.IsArray||typeof(System.Collections.IEnumerable).IsAssignableFrom(type)&&!typeof(System.Collections.IDictionary).IsAssignableFrom(type))return "array";
+        return "object";
     }
 }
 
@@ -180,7 +188,6 @@ public sealed class HubNativeCatalog
     private readonly Dictionary<(string Hub,string Id,int Version),WorkflowDefinition> _definitions=[];
     public IReadOnlyList<HubTypedActivity> Activities { get; }
     public IReadOnlyList<HubDefinitionRegistration> Definitions { get; }
-    internal HashSet<Assembly> SnapshotAssemblies { get; } = [typeof(WorkflowInstance).Assembly,typeof(HubNativeExecutor).Assembly];
 
     internal HubNativeCatalog(IEnumerable<HubWorkflowRegistration> registrations,IEnumerable<HubTypedActivity> activities,
         IWorkflowRegistry registry,IServiceProvider sp,HubRuntimeOptions options)
@@ -198,31 +205,16 @@ public sealed class HubNativeCatalog
             if(definition.Steps.Any(s=>typeof(WorkflowCore.Primitives.SubWorkflowStepBody).IsAssignableFrom(s.BodyType)))
                 throw new NotSupportedException("Upstream SubWorkflowStepBody is unimplemented and cannot be registered");
             _definitions.Add((registration.HubId,definition.Id,definition.Version),definition);
-            AddAssembly(registration.WorkflowType);
-            AddAssembly(registration.DataType);
-            foreach(var step in definition.Steps)AddAssembly(step.BodyType);
             metadata.Add(new(registration.HubId,definition.Id,definition.Version,registration.Partitions,definition.Steps.Count,
                 JsonSerializer.SerializeToElement(new{executionMode="native",protocolVersion=1,
-                    implementation=registration.WorkflowType.Assembly.ManifestModule.ModuleVersionId,
-                    steps=definition.Steps.Select(s=>new{stepId=s.Id,name=s.Name,bodyType=s.BodyType.FullName,
+                    steps=definition.Steps.Select(s=>new{stepId=s.Id,name=s.Name,
                         children=s.Children,compensationStepId=s.CompensationStepId,
                         activityType=Activities.SingleOrDefault(a=>a.Registration.HubId==registration.HubId && a.StepType==s.BodyType)?.Registration.ActivityType,
                         kind=Activities.Any(a=>a.Registration.HubId==registration.HubId && a.StepType==s.BodyType)?"Activity":"Native"}).ToArray()})));
         }
-        foreach(var activity in Activities)
-        {
-            AddAssembly(activity.StepType);
-            foreach(var property in activity.Inputs.Concat(activity.Outputs))AddAssembly(property.PropertyType);
-            if(activity.ResultProperty is not null)AddAssembly(activity.ResultProperty.PropertyType);
-        }
         Definitions=metadata;
     }
-    private void AddAssembly(Type type)
-    {
-        if(type.Assembly!=typeof(object).Assembly && !(type.Assembly.GetName().Name??"").StartsWith("System.",StringComparison.Ordinal))
-            SnapshotAssemblies.Add(type.Assembly);
-        if(type.IsGenericType)foreach(var argument in type.GetGenericArguments())AddAssembly(argument);
-    }
+    internal WorkflowDefinition FindUnique(string id,int version)=>_definitions.Where(x=>x.Key.Id==id&&x.Key.Version==version).Select(x=>x.Value).Single();
     public WorkflowDefinition Find(string hub,string id,int version) => _definitions.GetValueOrDefault((hub,id,version))
         ?? throw new InvalidOperationException("Native workflow version is not registered in this host");
     internal HubTypedActivity? Route(string hub,Type stepType) => Activities.SingleOrDefault(a=>a.Registration.HubId==hub && a.StepType==stepType);

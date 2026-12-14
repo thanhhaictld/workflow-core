@@ -150,9 +150,9 @@ export function teardown(data) {
     failed.add(1);
     throw new Error("Cannot read native state for " + sampleId);
   }
-  const snapshot = sample.json("snapshot.Data.value");
-  if (!snapshot || snapshot.Validated !== true ||
-      snapshot.AccessRevoked !== true || snapshot.ResourcesRemoved !== true) {
+  const snapshot = sample.json("snapshot.data");
+  if (!snapshot || snapshot.validated !== true ||
+      snapshot.accessRevoked !== true || snapshot.resourcesRemoved !== true) {
     failed.add(1);
     throw new Error("Invalid offboarding state: " + JSON.stringify(snapshot));
   }
