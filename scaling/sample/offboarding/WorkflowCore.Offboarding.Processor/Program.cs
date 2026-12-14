@@ -1,8 +1,10 @@
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using WorkflowCore.Hub.Telemetry;
 using WorkflowCore.Offboarding.Processor;
 using WorkflowCore.RemoteExecution;
+using WorkflowCore.RemoteExecution.Portable;
 
 // Dedicated DB-free processor for measuring Hub/native workflow throughput.
 // Offboarding remains native-only. Optional policy benchmarks register routed
@@ -44,6 +46,15 @@ if (Environment.GetEnvironmentVariable("POLICY_BENCHMARK_ENABLED") == "true")
 
             o.Input(s => s.ResourceId).Output(s => s.Completed);
         });
+}
+
+if (Environment.GetEnvironmentVariable("WFC_DOTNET_PORTABLE_WORKFLOW") == "true")
+{
+    using var source = typeof(MixedGoWorkflow).Assembly.GetManifestResourceStream("PortableLabDefinition.json")
+        ?? throw new InvalidOperationException("Missing portable lab definition");
+    var definition = JsonSerializer.Deserialize<PortableDefinition>(source, new JsonSerializerOptions(JsonSerializerDefaults.Web))
+        ?? throw new InvalidOperationException("Empty portable lab definition");
+    registrations.AddPortableWorkflow("go-experiment", definition, partitions: 4);
 }
 
 if (Environment.GetEnvironmentVariable("WFC_GO_MIXED_WORKFLOW") == "true")

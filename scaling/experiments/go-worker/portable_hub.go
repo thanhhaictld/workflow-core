@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -11,17 +12,17 @@ import (
 
 const nativeWorkflow = "__native_workflow__"
 
-var portableExample = portable.Definition{
-	FormatVersion: portable.FormatVersion,
-	ID:            "portable-double",
-	Version:       1,
-	Steps: []portable.Step{
-		{Kind: "activity", Activity: mixedActivity, ActivityVersion: 1,
-			Inputs:  map[string]string{"value": "seed", "failFirst": "failFirst"},
-			Outputs: map[string]string{"doubled": "doubled", "runtime": "runtime"}},
-		{Kind: "timer", DelayMillis: 250},
-		{Kind: "event", EventName: "portable-approve", EventKey: "double", Destination: "approved"},
-	},
+//go:embed portable/testdata/lab-definition.json
+var portableExampleJSON []byte
+
+var portableExample = loadPortableExample()
+
+func loadPortableExample() portable.Definition {
+	var definition portable.Definition
+	if err := json.Unmarshal(portableExampleJSON, &definition); err != nil {
+		panic(fmt.Errorf("decode embedded portable definition: %w", err))
+	}
+	return definition
 }
 
 func portableRegistration() map[string]any {
@@ -150,7 +151,8 @@ func makePortableCommit(lease task, owner string, runtime hubPortableRuntime, de
 		context, err := json.Marshal(map[string]any{
 			"dispatchKey": activity.DispatchKey, "workflowId": runtime.ID,
 			"definitionId": runtime.DefinitionID, "version": runtime.Version,
-			"pointer": map[string]any{"id": activity.PointerID, "stepId": snapshot.StepIndex, "retryCount": 0},
+			"pointer": map[string]any{"id": activity.PointerID, "stepId": snapshot.StepIndex, "retryCount": 0,
+				"persistenceKind": "json", "eventKind": "json"},
 		})
 		if err != nil {
 			return nil, err

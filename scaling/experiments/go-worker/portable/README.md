@@ -64,5 +64,7 @@ the activity, a durable timer, and event delivery after a worker restart.
 typed control and execution messages. Both toolchains generate its bindings.
 The public v2 endpoint uses the same mTLS listener and fencing logic as v1.
 The smoke replays the typed commits through REST and verifies their durable
-acknowledgements. Portable scheduling on the .NET worker, direct continuation
-over v2, and cross-runtime takeover remain pending.
+acknowledgements. The .NET sample can run the same definition over its v1
+connection with `WFC_DOTNET_PORTABLE_WORKFLOW=true`. Both workers publish the
+same embedded definition and can resume a waiting snapshot from the other
+runtime. Direct continuation over v2 remains pending.

@@ -6,6 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../../experiments/go-worker/portable/testdata/lab-definition.json"
+                      LogicalName="PortableLabDefinition.json" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.0" />
     <ProjectReference Include="../../../src/WorkflowCore.Hub.Telemetry/WorkflowCore.Hub.Telemetry.csproj" />
     <ProjectReference Include="../../../src/WorkflowCore.RemoteExecution/WorkflowCore.RemoteExecution.csproj" />
