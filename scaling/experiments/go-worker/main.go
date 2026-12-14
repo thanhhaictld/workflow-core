@@ -102,16 +102,20 @@ type worker struct{
  http *http.Client
 }
 func(w worker) post(ctx context.Context,path string,payload any)(int,error){
- body,err:=json.Marshal(payload);if err!=nil{return 0,err}
- req,err:=http.NewRequestWithContext(ctx,"POST",w.base+path,bytes.NewReader(body));if err!=nil{return 0,err}
- req.Header.Set("Authorization","Bearer "+w.token)
- req.Header.Set("Content-Type","application/json")
- res,err:=w.http.Do(req);if err!=nil{return 0,err}
+ res,err:=w.postResponse(ctx,path,payload)
+ if err!=nil{return 0,err}
  defer res.Body.Close()
  _,err=io.Copy(io.Discard,io.LimitReader(res.Body,65536))
  return res.StatusCode,err
 }
-func run(ctx context.Context) error {
+func(w worker) postResponse(ctx context.Context,path string,payload any)(*http.Response,error){
+ body,err:=json.Marshal(payload);if err!=nil{return nil,err}
+ req,err:=http.NewRequestWithContext(ctx,"POST",w.base+path,bytes.NewReader(body));if err!=nil{return nil,err}
+ req.Header.Set("Authorization","Bearer "+w.token)
+ req.Header.Set("Content-Type","application/json")
+ return w.http.Do(req)
+}
+func run(ctx context.Context, progress *recoveryState) error {
  address:=env("WFC_GO_ADDRESS")
  token:=env("WFC_GO_TOKEN")
  ca,err:=os.ReadFile(env("WFC_GO_CA"));if err!=nil{return err}
@@ -119,15 +123,22 @@ func run(ctx context.Context) error {
  cert,err:=tls.LoadX509KeyPair(env("WFC_GO_CERT"),env("WFC_GO_KEY"));if err!=nil{return err}
  cfg:=&tls.Config{RootCAs:roots,Certificates:[]tls.Certificate{cert},MinVersion:tls.VersionTLS12}
  w:=worker{"https://"+address,token,&http.Client{Transport:&http.Transport{TLSClientConfig:cfg.Clone()},Timeout:5*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}}
- code,err:=w.post(ctx,"/api/hub/activity-registrations",map[string]any{"hubId":namespace,"activityType":activity,"version":1,"partitions":4})
- if err!=nil||code<200||code>=300{return fmt.Errorf("registration: %d %v",code,err)}
+ defer w.http.CloseIdleConnections()
+ if progress.pending != nil {
+  if err := w.awaitRetirement(ctx, *progress.pending); err != nil { return err }
+  log.Printf("retired previous grant %d", progress.pending.Grant.Sequence)
+  progress.pending = nil
+ }
+ if err := w.register(ctx, "/api/hub/activity-registrations",
+  map[string]any{"hubId": namespace, "activityType": activity, "version": 1, "partitions": 4}); err != nil {
+  return err
+ }
  capabilities := []any{map[string]any{"hubId":namespace,"taskType":activity,"version":1}}
  runPortable := os.Getenv("WFC_GO_PORTABLE_WORKFLOW") == "true"
  mixed := runPortable || os.Getenv("WFC_GO_MIXED_WORKFLOW") == "true"
  if mixed {
-  code, err = w.post(ctx, "/api/hub/activity-registrations", mixedRegistration)
-  if err != nil || code < 200 || code >= 300 {
-   return fmt.Errorf("mixed activity registration: %d %v", code, err)
+  if err := w.register(ctx, "/api/hub/activity-registrations", mixedRegistration); err != nil {
+   return err
   }
   capabilities = append(capabilities, map[string]any{"hubId":namespace,"taskType":mixedActivity,"version":1})
  }
@@ -135,9 +146,8 @@ func run(ctx context.Context) error {
  lanes, workflowSlots := 1, 0
  if runPortable {
   if err := portableExample.Validate(); err != nil { return err }
-  code, err := w.post(ctx, "/api/hub/definitions", portableRegistration())
-  if err != nil || code < 200 || code >= 300 {
-   return fmt.Errorf("portable workflow registration: %d %v", code, err)
+  if err := w.register(ctx, "/api/hub/definitions", portableRegistration()); err != nil {
+   return err
   }
   laneCapabilities = append(laneCapabilities, map[string]any{
    "hubId": namespace, "kind": 1,
@@ -181,7 +191,7 @@ func run(ctx context.Context) error {
  if ready.Kind!="ready"||json.Unmarshal(ready.Payload,&attached)!=nil||attached!=session{return fmt.Errorf("invalid execution handshake")}
  log.Print("Go worker attached")
  // A single control reader avoids concurrent Recv. The main loop exclusively
- // owns credits; uncertain delivery terminates rather than recycling a slot.
+ // owns credits. Uncertain delivery closes the session for reconciliation.
  frames:=make(chan *wire.Frame,8)
  errs:=make(chan error,1)
  go func(){for{f,e:=control.Recv();if e!=nil{errs<-e;return};select{case frames<-f:case <-ctx.Done():return}}}()
@@ -202,6 +212,7 @@ func run(ctx context.Context) error {
    seq++
    offer:=recovery{r.Session,grant{seq,r.HubID,r.Partition,r.OwnerEpoch,kind,1}}
    pending=&offer
+   progress.pending = pending
    if err:=control.Send(pack("distributed-grants",[]recovery{offer}));err!=nil{return err}
   case f:=<-frames:
    switch f.Kind{
@@ -211,16 +222,13 @@ func run(ctx context.Context) error {
    case "assignment":
     var a assignment
     if err:=json.Unmarshal(f.Payload,&a);err!=nil{return err}
-    if pending==nil||a.SessionID!=pending.Session.SessionID||a.Grant!=pending.Grant||len(a.Tasks)>1||a.Uncertain{return fmt.Errorf("unexpected or uncertain grant; stop without reusing credit")}
+    if pending==nil||a.SessionID!=pending.Session.SessionID||a.Grant!=pending.Grant||len(a.Tasks)>1{return fmt.Errorf("unexpected assignment identity")}
+    if a.Uncertain { return fmt.Errorf("%w: uncertain grant %d", errReconnect, pending.Grant.Sequence) }
     if len(a.Tasks)==1{
      t:=a.Tasks[0]
      if t.HubID!=namespace||t.PartitionID!=pending.Grant.Partition||t.Version!=1||t.Epoch<1||!t.LeaseUntil.After(time.Now()){return fmt.Errorf("invalid task assignment")}
-     if runPortable {
-      if err := renewTypedLease(execution, t, pending.owner()); err != nil { return err }
-     } else {
-      heartbeat,err:=w.post(ctx,"/api/hub/tasks/"+t.ID+"/heartbeat",map[string]any{"workerId":pending.owner(),"epoch":t.Epoch})
-      if err!=nil||heartbeat!=204{return fmt.Errorf("heartbeat: %d %v",heartbeat,err)}
-     }
+     t.LeaseUntil, err = w.renewBeforeWork(ctx, t, pending.owner(), execution, runPortable)
+     if err != nil { return err }
      kind, resource, fallback := "complete", t.ID, "/api/hub/tasks/" + t.ID + "/complete"
      var frozen map[string]any
      if pending.Grant.Kind == 1 {
@@ -266,21 +274,32 @@ func run(ctx context.Context) error {
         log.Printf("completed %s epoch=%d over gRPC",t.ID,t.Epoch)
        }
        pending=nil
+       progress.pending = nil
        continue
       }
-      if err==nil && reply.Status<500 && reply.Status!=408 && reply.Status!=429{return fmt.Errorf("completion rejected: %d",reply.Status)}
+      if err == nil && reply.Status == http.StatusConflict {
+       return fmt.Errorf("%w: completion lease is stale", errReconnect)
+      }
+      if err == nil && !transientHTTP(int(reply.Status)) { return fmt.Errorf("completion rejected: %d", reply.Status) }
      }
      // Retry only the frozen result; never execute the body again in this lease.
-     // Stop after REST recovery rather than trust a potentially broken session.
+     // Reconnect both streams after REST recovery.
      for t.LeaseUntil.After(time.Now()){
       code,err:=w.post(ctx,fallback,frozen)
-      if err==nil&&code>=200&&code<300{return fmt.Errorf("completion recovered over REST; session retired")}
-      if err==nil&&code<500&&code!=408&&code!=429{return fmt.Errorf("REST completion rejected: %d",code)}
+      if err==nil&&code>=200&&code<300 {
+       progress.pending = nil
+       return fmt.Errorf("%w: frozen result recovered over REST", errReconnect)
+      }
+      if err == nil && code == http.StatusConflict {
+       return fmt.Errorf("%w: completion lease is stale", errReconnect)
+      }
+      if err == nil && !transientHTTP(code) { return fmt.Errorf("REST completion rejected: %d", code) }
       select{case <-ctx.Done():return ctx.Err();case <-time.After(250*time.Millisecond):}
      }
-     return fmt.Errorf("uncertain completion; lease retired locally")
+     return fmt.Errorf("%w: completion remained uncertain until lease deadline", errReconnect)
     }
     pending=nil
+    progress.pending = nil
    default:return fmt.Errorf("unexpected control frame %q",f.Kind)
    }
   }
@@ -288,5 +307,5 @@ func run(ctx context.Context) error {
 }
 func main(){
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
- if err:=run(ctx);err!=nil&&ctx.Err()==nil{log.Fatal(err)}
+ if err:=supervise(ctx, run);err!=nil&&ctx.Err()==nil{log.Fatal(err)}
 }
