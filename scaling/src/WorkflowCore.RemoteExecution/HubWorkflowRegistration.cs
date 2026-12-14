@@ -71,14 +71,20 @@ public sealed record HubTypedActivity(Type StepType, HubActivityRegistration Reg
     IReadOnlyList<PropertyInfo> Inputs, IReadOnlyList<PropertyInfo> Outputs, PropertyInfo? ResultProperty = null,
     PropertyInfo? ParametersProperty = null, IReadOnlyList<PropertyInfo>? SequentialOutputs = null)
 {
-    internal JsonElement ReadInputs(IStepBody body) => Read(body,Inputs);
-    internal JsonElement ReadOutputs(IStepBody body) => Read(body,Outputs);
-    internal JsonElement ReadSequentialOutputs(IStepBody body) => Read(body,SequentialOutputs is { Count: >0 }?SequentialOutputs:Outputs);
+    internal JsonElement ReadInputs(IStepBody body, HubSnapshotCodec codec) => Read(body, Inputs, codec);
+    internal JsonElement ReadOutputs(IStepBody body, HubSnapshotCodec codec) => Read(body, Outputs, codec);
+    internal JsonElement ReadSequentialOutputs(IStepBody body, HubSnapshotCodec codec) =>
+        Read(body, SequentialOutputs is { Count: > 0 } ? SequentialOutputs : Outputs, codec);
     internal static string PropertyName(PropertyInfo p) => JsonNamingPolicy.CamelCase.ConvertName(p.Name);
-    internal static Dictionary<string,object?> ReadValues(IStepBody body,IReadOnlyList<PropertyInfo> properties) =>
-        properties.ToDictionary(PropertyName,p=>p.GetValue(body));
-    private static JsonElement Read(IStepBody body,IReadOnlyList<PropertyInfo> properties) =>
-        JsonSerializer.SerializeToElement(ReadValues(body,properties),HubNativeExecutor.JsonOptions);
+    private static JsonElement Read(IStepBody body, IReadOnlyList<PropertyInfo> properties, HubSnapshotCodec codec)
+    {
+        var values = properties.ToDictionary(PropertyName, property =>
+        {
+            var value = property.GetValue(body);
+            return property.PropertyType == typeof(object) ? codec.EncodeValue(value) : value;
+        });
+        return JsonSerializer.SerializeToElement(values, HubNativeExecutor.JsonOptions);
+    }
     internal static void Apply(IStepBody body,JsonElement payload,IReadOnlyList<PropertyInfo> properties)
     {
         foreach(var property in properties)
@@ -86,24 +92,9 @@ public sealed record HubTypedActivity(Type StepType, HubActivityRegistration Reg
             if(!payload.TryGetProperty(PropertyName(property),out var value))
                 throw new InvalidOperationException("Missing activity property: "+property.Name);
             property.SetValue(body,property.PropertyType==typeof(object)
-                ? PortableValue(value)
+                ? HubSnapshotCodec.DecodeUntyped(value)
                 : value.Deserialize(property.PropertyType,HubNativeExecutor.JsonOptions));
         }
-    }
-    private static object? PortableValue(JsonElement value)=>value.ValueKind switch
-    {
-        JsonValueKind.Null=>null,
-        JsonValueKind.True=>true,
-        JsonValueKind.False=>false,
-        JsonValueKind.String=>value.GetString(),
-        JsonValueKind.Number=>Number(value),
-        _=>Newtonsoft.Json.Linq.JToken.Parse(value.GetRawText())
-    };
-    private static object Number(JsonElement value)
-    {
-        if(value.TryGetInt32(out var i))return i;
-        if(value.TryGetInt64(out var l))return l;
-        return value.GetDouble();
     }
 }
 

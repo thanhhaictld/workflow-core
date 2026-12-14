@@ -375,6 +375,7 @@ jobs:
           import json
           report = json.load(open('/tmp/workflow-hub-1000.json'))
           assert report['valid'] and report['completedWorkflows'] == 1000
+          assert report['expectedActivitySteps'] == 4000
           assert report['peakSimultaneousPending'] == 1000
           assert report['verifiedWorkflowHistories'] >= 10
           # A 12-connection Hub pool plus diagnostic and PostgreSQL service overhead.

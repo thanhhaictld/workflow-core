@@ -64,8 +64,7 @@ public sealed class HubPushProcessorTransportTests
             input = JsonSerializer.SerializeToElement(new
             {
                 __hubContext = new { dispatchKey = "stable", workflowId = Guid.NewGuid(), definitionId = "flow",
-                    version = 1, pointer = codec.Encode(new ExecutionPointer { Id = "step", StepId = 0 }) },
-                __hubValues = codec.EncodeValue(new Dictionary<string, object?>())
+                    version = 1, pointer = codec.Encode(new ExecutionPointer { Id = "step", StepId = 0 }) }
             });
             a.Offers.Clear();
             b.Offers.Clear();

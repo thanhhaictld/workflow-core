@@ -1,7 +1,18 @@
 name: Go remote activity worker experiment
 on:
   push:
-    branches: ['experiment/go-remote-worker']
+    branches:
+      - experiment/go-remote-worker
+      - experiment/portable-execution-contracts
+  pull_request:
+    branches:
+      - experiment/portable-execution-*
+    paths:
+      - scaling/**
+      - src/WorkflowCore/**
+      - scripts/**
+      - Makefile
+      - .github/workflows/go-remote-worker-experiment.yml
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,7 +41,7 @@ jobs:
           export PATH="$(go env GOPATH)/bin:$PATH"
           bash scaling/experiments/go-worker/generate.sh
           cd scaling/experiments/go-worker
-          go mod tidy
+          go mod tidy -diff
           go test -race ./...
           go build -o /tmp/wfc-go-worker .
       - name: Start golden distributed Hub and .NET processors

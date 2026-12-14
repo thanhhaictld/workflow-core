@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Newtonsoft.Json.Linq;
 using WorkflowCore.Hub;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
@@ -87,7 +88,7 @@ internal sealed class HubActivityMiddleware(HubNativeCatalog catalog,HubExecutio
             return Task.FromResult(codec.Decode<ExecutionResult>(result));
         }
         var dispatchKey=pointer.Id+":"+Guid.NewGuid().ToString("N");
-        var properties=route.ReadInputs(body);
+        var properties=route.ReadInputs(body, codec);
         // Activity inputs stay at the top level; adapter context is explicitly separate.
         var payload=properties.EnumerateObject().ToDictionary(p=>p.Name,p=>(object?)p.Value.Clone());
         payload["__hubContext"]=new { dispatchKey,workflowId=context.Workflow.Id,
@@ -201,10 +202,19 @@ public sealed class HubNativeExecutor(IServiceProvider services,HubNativeCatalog
                     ?? throw new InvalidOperationException("Native Activity name must have an activity registration");
                 var key=pointer.Id+":"+Guid.NewGuid().ToString("N");
                 pointer.ExtensionAttributes["hubDispatchKey"]=key;
-                var parameters=route.ParametersProperty is null?subscription.SubscriptionData:
-                    new Dictionary<string,object?>{[HubTypedActivity.PropertyName(route.ParametersProperty)]=subscription.SubscriptionData};
-                var input=parameters is null?JsonSerializer.SerializeToElement(new{},JsonOptions):
-                    JsonSerializer.SerializeToElement(parameters,JsonOptions);
+                var parameters = subscription.SubscriptionData;
+                if (route.ParametersProperty is { } property)
+                {
+                    parameters = new Dictionary<string, object?>
+                    {
+                        [HubTypedActivity.PropertyName(property)] = property.PropertyType == typeof(object)
+                            ? codec.EncodeValue(parameters)
+                            : parameters
+                    };
+                }
+                var input = parameters is JToken
+                    ? codec.EncodeValue(parameters)
+                    : JsonSerializer.SerializeToElement(parameters ?? new {}, JsonOptions);
                 if(input.ValueKind!=JsonValueKind.Object)throw new InvalidOperationException("Native Activity parameters must be an object with declared input properties");
                 var payload=input.EnumerateObject().ToDictionary(p=>p.Name,p=>(object?)p.Value.Clone());
                 payload["__hubContext"]=new{dispatchKey=key,workflowId=workflow.Id,definitionId=workflow.WorkflowDefinitionId,
@@ -251,7 +261,7 @@ public sealed class HubNativeExecutor(IServiceProvider services,HubNativeCatalog
             HubTypedActivity.Apply(legacyBody,task.Payload,route.Inputs);
             await legacyBody.RunAsync(new StepExecutionContext{CancellationToken=ct,Workflow=new(){Id=task.WorkflowId?.ToString()},
                 ExecutionPointer=new(){Id=task.Id.ToString()}});
-            return route.ReadSequentialOutputs(legacyBody);
+            return route.ReadSequentialOutputs(legacyBody, codec);
         }
         var metadata=task.Payload.GetProperty("__hubContext");
         var key=metadata.GetProperty("dispatchKey").GetString()!;
@@ -273,7 +283,7 @@ public sealed class HubNativeExecutor(IServiceProvider services,HubNativeCatalog
             var result=await scope.ServiceProvider.GetRequiredService<IStepExecutor>().ExecuteStep(context,body);
             ct.ThrowIfCancellationRequested();
             var activityData=route.ResultProperty is null?null:(JsonElement?)codec.EncodeValue(route.ResultProperty.GetValue(body));
-            return JsonSerializer.SerializeToElement(new HubActivityReply(key,route.ReadOutputs(body),codec.Encode(result),null,activityData),JsonOptions);
+            return JsonSerializer.SerializeToElement(new HubActivityReply(key,route.ReadOutputs(body, codec),codec.Encode(result),null,activityData),JsonOptions);
         }
         catch(OperationCanceledException) when(ct.IsCancellationRequested){throw;}
         catch(Exception ex){return JsonSerializer.SerializeToElement(new HubActivityReply(key,null,null,ex.Message),JsonOptions);}

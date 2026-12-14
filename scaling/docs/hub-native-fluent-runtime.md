@@ -48,11 +48,11 @@ contract, and Hub resource policy. Hub enforces resource limits across hosts.
 Each processor configures separate total workflow and activity slots. A waiting
 workflow releases its workflow slot.
 
-Input properties stay at the payload's top level for resource admission. Typed
-values also travel in an adapter envelope so boxed numbers, DTOs, arrays, and
-pointer persistence retain their CLR types. Fields beginning with `__hub` are
-reserved for the adapter.
-The typed-value envelope carries the marker `$hubValueFormat: v1`.
+Input properties stay at the payload's top level for resource admission.
+Activity inputs and outputs use portable JSON. The reserved `__hubContext` field
+carries dispatch identity and pointer context. The local registration supplies
+the types for declared properties. Native snapshots store workflow data under
+`data` and use explicit discriminators for runtime-owned pointer state.
 
 For native `.Activity(...)`, select a property for its entire parameters value
 and a property for its result:
@@ -72,9 +72,10 @@ declared outputs. Typed routed steps always use their declared output properties
 ## Use Hub operations
 
 Use `HubWorkflowClient.StartAsync`, `PublishEventAsync`, and `ChangeStatusAsync`.
-The typed client preserves CLR values in object-valued inputs and events.
-`HubRestClient` also exposes raw JSON operations. Raw JSON events retain JSON value
-types. Use the typed client when an unchanged mapping casts event data to a DTO.
+Both clients send plain JSON. `HubRestClient` also exposes raw JSON operations.
+The processor restores workflow data using the registered definition's data type.
+Complex values in untyped event and activity slots remain JSON. Use declared typed
+mappings to convert them to application DTOs.
 
 Do not start `IWorkflowHost` or call legacy workflow start, event, or controller
 APIs. Runtime registration removes legacy background consumers. It reuses upstream

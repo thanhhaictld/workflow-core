@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -107,8 +108,10 @@ public sealed class HubNativeTransportTests
         hub.MapPost("/api/hub/tasks/{id}/heartbeat",()=>Results.NoContent());
         hub.MapPost("/api/hub/tasks/{id}/fail",()=>
         { Interlocked.Increment(ref failures);Interlocked.Exchange(ref ready,1);return Results.NoContent(); });
+        var completionResults = new ConcurrentQueue<string>();
         hub.MapPost("/api/hub/tasks/{id}/complete",(HubTaskResultRequest result)=>
         {
+            completionResults.Enqueue(result.Result.GetRawText());
             if(Interlocked.Increment(ref completions)<=4)return Results.StatusCode((int)HttpStatusCode.ServiceUnavailable);
             accepted.TrySetResult(result.Result.Clone());return Results.NoContent();
         });
@@ -125,16 +128,20 @@ public sealed class HubNativeTransportTests
         var codec=host.Services.GetRequiredService<HubSnapshotCodec>();
         var pointer=new ExecutionPointer{Id=Guid.NewGuid().ToString(),StepId=0};
         var payload=JsonSerializer.SerializeToElement(new{
-            __hubContext=new{dispatchKey="stable-dispatch",workflowId=Guid.NewGuid().ToString(),definitionId="test",version=1,pointer=codec.Encode(pointer)},
-            __hubValues=codec.EncodeValue(new Dictionary<string,object?>())});
+            __hubContext=new{dispatchKey="stable-dispatch",workflowId=Guid.NewGuid().ToString(),definitionId="test",version=1,pointer=codec.Encode(pointer)}});
         activity=new(Guid.NewGuid(),"tests",0,"count",2,Guid.NewGuid(),payload,1,1,DateTime.UtcNow.AddSeconds(30));
         try
         {
             await host.StartAsync();
             var reply=await accepted.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Equal(JsonValueKind.Null,reply.GetProperty("error").ValueKind);
-            var data=codec.DecodeValue(reply.GetProperty("activityData"));
-            Assert.Equal(new HubCapability("tests","count",2),Assert.IsType<HubCapability>(data));
+            Assert.Equal("stable-dispatch", reply.GetProperty("dispatchKey").GetString());
+            Assert.True(reply.GetProperty("result").GetProperty("proceed").GetBoolean());
+            var data = reply.GetProperty("activityData");
+            Assert.Equal("tests", data.GetProperty("hubId").GetString());
+            Assert.Equal("count", data.GetProperty("taskType").GetString());
+            Assert.Equal(2, data.GetProperty("version").GetInt32());
+            Assert.All(completionResults, result => Assert.Equal(reply.GetRawText(), result));
             Assert.Equal(1,Volatile.Read(ref effects.Calls));
             Assert.Equal(0,Volatile.Read(ref failures));
             Assert.Equal(5,Volatile.Read(ref completions));

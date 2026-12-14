@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text.Json;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -33,7 +34,8 @@ public sealed class HubSnapshotCodec
     private Newtonsoft.Json.JsonSerializer Serializer()=>Newtonsoft.Json.JsonSerializer.Create(Settings);
 
     public JsonElement EncodeValue(object? value)=>Encode(value);
-    public object? DecodeValue(JsonElement value)=>ReadValue(JToken.Parse(value.GetRawText(),new JsonLoadSettings()));
+    public object? DecodeValue(JsonElement value)=>DecodeUntyped(value);
+    internal static object? DecodeUntyped(JsonElement value)=>ReadValue(Parse(value));
     public JsonElement Encode(object? value)
     {
         var serializer=Serializer();
@@ -54,7 +56,7 @@ public sealed class HubSnapshotCodec
         if(typeof(T)==typeof(WorkflowInstance))
             return (T)(object)DecodeWorkflow(value);
         if(typeof(T)==typeof(ExecutionPointer))
-            return (T)(object)ReadPointer(JObject.Parse(value.GetRawText()),Serializer());
+            return (T)(object)ReadPointer((JObject)Parse(value),Serializer());
         return (T)(Decode(value,typeof(T))??throw new InvalidOperationException("Empty portable value"));
     }
     public object? Decode(JsonElement value,Type type)
@@ -65,7 +67,7 @@ public sealed class HubSnapshotCodec
     public WorkflowInstance DecodeWorkflow(JsonElement value,string? hub=null)
     {
         var serializer=Serializer();
-        var doc=JObject.Parse(value.GetRawText());
+        var doc=(JObject)Parse(value);
         var definitionId=(string?)doc["workflowDefinitionId"]??throw new InvalidOperationException("Missing definition identity");
         var version=(int?)doc["version"]??throw new InvalidOperationException("Missing definition version");
         var definition=hub is null?_catalog.FindUnique(definitionId,version):_catalog.Find(hub,definitionId,version);
@@ -127,15 +129,36 @@ public sealed class HubSnapshotCodec
         JTokenType.String=>token.Value<string>(),
         _=>token.DeepClone()
     };
+    private static JToken Parse(JsonElement value)
+    {
+        using var text = new StringReader(value.GetRawText());
+        using var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None };
+        return JToken.Load(reader);
+    }
+
     private static object Integer(JToken token)
     {
+        if (((JValue)token).Value is BigInteger large)
+            return large;
+
         var n=token.Value<long>();
         if(n>=int.MinValue&&n<=int.MaxValue)return (int)n;
         return n;
     }
-    private sealed class PortableResolver : CamelCasePropertyNamesContractResolver
+    private sealed class PortableResolver : DefaultContractResolver
     {
         private readonly JsonConverter _object=new PortableObjectConverter();
+
+        public PortableResolver()
+        {
+            NamingStrategy = new CamelCaseNamingStrategy
+            {
+                ProcessDictionaryKeys = false,
+                ProcessExtensionDataNames = false,
+                OverrideSpecifiedNames = false
+            };
+        }
+
         protected override Newtonsoft.Json.Serialization.JsonProperty CreateProperty(System.Reflection.MemberInfo member,MemberSerialization serialization)
         {
             var p=base.CreateProperty(member,serialization);

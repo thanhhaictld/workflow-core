@@ -204,14 +204,15 @@ else if (phase.Equals("verify", StringComparison.OrdinalIgnoreCase))
             .Select(x => x.GetProperty("stepIndex").GetInt32()).ToArray();
         var workflowVersion = status.GetProperty("version").GetInt32();
         var expectedSteps = workflowVersion >= 4 ? new[] { 0, 1, 2, 3 } : new[] { 0, 1, 2 };
-        var correct = status.GetProperty("state").GetString() == "Complete" && steps.SequenceEqual(expectedSteps);
-        if (workflowVersion>=2)
+        var correct = workflowVersion == definitionVersion &&
+            status.GetProperty("state").GetString() == "Complete" && steps.SequenceEqual(expectedSteps);
+        if (workflowVersion >= 2)
         {
-            var runtime=await GetJson($"api/hub/workflows/{id}/native-runtime",CancellationToken.None);
-            var data=runtime.GetProperty("snapshot").GetProperty("Data").GetProperty("value");
-            correct=correct && data.GetProperty("Validated").GetBoolean() && data.GetProperty("WelcomeSent").GetBoolean() &&
-                !string.IsNullOrEmpty(data.GetProperty("WorkspaceId").GetString()) &&
-                (workflowVersion < 4 || data.GetProperty("AccessConfigured").GetBoolean());
+            var runtime = await GetJson($"api/hub/workflows/{id}/native-runtime",CancellationToken.None);
+            var data = runtime.GetProperty("snapshot").GetProperty("data");
+            correct = correct && data.GetProperty("validated").GetBoolean() && data.GetProperty("welcomeSent").GetBoolean() &&
+                !string.IsNullOrEmpty(data.GetProperty("workspaceId").GetString()) &&
+                (workflowVersion < 4 || data.GetProperty("accessConfigured").GetBoolean());
         }
         else
         {
@@ -233,7 +234,7 @@ else if (phase.Equals("verify", StringComparison.OrdinalIgnoreCase))
         successfulStarts = submitted,
         completedWorkflows = completed,
         failedWorkflows = failed,
-        expectedActivitySteps = count * 3,
+        expectedActivitySteps = count * (definitionVersion >= 4 ? 4 : 3),
         verifiedWorkflowHistories = sampled,
         submissionConcurrency = previous.RootElement
             .GetProperty("submissionConcurrency").GetInt32(),

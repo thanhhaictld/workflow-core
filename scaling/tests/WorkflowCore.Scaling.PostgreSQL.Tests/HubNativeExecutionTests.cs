@@ -1,5 +1,7 @@
+using System.Numerics;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Newtonsoft.Json.Linq;
 using WorkflowCore.Hub;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
@@ -80,6 +82,56 @@ public sealed class HubNativeExecutionTests
         var hostile=JsonSerializer.SerializeToElement(new Dictionary<string,object>{["$type"]="System.Diagnostics.Process, System.Diagnostics.Process",["text"]="safe"});
         Assert.IsType<Newtonsoft.Json.Linq.JObject>(codec.DecodeValue(hostile));
         Assert.Equal("safe",((Signal)codec.Decode(hostile,typeof(Signal))!).Text);
+    }
+
+    public sealed class EchoPayload : StepBody
+    {
+        public object? Value { get; set; }
+        public override ExecutionResult Run(IStepExecutionContext context) => ExecutionResult.Next();
+    }
+
+    [Fact]
+    public async Task PortableFixtureRestoresOpaqueKeysAndExactIntegers()
+    {
+        var services = new ServiceCollection().AddLogging();
+        services.AddHubWorkflowRuntime().AddWorkflow<ObjectWorkflow, object>("tests")
+            .AddActivity<EchoPayload>("tests", "echo", 1, activity => activity
+                .Input(step => step.Value).Output(step => step.Value));
+        using var provider = services.BuildServiceProvider();
+        var codec = provider.GetRequiredService<HubSnapshotCodec>();
+        using var fixture = JsonDocument.Parse(File.ReadAllText(
+            Path.Combine(AppContext.BaseDirectory, "portable-contract.json")));
+        var root = fixture.RootElement;
+        var snapshot = root.GetProperty("snapshot");
+        var workflow = codec.DecodeWorkflow(snapshot, "tests");
+
+        var pointer = Assert.Single(workflow.ExecutionPointers);
+        Assert.Equal("2026-12-14T00:00:00+07:00", pointer.EventData);
+        Assert.Equal("2026-12-14T00:00:00+07:00",
+            Assert.IsType<JObject>(pointer.PersistenceData).Value<string>("ResumeAt"));
+
+        var data = codec.Encode(workflow).GetProperty("data");
+        Assert.Equal(ulong.MaxValue, data.GetProperty("OrderID").GetUInt64());
+        Assert.Equal(9007199254740993L, data.GetProperty("orderID").GetInt64());
+        Assert.Equal("System.Diagnostics.Process, System.Diagnostics.Process", data.GetProperty("$type").GetString());
+        Assert.Equal(new BigInteger(ulong.MaxValue),
+            Assert.IsType<BigInteger>(codec.DecodeValue(data.GetProperty("OrderID"))));
+
+        var dictionary = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["OrderID"] = 1,
+            ["orderID"] = 2
+        };
+        Assert.Equal(1, codec.EncodeValue(dictionary).GetProperty("OrderID").GetInt32());
+        Assert.Equal(2, codec.EncodeValue(dictionary).GetProperty("orderID").GetInt32());
+        var executor = provider.GetRequiredService<HubNativeExecutor>();
+        var task = new HubLeasedTask(Guid.NewGuid(), "tests", 0, "echo", 1, null,
+            JsonSerializer.SerializeToElement(new { value = data }), 1, 1, DateTime.UtcNow.AddSeconds(30));
+        var output = (await executor.ExecuteActivityAsync(task)).GetProperty("value");
+        Assert.True(JsonElement.DeepEquals(data, output));
+
+        task = task with { Payload = JsonSerializer.SerializeToElement(new { value = data.GetProperty("OrderID") }) };
+        Assert.Equal(ulong.MaxValue, (await executor.ExecuteActivityAsync(task)).GetProperty("value").GetUInt64());
     }
     public sealed class Clock : IDateTimeProvider
     {
