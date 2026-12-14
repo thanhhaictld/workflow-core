@@ -103,10 +103,18 @@ Bootstrap, monitor build and Windows validation jobs passed. Native combined-hos
 Each phase should have its own stacked PR, concise design decisions, tests and CI evidence. Do not begin expensive downstream engine work before P2 is green. The following are proposed implementation details, not completed changes.
 
 ### P3 — mixed .NET and Go workflow (real end-to-end)
-- [ ] Establish an explicit portable activity contract (name/version, input/output shape, dispatch identity, typed result/error semantics, retry metadata). Define reserved context fields, schema/contract identity, validation and canonical examples. Reject incompatible registrations rather than overwrite the same identity silently.
-- [ ] Separate .NET activity contract declaration from local body implementation/capability advertisement; allow a .NET workflow to route an externally implemented activity without the .NET processor claiming it. Avoid a stub that inadvertently advertises executable Go capability.
-- [ ] Extend Go worker to accept workflow-associated activity payload and produce the portable reply with matching dispatchKey, declared outputs and proceed/result semantics. Do not embed CLR types or ask the Hub to execute application code.
+- [x] Define version 1 of the portable activity contract. Versioned registrations reject changes to the input/output shape or partition count for the same identity.
+- [x] Separate external step declarations from local activity execution and advertised worker capabilities. The .NET processor publishes the declaration and applies the mapped outputs.
+- [x] Extend the Go lab worker to execute workflow-associated activities and return portable results while preserving dispatch identity.
 - [ ] Real CI against PostgreSQL + golden gRPC Hub + separate .NET and Go workers: .NET step -> Go step -> .NET step consumes Go output -> complete; assert only Go executed the remote capability, exact final data, durable history and empty inbox. Validate error/retry and duplicate result behavior. Include a Go-only worker with no private DB/network access. Keep standalone P1 regression.
+
+The local one-Hub mTLS gRPC smoke passed both mixed workflows. A configured failed
+Go attempt triggered a distinct durable dispatch. All three dispatches completed
+once and acknowledged an identical replay. The verifier checked the final state,
+ordered history, activity identity, attempt counts and empty inbox. The 16
+standalone activity regression, Go race tests and 14 focused PostgreSQL tests
+passed. The GitHub Actions job also exercises a Go container attached only to
+the worker network of the two-Hub lab.
 
 ### P4 — portable protocol and Go-native workflow runtime
 - [ ] Freeze a versioned language-neutral definition/state/effects specification before implementing a second interpreter. Arbitrary C# fluent expressions, delegates and inline steps cannot be translated automatically. Decide between a portable declarative DSL/IR with standardized expressions or language-specific registered code definitions with a distinct runtime kind. For true interchangeable workflow execution, implement the common IR in both runtimes. Keep native runtime-kind capability matching separate until conformance proves compatibility.

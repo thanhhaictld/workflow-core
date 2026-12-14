@@ -60,6 +60,7 @@ type task struct {
  HubID string `json:"hubId"`
  PartitionID int `json:"partitionId"`
  TaskType string `json:"taskType"`
+ WorkflowID string `json:"workflowId"`
  Version int `json:"version"`
  Epoch int64 `json:"epoch"`
  LeaseUntil time.Time `json:"leaseUntil"`
@@ -119,12 +120,21 @@ func run(ctx context.Context) error {
  w:=worker{"https://"+address,token,&http.Client{Transport:&http.Transport{TLSClientConfig:cfg.Clone()},Timeout:5*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}}
  code,err:=w.post(ctx,"/api/hub/activity-registrations",map[string]any{"hubId":namespace,"activityType":activity,"version":1,"partitions":4})
  if err!=nil||code<200||code>=300{return fmt.Errorf("registration: %d %v",code,err)}
+ capabilities := []any{map[string]any{"hubId":namespace,"taskType":activity,"version":1}}
+ mixed := os.Getenv("WFC_GO_MIXED_WORKFLOW") == "true"
+ if mixed {
+  code, err = w.post(ctx, "/api/hub/activity-registrations", mixedRegistration)
+  if err != nil || code < 200 || code >= 300 {
+   return fmt.Errorf("mixed activity registration: %d %v", code, err)
+  }
+  capabilities = append(capabilities, map[string]any{"hubId":namespace,"taskType":mixedActivity,"version":1})
+ }
  conn,err:=grpc.NewClient(address,grpc.WithTransportCredentials(credentials.NewTLS(cfg)),grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(8<<20),grpc.MaxCallSendMsgSize(8<<20)))
  if err!=nil{return err};defer conn.Close()
  ctx,cancel:=context.WithCancel(metadata.AppendToOutgoingContext(ctx,"authorization","Bearer "+token));defer cancel()
  stub:=wire.NewWorkerTransportClient(conn)
  control,err:=stub.Control(ctx);if err!=nil{return err}
- registration:=map[string]any{"processorId":uuid(),"partitionCount":4,"activitySlots":1,"workflowSlots":0,"capabilities":[]any{map[string]any{"hubId":namespace,"kind":0,"tasks":[]any{map[string]any{"hubId":namespace,"taskType":activity,"version":1}}}}}
+ registration:=map[string]any{"processorId":uuid(),"partitionCount":4,"activitySlots":1,"workflowSlots":0,"capabilities":[]any{map[string]any{"hubId":namespace,"kind":0,"tasks":capabilities}}}
  if err=control.Send(pack("register-distributed",registration));err!=nil{return err}
  ready,err:=control.Recv();if err!=nil{return err}
  var session identity
@@ -168,8 +178,17 @@ func run(ctx context.Context) error {
     if pending==nil||a.SessionID!=pending.Session.SessionID||a.Grant!=pending.Grant||len(a.Tasks)>1||a.Uncertain{return fmt.Errorf("unexpected or uncertain grant; stop without reusing credit")}
     if len(a.Tasks)==1{
      t:=a.Tasks[0]
-     if t.HubID!=namespace||t.TaskType!=activity||t.Version!=1||t.Epoch<1||!t.LeaseUntil.After(time.Now()){return fmt.Errorf("invalid task assignment")}
-     out,err:=handle(t.Payload);if err!=nil{return err}
+     if t.HubID!=namespace||t.PartitionID!=pending.Grant.Partition||t.Version!=1||t.Epoch<1||!t.LeaseUntil.After(time.Now()){return fmt.Errorf("invalid task assignment")}
+     var out any
+     switch {
+     case t.TaskType == activity && t.WorkflowID == "":
+      out, err = handle(t.Payload)
+     case mixed && t.TaskType == mixedActivity:
+      out, err = handleMixed(t)
+     default:
+      return fmt.Errorf("unexpected activity identity %q", t.TaskType)
+     }
+     if err != nil { return err }
      frozen:=map[string]any{"workerId":pending.owner(),"epoch":t.Epoch,"result":out}
      // Verify that the external REST heartbeat accepts the actual fenced lease.
      heartbeat,err:=w.post(ctx,"/api/hub/tasks/"+t.ID+"/heartbeat",map[string]any{"workerId":pending.owner(),"epoch":t.Epoch})
@@ -181,6 +200,10 @@ func run(ctx context.Context) error {
       reply,err=execution.Recv()
       if err==nil && (reply.Kind!="reply"||reply.Correlation!=request.Correlation){return fmt.Errorf("invalid completion ACK")}
       if err==nil && reply.Status>=200&&reply.Status<300{
+       if t.TaskType == mixedActivity && os.Getenv("WFC_GO_REPLAY_COMPLETION") == "true" {
+        if err := replayCompletion(execution, request); err != nil { return err }
+        log.Printf("replayed completion for %s", t.ID)
+       }
        log.Printf("completed %s epoch=%d over gRPC",t.ID,t.Epoch)
        pending=nil
        continue
