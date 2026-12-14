@@ -5,7 +5,7 @@ option csharp_namespace = "WorkflowCore.Hub.Grpc.V2";
 
 import "google/protobuf/timestamp.proto";
 
-// Draft public worker contract. The Hub currently serves the v1 transport.
+// Typed public worker streams.
 service WorkerTransport {
   rpc Control(stream ControlRequest) returns (stream ControlReply);
   rpc Execution(stream ExecutionRequest) returns (stream ExecutionReply);
@@ -86,8 +86,12 @@ message Task {
   uint32 attempt = 6;
   oneof kind {
     ActivityTask activity = 7;
-    Definition workflow = 8;
+    WorkflowTask workflow = 8;
   }
+}
+
+message WorkflowTask {
+  uint32 task_version = 1;
 }
 
 message ActivityTask {
@@ -102,6 +106,7 @@ message Assignment {
   Grant grant = 1;
   repeated Task tasks = 2;
   bool uncertain = 3;
+  string session_id = 4;
 }
 
 message Pulse {}
@@ -160,6 +165,7 @@ message Completion {
 message TaskFailure {
   TaskLease lease = 1;
   string reason = 2;
+  optional uint32 retry_delay_seconds = 3;
 }
 
 enum WorkflowState {
@@ -205,6 +211,7 @@ message Runtime {
   RuntimeSnapshot snapshot = 5;
   repeated InboxEntry inbox = 6;
   google.protobuf.Timestamp created_at = 7;
+  WorkflowState state = 8;
 }
 
 message Subscription {
@@ -274,7 +281,7 @@ message ExecutionRequest {
     Completion complete = 5;
     TaskFailure fail = 6;
     Heartbeat heartbeat = 7;
-    TaskLease retire = 8;
+    Grant query_retirement = 8;
   }
 }
 
@@ -287,5 +294,6 @@ message ExecutionReply {
     Runtime runtime = 5;
     CommitAcknowledgement committed = 6;
     google.protobuf.Timestamp lease_until = 7;
+    bool retired = 8;
   }
 }

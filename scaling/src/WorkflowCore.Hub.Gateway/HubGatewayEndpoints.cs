@@ -508,11 +508,7 @@ public static class HubGatewayEndpoints
             }
         });
 
-        routes.MapPost("/tasks/{id:guid}/heartbeat", async (
-            Guid id, HubTaskHeartbeatRequest request, HubTaskStore store, CancellationToken ct) =>
-            await store.HeartbeatAsync(id, request.WorkerId, request.Epoch,
-                TimeSpan.FromSeconds(45), ct)
-                ? Results.NoContent() : Results.Conflict(new { error = "Lease was lost" }));
+        routes.MapPost("/tasks/{id:guid}/heartbeat", HeartbeatTaskAsync);
 
         routes.MapPost("/tasks/{id:guid}/complete", CompleteTaskAsync);
 
@@ -522,29 +518,7 @@ public static class HubGatewayEndpoints
             catch(ArgumentException){return Results.BadRequest();}
         });
 
-        routes.MapPost("/tasks/{id:guid}/fail", async (
-            Guid id, HubTaskFailureRequest request, HubTaskStore store,
-            HubWorkflowStore workflows, HubReadinessBroadcaster readiness,
-            HubCandidateAcquisition candidate, CancellationToken ct) =>
-        {
-            if (string.IsNullOrWhiteSpace(request.Error) ||
-                request.RetryDelaySeconds is < 0 or > 3600)
-                return Results.BadRequest(new { error = "Invalid retry request" });
-            var managed = await store.IsManagedWorkflowStepAsync(id, ct);
-            var failed = managed
-                ? await workflows.FailAsync(id, request.WorkerId, request.Epoch,
-                    request.Error, TimeSpan.FromSeconds(request.RetryDelaySeconds), ct)
-                : await store.FailAsync(id, request.WorkerId, request.Epoch,
-                    request.Error, TimeSpan.FromSeconds(request.RetryDelaySeconds), ct);
-            if (failed)
-            {
-                candidate.ReleaseCompletedLease(id, request.Epoch);
-                var task = await store.GetAsync(id, ct);
-                if (task is not null) readiness.PublishFallback(task.HubId);
-            }
-            return failed ? Results.NoContent() :
-                Results.Conflict(new { error = "Task is stale or lease expired" });
-        });
+        routes.MapPost("/tasks/{id:guid}/fail", FailTaskAsync);
 
         routes.MapGet("/workers/events", async (
             HttpContext context, HubReadinessBroadcaster readiness) =>
@@ -592,6 +566,31 @@ public static class HubGatewayEndpoints
             catch(KeyNotFoundException ex){return Results.NotFound(new{error=ex.Message});}
             catch(InvalidOperationException ex){return Results.Conflict(new{error=ex.Message});}
         }
+
+    internal static async Task<IResult> HeartbeatTaskAsync(
+        Guid id, HubTaskHeartbeatRequest request, HubTaskStore store, CancellationToken ct) =>
+        await store.HeartbeatAsync(id, request.WorkerId, request.Epoch, TimeSpan.FromSeconds(45), ct)
+            ? Results.NoContent() : Results.Conflict(new { error = "Lease was lost" });
+
+    internal static async Task<IResult> FailTaskAsync(Guid id, HubTaskFailureRequest request, HubTaskStore store,
+        HubWorkflowStore workflows, HubReadinessBroadcaster readiness,
+        HubCandidateAcquisition candidate, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.Error) || request.RetryDelaySeconds is < 0 or > 3600)
+            return Results.BadRequest(new { error = "Invalid retry request" });
+        var delay = TimeSpan.FromSeconds(request.RetryDelaySeconds);
+        var managed = await store.IsManagedWorkflowStepAsync(id, ct);
+        var failed = managed
+            ? await workflows.FailAsync(id, request.WorkerId, request.Epoch, request.Error, delay, ct)
+            : await store.FailAsync(id, request.WorkerId, request.Epoch, request.Error, delay, ct);
+        if (failed)
+        {
+            candidate.ReleaseCompletedLease(id, request.Epoch);
+            var task = await store.GetAsync(id, ct);
+            if (task is not null) readiness.PublishFallback(task.HubId);
+        }
+        return failed ? Results.NoContent() : Results.Conflict(new { error = "Task is stale or lease expired" });
+    }
 
     internal static async Task<IResult> CompleteTaskAsync(
             Guid id, HubTaskResultRequest request, HubTaskStore store,

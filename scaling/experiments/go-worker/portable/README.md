@@ -54,13 +54,15 @@ transition semantics and cross-runtime vectors before deployment.
 ## Implementation status
 
 The Go and .NET reference decisions share a fixture for initialization, activity
-output, timer resume, and external event delivery. The lab Go worker loads and
-commits the portable definition using the existing gRPC v1 connection and
-fenced Hub commit. Set `WFC_GO_PORTABLE_WORKFLOW=true` to publish and offer the
+output, timer resume, and external event delivery. The Go worker uses v2 gRPC
+to register capabilities, receive leases, read runtime state, and commit a
+fenced decision. Set `WFC_GO_PORTABLE_WORKFLOW=true` to publish and offer the
 `portable-double` workflow and its activity capability. The smoke exercises
 the activity, a durable timer, and event delivery after a worker restart.
 
-The draft [`worker_v2.proto`](../../../src/WorkflowCore.Hub.Grpc/worker_v2.proto)
-defines typed control and execution messages. Both toolchains generate its
-bindings. V2 service adapters, portable scheduling on the .NET worker,
-direct continuation over v2, and cross-runtime takeover remain pending.
+[`worker_v2.proto`](../../../src/WorkflowCore.Hub.Grpc/worker_v2.proto) defines
+typed control and execution messages. Both toolchains generate its bindings.
+The public v2 endpoint uses the same mTLS listener and fencing logic as v1.
+The smoke replays the typed commits through REST and verifies their durable
+acknowledgements. Portable scheduling on the .NET worker, direct continuation
+over v2, and cross-runtime takeover remain pending.

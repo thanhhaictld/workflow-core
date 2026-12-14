@@ -23,6 +23,7 @@ import (
  "google.golang.org/grpc/credentials"
  "google.golang.org/grpc/metadata"
  "workflowcore.example/go-worker/wire"
+ "workflowcore.example/go-worker/wirev2"
 )
 
 const namespace = "go-experiment"
@@ -149,13 +150,31 @@ func run(ctx context.Context) error {
  if err!=nil{return err};defer conn.Close()
  ctx,cancel:=context.WithCancel(metadata.AppendToOutgoingContext(ctx,"authorization","Bearer "+token));defer cancel()
  stub:=wire.NewWorkerTransportClient(conn)
- control,err:=stub.Control(ctx);if err!=nil{return err}
+ var control controlLane
+ if runPortable {
+  stream, err := wirev2.NewWorkerTransportClient(conn).Control(ctx)
+  if err != nil { return err }
+  control = typedControl{stream: stream}
+ } else {
+  stream, err := stub.Control(ctx)
+  if err != nil { return err }
+  control = stream
+ }
  registration:=map[string]any{"processorId":uuid(),"partitionCount":4,"activitySlots":1,"workflowSlots":workflowSlots,"capabilities":laneCapabilities}
  if err=control.Send(pack("register-distributed",registration));err!=nil{return err}
  ready,err:=control.Recv();if err!=nil{return err}
  var session identity
  if ready.Kind!="ready"||json.Unmarshal(ready.Payload,&session)!=nil||session.SessionID==""{return fmt.Errorf("invalid control handshake")}
- execution,err:=stub.Execution(ctx);if err!=nil{return err}
+ var execution executionLane
+ if runPortable {
+  stream, err := wirev2.NewWorkerTransportClient(conn).Execution(ctx)
+  if err != nil { return err }
+  execution = typedExecution{stream: stream}
+ } else {
+  stream, err := stub.Execution(ctx)
+  if err != nil { return err }
+  execution = stream
+ }
  if err=execution.Send(pack("attach",session));err!=nil{return err}
  ready,err=execution.Recv();if err!=nil{return err}
  var attached identity
@@ -196,9 +215,12 @@ func run(ctx context.Context) error {
     if len(a.Tasks)==1{
      t:=a.Tasks[0]
      if t.HubID!=namespace||t.PartitionID!=pending.Grant.Partition||t.Version!=1||t.Epoch<1||!t.LeaseUntil.After(time.Now()){return fmt.Errorf("invalid task assignment")}
-     // Verify that the external REST heartbeat accepts the actual fenced lease.
-     heartbeat,err:=w.post(ctx,"/api/hub/tasks/"+t.ID+"/heartbeat",map[string]any{"workerId":pending.owner(),"epoch":t.Epoch})
-     if err!=nil||heartbeat!=204{return fmt.Errorf("heartbeat: %d %v",heartbeat,err)}
+     if runPortable {
+      if err := renewTypedLease(execution, t, pending.owner()); err != nil { return err }
+     } else {
+      heartbeat,err:=w.post(ctx,"/api/hub/tasks/"+t.ID+"/heartbeat",map[string]any{"workerId":pending.owner(),"epoch":t.Epoch})
+      if err!=nil||heartbeat!=204{return fmt.Errorf("heartbeat: %d %v",heartbeat,err)}
+     }
      kind, resource, fallback := "complete", t.ID, "/api/hub/tasks/" + t.ID + "/complete"
      var frozen map[string]any
      if pending.Grant.Kind == 1 {
@@ -232,6 +254,13 @@ func run(ctx context.Context) error {
         log.Printf("replayed completion for %s", t.ID)
        }
        if kind == "commit" {
+        if os.Getenv("WFC_GO_REPLAY_COMPLETION") == "true" {
+         code, replayErr := w.post(ctx, fallback, frozen)
+         if replayErr != nil || code < 200 || code >= 300 {
+          return fmt.Errorf("workflow commit replay rejected: %d %v", code, replayErr)
+         }
+         log.Printf("replayed workflow commit for %s", t.WorkflowID)
+        }
         log.Printf("committed workflow %s epoch=%d over gRPC", t.WorkflowID, t.Epoch)
        } else {
         log.Printf("completed %s epoch=%d over gRPC",t.ID,t.Epoch)

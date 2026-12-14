@@ -60,7 +60,7 @@ type hubPortableInbox struct {
 	Payload   json.RawMessage `json:"payload"`
 }
 
-func portableCommit(execution wire.WorkerTransport_ExecutionClient, task task, owner string) (map[string]any, error) {
+func portableCommit(execution executionLane, task task, owner string) (map[string]any, error) {
 	request := &wire.Frame{Kind: "runtime", Correlation: uuid(), ResourceId: task.WorkflowID}
 	if err := execution.Send(request); err != nil {
 		return nil, err
@@ -76,7 +76,7 @@ func portableCommit(execution wire.WorkerTransport_ExecutionClient, task task, o
 	if err := json.Unmarshal(response.Payload, &runtime); err != nil {
 		return nil, fmt.Errorf("decode portable runtime: %w", err)
 	}
-	return makePortableCommit(task, owner, runtime, time.Now())
+	return makePortableCommit(task, owner, runtime, time.Now().Truncate(100*time.Nanosecond))
 }
 
 func makePortableCommit(lease task, owner string, runtime hubPortableRuntime, decisionAt time.Time) (map[string]any, error) {

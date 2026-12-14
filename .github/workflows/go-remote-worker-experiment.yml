@@ -62,7 +62,7 @@ jobs:
           python3 scaling/experiments/go-worker/verify.py
           kill -0 "$worker"
           test "$(grep -c 'over gRPC' artifacts/go-worker/worker.log)" -eq 16
-      - name: Execute mixed .NET and Go workflows with a network-isolated Go worker
+      - name: Verify mixed and Go workflows on the worker-only network
         run: |
           set -euo pipefail
           certs="$PWD/artifacts/connectivity-certs/$OWNER_PROJECT"
@@ -95,6 +95,13 @@ jobs:
           python3 scaling/experiments/go-worker/verify_portable.py stage
           docker restart --time 5 "$worker" >/dev/null
           python3 scaling/experiments/go-worker/verify_portable.py finish
+          for attempt in {1..20}; do
+            docker logs "$worker" > artifacts/go-worker/mixed-worker.log 2>&1
+            if test "$(grep -c 'replayed workflow commit' artifacts/go-worker/mixed-worker.log || true)" -ge 7; then break; fi
+            sleep 1
+          done
+          test "$(grep -c 'replayed workflow commit' artifacts/go-worker/mixed-worker.log)" -ge 7
+          test "$(docker inspect --format '{{.State.Running}}' "$worker")" = true
       - name: Existing .NET workload regression
         run: make obs-test-light
       - uses: actions/upload-artifact@v4
