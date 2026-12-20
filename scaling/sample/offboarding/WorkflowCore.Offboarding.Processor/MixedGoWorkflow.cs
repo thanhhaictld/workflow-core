@@ -49,3 +49,16 @@ public sealed class GoDoubleStep : StepBody
     public override ExecutionResult Run(IStepExecutionContext context) =>
         throw new InvalidOperationException("The workflow-double activity is executed by the Go worker");
 }
+
+public sealed class DotNetIncrementStep : StepBody
+{
+    public long Value { get; set; }
+    public string Runtime { get; set; } = "";
+
+    public override ExecutionResult Run(IStepExecutionContext context)
+    {
+        Value = checked(Value + 1);
+        Runtime = "dotnet";
+        return ExecutionResult.Next();
+    }
+}

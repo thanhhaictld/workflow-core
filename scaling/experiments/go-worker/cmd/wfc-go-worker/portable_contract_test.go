@@ -7,7 +7,7 @@ import (
 )
 
 func TestPortableContractFixture(t *testing.T) {
-	document, err := os.ReadFile("testdata/portable-contract.json")
+	document, err := os.ReadFile("../../testdata/portable-contract.json")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -85,7 +85,7 @@ internal sealed class HubPushProcessor(
         // A rescheduled worker has no prior files, identity, or grant ledger.
         // Only this live process needs to track its outstanding execution budget.
         var registration = new HubPushProcessorRegistration(Guid.NewGuid(), options.MatchingPartitions,
-            options.ActivityConcurrency, options.WorkflowConcurrency, capabilities);
+            options.ActivityConcurrency, options.WorkflowConcurrency, capabilities) { Topology = options.Topology };
         var routes = capabilities.SelectMany(c => Enumerable.Range(0, options.MatchingPartitions)
             .Select(partition => new Route(c, partition))).ToArray();
         if(_distributed&&!_grpcEnabled)throw new InvalidOperationException("Distributed connectivity requires gRPC");
@@ -244,7 +244,7 @@ internal sealed class HubPushProcessor(
             if(_grpcEnabled)
             {
                 grpc=await HubGrpcSession.ConnectAsync(connection.Target,connection.Owner,registration,
-                    client.Http.DefaultRequestHeaders.Authorization!.ToString(),ct,_distributed);
+                    client.Http.DefaultRequestHeaders.Authorization!.ToString(),ct,_distributed,options.TopologyCredential);
                 session=grpc.Identity;
                 lock(_gate){connection.Grpc=grpc;connection.Session=session;}
                 await grpc.RunControlAsync(frame=>Receive(_distributed?null:session,frame,shutdown),
@@ -252,8 +252,11 @@ internal sealed class HubPushProcessor(
                 return;
             }
             using var timeout = Deadline(ct);
-            using var response = await client.Http.PostAsJsonAsync(
-                new Uri(connection.Target, Prefix + "sessions"), registration, timeout.Token);
+            using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(connection.Target, Prefix + "sessions"))
+                { Content = JsonContent.Create(registration) };
+            if (!string.IsNullOrEmpty(options.TopologyCredential))
+                request.Headers.Add("X-WFC-Processor-Topology-Key", options.TopologyCredential);
+            using var response = await client.Http.SendAsync(request, timeout.Token);
             response.EnsureSuccessStatusCode();
             session = await response.Content.ReadFromJsonAsync<HubPushOwnerSession>(timeout.Token)
                 ?? throw new InvalidDataException("Missing processor push session");

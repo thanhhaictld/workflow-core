@@ -211,7 +211,7 @@ public sealed class HubCandidateAcquisition : BackgroundService
         for(var i=0;i<request.MaxTasks;i++)
         {
             var id=Guid.NewGuid().ToString("N");
-            var credit=new HubCandidateCredit(id,request.WorkerId,request.Capabilities,request.Workflows);
+            var credit=new HubCandidateCredit(id,request.WorkerId,request.Capabilities,request.Workflows,request.ProcessorTopology);
             _demands[id]=demand;
             var added = _backpressure
                 ? _registry.AddMatchedCredit(owner.HubId,owner.Partition,owner.Epoch,credit)
@@ -441,7 +441,7 @@ public sealed class HubCandidateAcquisition : BackgroundService
         {
             var items = active.SelectMany(x => x.Reservations.Select(r => new HubCandidateBatchItem(
                 r.Candidate.Id, r.Candidate.Epoch, x.Demand.Request.WorkerId,
-                x.Demand.Request.Capabilities, x.Demand.Request.Workflows))).ToArray();
+                x.Demand.Request.Capabilities, x.Demand.Request.Workflows, x.Demand.Request.ProcessorTopology))).ToArray();
             HubTelemetry.CandidateBatchFill.Record(items.Length);
             foreach (var (demand, _) in active)
                 HubTelemetry.CandidateDemandToAdmissionDuration.Record(
@@ -517,7 +517,7 @@ public sealed class HubCandidateAcquisition : BackgroundService
             var claim = new HubCandidateBatchClaim(
                 reservations.Select(r => new HubCandidateBatchItem(r.Candidate.Id, r.Candidate.Epoch)).ToArray(),
                 request.WorkerId, first.Owner.HubId, first.Owner.Partition, first.PartitionCount,
-                request.Capabilities, request.Workflows, first.Owner, TimeSpan.FromSeconds(45));
+                request.Capabilities, request.Workflows, first.Owner, TimeSpan.FromSeconds(45), request.ProcessorTopology);
             var result = await _tasks.ClaimCandidateBatchAsync(claim, ct, _admissionTestHooks);
             status = result.Status;
             leases = result.Leases;

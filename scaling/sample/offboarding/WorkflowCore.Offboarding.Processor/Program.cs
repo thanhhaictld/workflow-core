@@ -50,6 +50,11 @@ if (Environment.GetEnvironmentVariable("WFC_GO_MIXED_WORKFLOW") == "true")
 {
     registrations
         .AddWorkflow<MixedGoWorkflow, MixedGoData>("go-experiment", partitions: 4)
+        .AddActivity<DotNetIncrementStep>("go-experiment", "dotnet-increment", 1, activity =>
+        {
+            activity.Partitions = 4;
+            activity.Input(step => step.Value).Output(step => step.Value).Output(step => step.Runtime);
+        })
         .AddExternalActivity<GoDoubleStep>("go-experiment", "workflow-double", 1, activity =>
         {
             activity.Partitions = 4;

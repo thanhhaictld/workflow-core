@@ -33,7 +33,7 @@ internal sealed class HubGrpcSession : IAsyncDisposable
         _write=WriteAsync();_read=ReadAsync();
     }
     public static async Task<HubGrpcSession> ConnectAsync(Uri owner,string ownerId,HubPushProcessorRegistration registration,
-        string bearer,CancellationToken ct,bool distributed=false)
+        string bearer,CancellationToken ct,bool distributed=false,string? topologyCredential=null)
     {
         // The experiment uses port 5101 on the trusted owner host. HTTPS owners
         // retain TLS verification; the golden Compose lab deliberately uses h2c.
@@ -46,6 +46,8 @@ internal sealed class HubGrpcSession : IAsyncDisposable
         try
         {
             var metadata=new Metadata{{"authorization",bearer}};
+            if (!string.IsNullOrEmpty(topologyCredential))
+                metadata.Add("x-wfc-processor-topology-key",topologyCredential);
             var stub=new WorkerTransport.WorkerTransportClient(channel);
             using var handshake=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
             handshake.CancelAfter(TimeSpan.FromSeconds(5));

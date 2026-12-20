@@ -84,7 +84,10 @@ try {
         '037_hub_bound_expired_candidate_pages.sql',
         '038_hub_bound_ready_due_candidate_pages.sql',
         '039_hub_retire_task_operations_index.sql',
-        '040_hub_remove_exact_task_id_hints.sql'
+        '040_hub_remove_exact_task_id_hints.sql',
+        '041_hub_processor_affinity.sql',
+        '042_hub_affinity_lease_fence.sql',
+        '043_hub_extended_affinity.sql'
     )
     Invoke-Checked docker @('cp',(Join-Path $root 'scaling/sql'),($container + ':/tmp/wfc-sql'))
     $psql = @('exec',$container,'psql','-U','workflow','-d','workflow','-v','ON_ERROR_STOP=1')

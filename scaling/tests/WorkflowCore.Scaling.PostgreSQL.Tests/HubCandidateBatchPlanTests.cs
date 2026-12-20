@@ -10,10 +10,12 @@ namespace WorkflowCore.Scaling.PostgreSQL.Tests;
 public sealed class HubCandidateBatchPlanTests
 {
     [Theory]
-    [InlineData(4000, false)]
-    [InlineData(4000, true)]
-    [InlineData(25000, true)]
-    public async Task SelectedIdBatchSqlUsesBoundedPrimaryKeyProbes(int backlog, bool freshStatistics)
+    [InlineData(4000, false, false)]
+    [InlineData(4000, true, false)]
+    [InlineData(25000, true, false)]
+    [InlineData(4000, false, true)]
+    [InlineData(25000, true, true)]
+    public async Task SelectedIdBatchSqlUsesBoundedPrimaryKeyProbes(int backlog, bool freshStatistics, bool mixedAffinity)
     {
         var database = Environment.GetEnvironmentVariable("WFC_TEST_PG")
             ?? throw new InvalidOperationException("WFC_TEST_PG is required");
@@ -44,7 +46,10 @@ public sealed class HubCandidateBatchPlanTests
                 epoch = 0L,
                 worker = "worker",
                 capabilities = new[] { new { hub = "plan", task_type = "activity", version = 1 } },
-                pins = (object?)null
+                pins = (object?)null,
+                region = mixedAffinity ? "eastus" : null,
+                node_id = mixedAffinity ? "node-01" : null,
+                labels = mixedAffinity ? new Dictionary<string,string> { ["network"] = "private" } : null
             }));
             await using var explain = new NpgsqlCommand("EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) " + sql, db, tx);
             explain.Parameters.Add("selected", NpgsqlDbType.Jsonb).Value = selected;
@@ -96,11 +101,19 @@ public sealed class HubCandidateBatchPlanTests
         {
             await using var command = new NpgsqlCommand("""
                 INSERT INTO pg_temp.hub_task
-                    (id,sequence,hub_id,partition_id,task_type,task_version,payload,state,attempts,max_attempts,due_at,created_at,updated_at,epoch,admission)
+                    (id,sequence,hub_id,partition_id,task_type,task_version,payload,state,attempts,max_attempts,due_at,created_at,updated_at,epoch,admission,
+                     required_region,required_node_id,required_labels,preferred_region,affinity_fallback_seconds,affinity_fallback_at)
                 SELECT (lpad(to_hex(sequence),8,'0') || '-0000-0000-0000-000000000000')::uuid,
-                       sequence,'plan',0,'activity',1,'{}',0,0,5,now(),now(),now(),0,1
+                       sequence,'plan',0,'activity',1,'{}',0,0,5,now(),now(),now(),0,1,
+                       CASE WHEN @mixed AND sequence%3=0 THEN 'eastus' END,
+                       CASE WHEN @mixed AND sequence%3=0 THEN 'node-01' END,
+                       CASE WHEN @mixed AND sequence%3<>1 THEN '{"network":"private"}'::jsonb END,
+                       CASE WHEN @mixed AND sequence%3=2 THEN 'eastus' END,
+                       CASE WHEN @mixed AND sequence%3=2 THEN 30 END,
+                       CASE WHEN @mixed AND sequence%3=2 THEN now()+interval '30 seconds' END
                 FROM generate_series(@first,@last) AS rows(sequence)
                 """, db, tx);
+            command.Parameters.AddWithValue("mixed", mixedAffinity);
             command.Parameters.AddWithValue("first", first);
             command.Parameters.AddWithValue("last", last);
             await command.ExecuteNonQueryAsync();

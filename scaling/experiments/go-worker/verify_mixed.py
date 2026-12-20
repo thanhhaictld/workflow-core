@@ -22,7 +22,8 @@ def request(path, body=None):
         headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"},
     )
     with urllib.request.urlopen(req, timeout=5) as response:
-        return json.load(response)
+        content = response.read()
+        return json.loads(content) if content else None
 
 
 def wait_for(read, done, description, timeout=90):

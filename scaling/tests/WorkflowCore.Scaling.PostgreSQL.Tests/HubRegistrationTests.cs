@@ -11,6 +11,33 @@ namespace WorkflowCore.Scaling.PostgreSQL.Tests;
 
 public sealed class HubRegistrationTests
 {
+    public sealed class ExternalStep : StepBody
+    {
+        public byte[] Bytes { get; set; } = [1, 2];
+        public DateOnly Date { get; set; } = new(2026, 12, 14);
+        public JsonElement Payload { get; set; } = JsonSerializer.SerializeToElement(42);
+        public override ExecutionResult Run(IStepExecutionContext context) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void ExternalFieldsDescribeSerializedValues()
+    {
+        var services = new ServiceCollection().AddLogging();
+        services.AddHubWorkflowRuntime().AddExternalActivity<ExternalStep>("test", "convert", 2,
+            options => options.Input(x => x.Bytes).Input(x => x.Date).Output(x => x.Payload));
+        using var provider = services.BuildServiceProvider();
+        var activity = Assert.Single(provider.GetRequiredService<HubNativeCatalog>().Activities);
+        var contract = activity.Registration.Contract!.Value;
+        var inputs = contract.GetProperty("inputs");
+        Assert.Equal("string", inputs[0].GetProperty("type").GetString());
+        Assert.Equal("string", inputs[1].GetProperty("type").GetString());
+        Assert.Equal("json", contract.GetProperty("outputs")[0].GetProperty("type").GetString());
+        var wire = JsonSerializer.SerializeToElement(new ExternalStep(), JsonSerializerOptions.Web);
+        Assert.Equal("AQI=", wire.GetProperty("bytes").GetString());
+        Assert.Equal("2026-12-14", wire.GetProperty("date").GetString());
+        Assert.Equal(42, wire.GetProperty("payload").GetInt32());
+    }
+
     [Fact]
     public async Task PortableActivityContractCannotBeReplacedOrDowngraded()
     {

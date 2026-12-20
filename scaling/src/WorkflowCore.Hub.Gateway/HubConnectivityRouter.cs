@@ -202,7 +202,7 @@ internal sealed class HubConnectivityRouter(HubMatchingOwnership ownership,HubMu
                         if(peer is null)
                         {
                             var identity=WorkerWire.Read<HubPushOwnerSession>(await InvokeAsync(group.Key.OwnerUrl,
-                                WorkerWire.Pack("open",outer.Registration),token));
+                                WorkerWire.Pack("open",outer.Registration with { Topology = outer.VerifiedTopology }),token));
                             if(identity.OwnerId!=group.Key.OwnerId)
                             {
                                 await InvokeAsync(group.Key.OwnerUrl,WorkerWire.Pack("close",identity),token);

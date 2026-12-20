@@ -102,7 +102,7 @@ public static class HubGatewayEndpoints
                         ? mode.GetString() : "remote",
                     Metadata=d.Metadata,
                     Steps=d.Metadata.TryGetProperty("steps",out var steps)
-                        ? steps : default(System.Text.Json.JsonElement)
+                        ? steps : (JsonElement?)null
                 })));
         });
         routes.MapPost("/definitions", async (HubDefinitionRegistration definition,
@@ -319,6 +319,59 @@ public static class HubGatewayEndpoints
             }
         });
 
+        // Separate endpoint: older Hubs return 404 rather than silently ignoring affinity.
+        routes.MapPost("/affinity-tasks", async (HubAffinityEnqueueRequest request,
+            HubTaskRouteRegistry registry, HubDefinitionStore published, HubTaskStore store,
+            HubReadinessBroadcaster readiness, CancellationToken ct) =>
+        {
+            if (!HubAffinityRollout.Enabled)
+                return Results.Conflict(new { error = "Required processor affinity is disabled" });
+            if (request.Affinity?.RequiredRegion is null || request.Affinity.HasExtendedPolicy ||
+                string.IsNullOrWhiteSpace(request.TaskType) || request.TaskType.StartsWith("__", StringComparison.Ordinal) ||
+                request.Payload.ValueKind != JsonValueKind.Object || request.Payload.GetRawText().Length > 65536 ||
+                request.IdempotencyKey?.Length > 128)
+                return Results.BadRequest(new { error = "Invalid affinity task request" });
+            try
+            {
+                request.Affinity.Validate();
+                var route = await published.ResolveAsync(request.HubId, request.TaskType, request.Version, ct)
+                    ?? registry.Resolve(request.HubId, request.TaskType, request.Version);
+                var id = await store.EnqueueAsync(route, request.Payload.GetRawText(),
+                    request.WorkflowId, request.IdempotencyKey, ct, request.Affinity);
+                readiness.PublishFallback(request.HubId, request.TaskType, request.Version);
+                return Results.Accepted($"/api/hub/tasks/{id}", new { taskId = id });
+            }
+            catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+            catch (KeyNotFoundException) { return Results.NotFound(new { error = "Unknown registered task" }); }
+            catch (InvalidOperationException ex) { return Results.Conflict(new { error = ex.Message }); }
+        });
+
+        // Versioned route prevents P2 Hubs from silently dropping new policy fields.
+        routes.MapPost("/affinity-tasks/v3", async (HubAffinityEnqueueRequest request,
+            HubTaskRouteRegistry registry, HubDefinitionStore published, HubTaskStore store,
+            HubReadinessBroadcaster readiness, CancellationToken ct) =>
+        {
+            if (!HubAffinityRollout.ExtendedEnabled)
+                return Results.Conflict(new { error = "Extended processor affinity is disabled" });
+            if (request.Affinity?.HasExtendedPolicy != true ||
+                string.IsNullOrWhiteSpace(request.TaskType) || request.TaskType.StartsWith("__", StringComparison.Ordinal) ||
+                request.Payload.ValueKind != JsonValueKind.Object || request.Payload.GetRawText().Length > 65536 ||
+                request.IdempotencyKey?.Length > 128)
+                return Results.BadRequest(new { error = "Invalid affinity task request" });
+            try
+            {
+                request.Affinity.Validate();
+                var route = await published.ResolveAsync(request.HubId, request.TaskType, request.Version, ct)
+                    ?? registry.Resolve(request.HubId, request.TaskType, request.Version);
+                var id = await store.EnqueueAsync(route, request.Payload.GetRawText(),
+                    request.WorkflowId, request.IdempotencyKey, ct, request.Affinity);
+                readiness.PublishFallback(request.HubId, request.TaskType, request.Version);
+                return Results.Accepted($"/api/hub/tasks/{id}", new { taskId = id });
+            }
+            catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+            catch (KeyNotFoundException) { return Results.NotFound(new { error = "Unknown registered task" }); }
+            catch (InvalidOperationException ex) { return Results.Conflict(new { error = ex.Message }); }
+        });
         routes.MapGet("/tasks/{id:guid}", async (Guid id,
             HubTaskStore store, CancellationToken ct) =>
         {
@@ -327,6 +380,10 @@ public static class HubGatewayEndpoints
         });
 
         routes.MapMultiplexedPush();
+        // Process-local observations, never a cluster-wide durable backlog estimate.
+        routes.MapGet("/workers/affinity-diagnostics", (HubMultiplexedPush multiplexed) =>
+            Results.Ok(new { sessions = multiplexed.AffinitySessions(), counters = HubTelemetry.AffinitySnapshot(),
+                observedAt = DateTimeOffset.UtcNow, scope = "hub-process" }));
         routes.MapGet("/workers/transport-diagnostics", (HubPushSessions sessions, HubMultiplexedPush multiplexed,
             HubCandidateAcquisition candidates, HubReadinessBroadcaster readiness) =>
             Results.Ok(new { pushConnected = sessions.ConnectedCount + multiplexed.ConnectedCount,

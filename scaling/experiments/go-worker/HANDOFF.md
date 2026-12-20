@@ -106,7 +106,7 @@ Each phase should have its own stacked PR, concise design decisions, tests and C
 - [x] Define version 1 of the portable activity contract. Versioned registrations reject changes to the input/output shape or partition count for the same identity.
 - [x] Separate external step declarations from local activity execution and advertised worker capabilities. The .NET processor publishes the declaration and applies the mapped outputs.
 - [x] Extend the Go lab worker to execute workflow-associated activities and return portable results while preserving dispatch identity.
-- [ ] Real CI against PostgreSQL + golden gRPC Hub + separate .NET and Go workers: .NET step -> Go step -> .NET step consumes Go output -> complete; assert only Go executed the remote capability, exact final data, durable history and empty inbox. Validate error/retry and duplicate result behavior. Include a Go-only worker with no private DB/network access. Keep standalone P1 regression.
+- [x] Real CI against PostgreSQL + golden gRPC Hub + separate .NET and Go workers: .NET step -> Go step -> .NET step consumes Go output -> complete; assert only Go executed the remote capability, exact final data, durable history and empty inbox. Validate error/retry and duplicate result behavior. Include a Go-only worker with no private DB/network access. Keep standalone P1 regression.
 
 The local one-Hub mTLS gRPC smoke passed both mixed workflows. A configured failed
 Go attempt triggered a distinct durable dispatch. All three dispatches completed
@@ -121,7 +121,7 @@ the worker network of the two-Hub lab.
 - [ ] Specify deterministic step IDs, statuses, branching, joins, retry, timers, external events, cancellation, compensation, state/data/persistence, error representation, numeric/date semantics, schema IDs and revision rules. Distinguish application JSON from runtime-owned state.
 - [ ] Replace generic JSON Frame envelopes with typed Protobuf transport messages for handshake, capability, topology, grants, leases, heartbeat, completion/failure, runtime/commit and retirement. JSON remains application data; use explicit message/oneof fields for control. Generate .NET and Go bindings from one schema, pin tooling. Break old protocol if useful; coordinate all workers and tests in disposable environments.
 - [ ] Implement Go workflow executor reading runtime/inbox, producing atomic snapshot/effects commit with expected revision and fencing; first sequential/activity/timer/event, then branch/parallel/saga. No direct DB or local-only durable state. Define runtime/definition compatibility in registration and scheduler. Preserve durable wake-ups and direct continuation only where compatible slots are reserved.
-- [ ] Acceptance: actual Go-defined workflow completes via Hub; mixed-language activities and restart from persisted state. Do not label arbitrary C# workflow code portable.
+- [x] Sequential acceptance: a Go-defined workflow completes through the Hub with a .NET activity, a persisted timer across process restart, and a durable event subscription. Matching pins the Go definition identity.
 
 ### P5 — cross-language conformance
 - [ ] Publish canonical JSON/proto fixtures and shared state-transition vectors for .NET/Go. Check semantic equality rather than incidental JSON key order. Verify null/missing distinction, numbers/precision, enums, ISO dates/time zones, opaque user fields, untrusted metadata, schema mismatches and runtime routing.
@@ -129,8 +129,9 @@ the worker network of the two-Hub lab.
 - [ ] Test mixed worker versions/definition contracts; reject unsupported protocol/runtime rather than silently misroute. If cross-runtime takeover is not supported for a definition, explicitly reject it.
 
 ### P6 — recovery, scaling and security
-- [ ] General Go worker SDK: bounded activity/workflow concurrency, registry/handler context, graceful shutdown, continuous heartbeat; renew transient failures while durable lease remains valid, stop on definitive loss or local deadline. Port the corrected master heartbeat behavior, not the experimental immediate-cancellation bug.
-- [ ] Reconnect both streams together, reconcile uncertain grants/leases with exact owner/sequence, retire stale epochs, prevent credit leaks/overcommit. Preserve frozen completion across lost ACK without duplicate execution in the same lease; external effects need idempotency across takeover.
+- [x] Importable Go worker SDK with activity and native workflow registries, cooperative cancellation, and continuous heartbeat. See the [SDK README](README.md) for embedding and building the demo.
+- [ ] Expand activity and workflow concurrency beyond the current shared single credit.
+- [x] The single-credit Go worker reconnects both streams together, checks exact grant retirement, and replays frozen fenced requests on a lost reply. Expanded concurrency, direct continuation and production operations remain open.
 - [ ] Exercise hub crash/graceful shutdown, worker crash/graceful shutdown, remote-admission lost response, completion lost response, lease expiry/renewal, duplicate/stale completion, owner takeover, partition routing and concurrency/affinity. Use real DB fault windows and existing connectivity/failover harnesses where suitable. Ensure direct continuation fallback correct.
 - [ ] Integrate authorization with existing OAuth2/OIDC provider (owner prefers existing solution), mTLS if applicable; scope worker capabilities and workflow/tenant access by authenticated identity, not self-asserted hubId. Validate tenant isolation, revocation, token rotation, no admin/private peer access, limits on payload/snapshot size and safe telemetry. Lab shared bearer token/certs are not production security.
 
@@ -145,4 +146,31 @@ Start by reading PR #89 and this file, then check current branch heads/statuses/
 
 For every phase report: branch/PR and commit SHA; files changed; tests actually executed; CI run URLs and conclusions; measured evidence; open issues and next action. Update this progress checklist, preserve history and do not mark a phase done merely because code is committed. If tool access prevents a test or action, say so. Do not merge, reset shared databases, or change unrelated branches without approval.
 
-**Next agent task:** finish P2.1–P2.4 in #89, then create the P3 stacked PR. The owner should not need to repeat the architectural constraint or reconstruct any of the above conversation.
+**20 December update.** [PR 90 interoperability](https://github.com/thanhhaictld/workflow-core/actions/runs/49335895379/job/151817493794) passed at 4330bf6b. See the [review](REVIEW.md) for local changes after that run, merge conflicts and remaining verification. This supersedes the earlier P2 and P3 resume instructions.
+
+## 20 December implementation follow-up
+
+The working branch is `experiment/portable-execution-mixed-go` at `4330bf6b` with
+local changes. The affinity port uses the runtime, migrations and tests from
+master `8d598239`. gRPC control verifies topology at ingress and forwards the
+verified session topology through the existing peer channel. Schema deployment
+paths install migrations 041�043 in order.
+
+The Go processor now renews work through HTTPS, handles transient renewal errors
+within its current deadline, and cancels the handler context on lease loss.
+It reconnects both streams and waits for exact grant retirement before issuing
+new credit after an uncertain delivery. It replays a frozen completion or
+native commit over HTTPS when the gRPC response is uncertain.
+
+The P4 slice uses an explicit Go definition and snapshot format with the existing
+generic native runtime/commit transport. `verify_portable.py` stops Go after the
+timer is durable, waits for the Hub to fire it, restarts Go, and verifies the .NET
+activity, release event, final revision 4, history, and empty inbox.
+`verify_affinity.py` checks an ineligible worker, live renewal, matching-owner
+failure and stale mutations in a disposable lab. The result files and current
+suite outcomes are listed in the [review](REVIEW.md).
+
+Shared IR, interchangeable Go/.NET workflow execution, typed protobuf control
+messages, wider workflow semantics, and the production authorization and
+performance gates remain open. The Go worker uses cooperative cancellation and
+retains one credit. External activities require idempotency across lease loss.

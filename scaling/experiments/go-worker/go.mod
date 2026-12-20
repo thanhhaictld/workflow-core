@@ -1,4 +1,4 @@
-module workflowcore.example/go-worker
+module github.com/thanhhaictld/workflow-core/scaling/experiments/go-worker
 
 go 1.23.0
 
