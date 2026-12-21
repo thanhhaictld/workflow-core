@@ -74,7 +74,7 @@ func TestWorkflowRegistrationAndCommitFence(t *testing.T) {
 		t.Fatal(err)
 	}
 	lane := r.registration.Capabilities[0]
-	if r.registration.ActivitySlots != 0 || r.registration.WorkflowSlots != 1 || lane.Kind != clients.WorkflowTask ||
+	if r.registration.ActivitySlots != 0 || r.registration.WorkflowSlots != 8 || lane.Kind != clients.WorkflowTask ||
 		lane.Workflows[0] != (clients.WorkflowCapability{HubID: "test-hub", DefinitionID: "counter", Version: 7}) {
 		t.Fatalf("invalid workflow-only registration: %+v", r.registration)
 	}

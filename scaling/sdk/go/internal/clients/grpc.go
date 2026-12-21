@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/thanhhaictld/workflow-core/scaling/sdk/go/internal/clients/wire"
@@ -39,7 +40,8 @@ type Session struct {
 	control   wire.WorkerTransport_ControlClient
 	execution wire.WorkerTransport_ExecutionClient
 	Frames    <-chan *wire.Frame
-	replies   <-chan *wire.Frame
+	sendMu    sync.Mutex
+	pending   sync.Map // correlation -> buffered reply channel
 }
 
 // Attach binds both streams to one Hub session within the same handshake window.
@@ -91,20 +93,22 @@ func (c *GRPC) Attach(ctx context.Context, registration Registration) (*Session,
 	}
 	handshake.Stop()
 	attached = true
-	return &Session{
+	s := &Session{
 		ctx: ctx, cancel: cancel, control: control, execution: execution,
-		Frames: receive(ctx, cancel, control.Recv, 8), replies: receive(ctx, cancel, execution.Recv, 1),
-	}, nil
+		Frames: receive(ctx, cancel, control.Recv, 8),
+	}
+	go s.readReplies()
+	return s, nil
 }
 
 func (s *Session) Close()                { s.cancel() }
 func (s *Session) Done() <-chan struct{} { return s.ctx.Done() }
 func (s *Session) Err() error            { return s.ctx.Err() }
 
-func (s *Session) Offer(grant Recovery) error {
+func (s *Session) Offer(grants []Recovery) error {
 	timeout := time.AfterFunc(streamTimeout, s.cancel)
 	defer timeout.Stop()
-	return sendFrame(s.control.Send, "distributed-grants", "", "", []Recovery{grant})
+	return sendFrame(s.control.Send, "distributed-grants", "", "", grants)
 }
 
 type Reply struct {
@@ -115,19 +119,39 @@ type Reply struct {
 // Execute sends one operation and waits for its correlated reply.
 func (s *Session) Execute(kind, id string, body any) (Reply, error) {
 	correlation := newID()
+	replies := make(chan *wire.Frame, 1)
+	s.pending.Store(correlation, replies)
+	defer s.pending.Delete(correlation)
 	timeout := time.AfterFunc(streamTimeout, s.cancel)
 	defer timeout.Stop()
-	if err := sendFrame(s.execution.Send, kind, id, correlation, body); err != nil {
+	// gRPC permits one writer per stream. Release it before waiting for the ACK.
+	s.sendMu.Lock()
+	err := sendFrame(s.execution.Send, kind, id, correlation, body)
+	s.sendMu.Unlock()
+	if err != nil {
+		s.cancel()
 		return Reply{}, err
 	}
 	select {
 	case <-s.ctx.Done():
 		return Reply{}, s.ctx.Err()
-	case reply := <-s.replies:
-		if reply.Kind != "reply" || reply.Correlation != correlation {
-			return Reply{}, fmt.Errorf("invalid operation ACK")
-		}
+	case reply := <-replies:
 		return Reply{Status: int(reply.Status), Payload: reply.Payload}, nil
+	}
+}
+
+func (s *Session) readReplies() {
+	defer s.cancel()
+	for {
+		frame, err := s.execution.Recv()
+		if err != nil || frame.Kind != "reply" {
+			return
+		}
+		ch, ok := s.pending.LoadAndDelete(frame.Correlation)
+		if !ok {
+			return // Unknown or duplicate ACK invalidates the stream.
+		}
+		ch.(chan *wire.Frame) <- frame
 	}
 }
 

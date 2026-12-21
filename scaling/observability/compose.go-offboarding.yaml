@@ -1,0 +1,25 @@
+# Layer last. The .NET offboarding service is profile-gated and is not enabled
+# by the Go launcher; both runtimes must never claim this same definition.
+services:
+  go-processor:
+    build:
+      context: ../..
+      dockerfile: scaling/sample/offboarding/go/Dockerfile
+    restart: unless-stopped
+    deploy:
+      replicas: ${OBS_PROCESSORS:-4}
+    environment:
+      WFC_GO_ADDRESS: worker-lb:443
+      WFC_GO_TOKEN: "lab-worker-only-token-not-for-production-01"
+      WFC_GO_CA: /go-client/ca.crt
+      WFC_GO_CERT: /go-client/client.crt
+      WFC_GO_KEY: /go-client/client.key
+    volumes:
+      - ${WFC_CONNECTIVITY_CERT_DIR:?Run Go owner-recovery launcher}/go-client/ca.crt:/go-client/ca.crt:ro
+      - ${WFC_CONNECTIVITY_CERT_DIR:?Run Go owner-recovery launcher}/go-client/client.crt:/go-client/client.crt:ro
+      - ${WFC_CONNECTIVITY_CERT_DIR:?Run Go owner-recovery launcher}/go-client/client.key:/go-client/client.key:ro
+    networks: [workers]
+  k6-offboarding:
+    environment:
+      HUB_URL: http://hub-lb:5100
+      K6_OFFBOARD_WORKFLOW_SLOTS: "8"

@@ -17,17 +17,18 @@ import (
 
 // Config describes the public worker endpoint and one Hub namespace.
 type Config struct {
-	Address        string // Public mTLS endpoint as host:port, shared by gRPC and HTTPS.
-	Token          string
-	TLSConfig      *tls.Config
-	HubID          string
-	PartitionCount int // Must match the Hub's matching partition count.
-	Topology       *model.ProcessorTopology
-	TopologyKey    string
-	Logger         *log.Logger // Defaults to log.Default().
+	Address             string // Public mTLS endpoint as host:port, shared by gRPC and HTTPS.
+	Token               string
+	TLSConfig           *tls.Config
+	HubID               string
+	WorkflowConcurrency int
+	PartitionCount      int // Must match the Hub's matching partition count.
+	Topology            *model.ProcessorTopology
+	TopologyKey         string
+	Logger              *log.Logger // Defaults to log.Default().
 }
 
-// Worker publishes its handlers and processes one lease at a time across all configured lanes.
+// Worker publishes its handlers and limits outstanding grants and running tasks per lane.
 type Worker struct {
 	address     string
 	token       string
@@ -54,6 +55,12 @@ func NewWorker(cfg Config, activities []model.Activity, workflows []model.Workfl
 	r, err := newRegistry(cfg.HubID, cfg.PartitionCount, activities, workflows)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.WorkflowConcurrency < 0 || cfg.WorkflowConcurrency > 256 {
+		return nil, fmt.Errorf("workflow concurrency must be between 0 and 256")
+	}
+	if cfg.WorkflowConcurrency > 0 && len(workflows) > 0 {
+		r.registration.WorkflowSlots = cfg.WorkflowConcurrency
 	}
 	if cfg.Topology != nil {
 		topology := *cfg.Topology
@@ -96,8 +103,8 @@ func (w *Worker) Run(ctx context.Context) error {
 			break
 		}
 		w.log.Printf("reconnecting Go worker: %v", err)
-		if pending != nil {
-			w.awaitRetirement(ctx, *pending)
+		for _, grant := range pending {
+			w.awaitRetirement(ctx, grant)
 		}
 		if !pause(ctx, 500*time.Millisecond) {
 			break

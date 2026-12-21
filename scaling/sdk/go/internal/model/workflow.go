@@ -85,4 +85,5 @@ type WorkflowHistory struct {
 	EventType string   `json:"eventType"`
 	Scope     []string `json:"scope"`
 	Attempt   int      `json:"attempt"`
+	Payload   any      `json:"payload,omitempty"`
 }

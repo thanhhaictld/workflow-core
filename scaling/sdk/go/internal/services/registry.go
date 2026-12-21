@@ -86,7 +86,7 @@ func newRegistry(hubID string, partitions int, activities []model.Activity, work
 		})
 	}
 	if len(workflowLane.Workflows) > 0 {
-		r.registration.WorkflowSlots = 1
+		r.registration.WorkflowSlots = 8
 		r.registration.Capabilities = append(r.registration.Capabilities, workflowLane)
 	}
 	return r, nil
