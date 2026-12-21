@@ -423,5 +423,5 @@ For implementation details see [native workflow contracts](hub-native-fluent-run
 [task store](../src/WorkflowCore.Hub/HubTaskStore.cs),
 [matcher](../src/WorkflowCore.Hub.Gateway/HubCandidateAcquisition.cs),
 [multiplexed push](../src/WorkflowCore.Hub.Gateway/HubMultiplexedPush.cs),
-[processor credits](../src/WorkflowCore.RemoteExecution/HubPushProcessor.cs)
+[processor credits](../sdk/dotnet/src/WorkflowCore.RemoteExecution/HubPushProcessor.cs)
 and the [documentation index](README.md).

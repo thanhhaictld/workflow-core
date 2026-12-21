@@ -1,4 +1,4 @@
-name: Go remote activity worker experiment
+name: Go Hub worker SDK interoperability
 on:
   push:
     branches:
@@ -42,11 +42,11 @@ jobs:
           go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.5
           go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
           export PATH="$protoc_dir/bin:$(go env GOPATH)/bin:$PATH"
-          bash scaling/experiments/go-worker/generate.sh
-          git diff --exit-code -- scaling/experiments/go-worker/internal/clients/wire
+          bash scaling/sdk/go/generate.sh
+          git diff --exit-code -- scaling/sdk/go/internal/clients/wire
       - name: Test Go SDK and build demo worker
         run: |
-          cd scaling/experiments/go-worker
+          cd scaling/sdk/go
           go mod tidy -diff
           go test -race ./...
           CGO_ENABLED=0 go build -o /tmp/wfc-go-worker ./cmd/wfc-go-worker
@@ -67,7 +67,7 @@ jobs:
           /tmp/wfc-go-worker > artifacts/go-worker/worker.log 2>&1 &
           worker=$!
           trap 'kill "$worker" 2>/dev/null || true; wait "$worker" 2>/dev/null || true' EXIT
-          python3 scaling/experiments/go-worker/verify.py
+          python3 scaling/sdk/go/verify.py
           kill -0 "$worker"
           test "$(grep -c 'over gRPC' artifacts/go-worker/worker.log)" -eq 16
       - name: Execute mixed .NET and Go workflows with a network-isolated Go worker
@@ -83,10 +83,13 @@ jobs:
             -e WFC_GO_MIXED_WORKFLOW=true -e WFC_GO_REPLAY_COMPLETION=true \
             -e WFC_GO_PORTABLE_WORKFLOW=true alpine:3.22 /worker)
           trap 'docker logs "$worker" > artifacts/go-worker/mixed-worker.log 2>&1; docker rm -f "$worker" >/dev/null' EXIT
-          python3 scaling/experiments/go-worker/verify_mixed.py
+          python3 scaling/sdk/go/verify_mixed.py
+          token=$(sed -n 's/^WFC_HUB_AUTH_TOKEN=//p' scaling/observability/.env.example)
+          pwsh -NoProfile -File scaling/samples/multi-language/verify.ps1 \
+            -ApiUrl http://127.0.0.1:5110 -HubToken "$token"
           for attempt in {1..20}; do
             docker logs "$worker" > artifacts/go-worker/mixed-worker.log 2>&1
-            if test "$(grep -c 'replayed completion' artifacts/go-worker/mixed-worker.log || true)" -eq 3; then break; fi
+            if test "$(grep -c 'replayed completion' artifacts/go-worker/mixed-worker.log || true)" -eq 4; then break; fi
             sleep 1
           done
           python3 - <<'PY'
@@ -100,9 +103,9 @@ jobs:
           assert all(logs.count(f"completed {task} ") == 1 and
                      logs.count(f"replayed completion for {task}") == 1 for task in ids), logs
           PY
-          python3 scaling/experiments/go-worker/verify_portable.py "$worker"
+          python3 scaling/sdk/go/verify_portable.py "$worker"
       - name: Verify lease renewal, affinity and matching-owner failover
-        run: python3 scaling/experiments/go-worker/verify_affinity.py --project "$OWNER_PROJECT" --binary /tmp/wfc-go-worker
+        run: python3 scaling/sdk/go/verify_affinity.py --project "$OWNER_PROJECT" --binary /tmp/wfc-go-worker
       - name: Existing .NET workload regression
         run: make obs-test-light
       - uses: actions/upload-artifact@v4
