@@ -95,7 +95,8 @@ internal sealed class HubActivityMiddleware(HubNativeCatalog catalog,HubExecutio
             pointer=codec.Encode(pointer) };
         payload["__hubValues"]=codec.EncodeValue(HubTypedActivity.ReadValues(body,route.Inputs));
         session.Dispatches.Add(new(dispatchKey,pointer.Id,pointer.StepId,route.Registration.ActivityType,
-            route.Registration.Version,JsonSerializer.SerializeToElement(payload,HubNativeExecutor.JsonOptions)));
+            route.Registration.Version,JsonSerializer.SerializeToElement(payload,HubNativeExecutor.JsonOptions))
+            { Affinity = route.Placement(properties) });
         pointer.ExtensionAttributes["hubDispatchKey"]=dispatchKey;
         return Task.FromResult(ExecutionResult.WaitForEvent("__hub_typed_activity",dispatchKey,DateTime.UtcNow));
     }
@@ -227,7 +228,8 @@ public sealed class HubNativeExecutor(IServiceProvider services,HubNativeCatalog
                 });
                 payload["__hubValues"]=codec.EncodeValue(values);
                 session.Dispatches.Add(new(key,pointer.Id,pointer.StepId,route.Registration.ActivityType,route.Registration.Version,
-                    JsonSerializer.SerializeToElement(payload,JsonOptions),subscription.SubscribeAsOf>clock.UtcNow?subscription.SubscribeAsOf:null));
+                    JsonSerializer.SerializeToElement(payload,JsonOptions),subscription.SubscribeAsOf>clock.UtcNow?subscription.SubscribeAsOf:null)
+                    { Affinity = route.Placement(input) });
             }
             foreach(var pointer in workflow.ExecutionPointers.Where(p=>p.Status==PointerStatus.WaitingForEvent && !p.EventPublished))
             {
@@ -240,7 +242,10 @@ public sealed class HubNativeExecutor(IServiceProvider services,HubNativeCatalog
             var obsoleteDispatches = previousDispatches.Length == 0
                 ? [] : previousDispatches.Except(activeDispatches, StringComparer.Ordinal).ToArray();
             var timerPointer=workflow.ExecutionPointers.FirstOrDefault(p=>p.Active && p.SleepUntil?.Ticks==workflow.NextExecution);
-            return new HubNativeCommit(1,owner,lease.Epoch,runtime.Revision,lease.Id,codec.Encode(workflow),workflow.Status.ToString(),
+            // Protocol 2 prevents older Hubs silently dropping required placement.
+            var protocol = session.Dispatches.Any(d => d.Affinity?.HasExtendedPolicy == true) ? 3 :
+                session.Dispatches.Any(d => d.Affinity is not null) ? 2 : 1;
+            return new HubNativeCommit(protocol,owner,lease.Epoch,runtime.Revision,lease.Id,codec.Encode(workflow),workflow.Status.ToString(),
                 workflow.Status==WorkflowStatus.Runnable && workflow.NextExecution is long next && next<=clock.UtcNow.Ticks,
                 workflow.NextExecution is >0 ? new DateTime(workflow.NextExecution.Value,DateTimeKind.Utc):null,
                 consumed.ToArray(),subscriptions.ToArray(),session.Dispatches.Where(d=>activeDispatches.Contains(d.DispatchKey)).ToArray(),

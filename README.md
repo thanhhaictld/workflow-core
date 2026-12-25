@@ -15,6 +15,8 @@ https://github.com/danielgerlag/conductor
 
 ### Distributed Workflow Core (this fork)
 
+**New developers:** Start with the [Day 1–Day 2 development guide](scaling/docs/developer-guide.md) for the data model, scheduling, matching, admission, execution, debugging and first-change exercises.
+
 **Golden distributed architecture:** [Distributed gRPC connectivity, fenced
 candidate matching and direct continuation](scaling/docs/golden-state.md).
 Start the complete local lab with `make obs-setup` and `make ups-4`

@@ -85,7 +85,10 @@ internal sealed class HubPushProcessor(
         // A rescheduled worker has no prior files, identity, or grant ledger.
         // Only this live process needs to track its outstanding execution budget.
         var registration = new HubPushProcessorRegistration(Guid.NewGuid(), options.MatchingPartitions,
-            options.ActivityConcurrency, options.WorkflowConcurrency, capabilities);
+            options.ActivityConcurrency, options.WorkflowConcurrency, capabilities)
+        {
+            Topology = options.Topology
+        };
         var routes = capabilities.SelectMany(c => Enumerable.Range(0, options.MatchingPartitions)
             .Select(partition => new Route(c, partition))).ToArray();
         if(_distributed&&!_grpcEnabled)throw new InvalidOperationException("Distributed connectivity requires gRPC");
@@ -252,8 +255,11 @@ internal sealed class HubPushProcessor(
                 return;
             }
             using var timeout = Deadline(ct);
-            using var response = await client.Http.PostAsJsonAsync(
-                new Uri(connection.Target, Prefix + "sessions"), registration, timeout.Token);
+            using var registrationRequest = new HttpRequestMessage(HttpMethod.Post,
+                new Uri(connection.Target, Prefix + "sessions")) { Content = JsonContent.Create(registration) };
+            if (!string.IsNullOrEmpty(options.TopologyCredential))
+                registrationRequest.Headers.Add("X-WFC-Processor-Topology-Key", options.TopologyCredential);
+            using var response = await client.Http.SendAsync(registrationRequest, timeout.Token);
             response.EnsureSuccessStatusCode();
             session = await response.Content.ReadFromJsonAsync<HubPushOwnerSession>(timeout.Token)
                 ?? throw new InvalidDataException("Missing processor push session");

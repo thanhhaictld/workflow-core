@@ -27,3 +27,7 @@ CairoSVG requires Cairo on some local platforms. The generated golden topology a
 The [golden runtime CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47668157066) is separate from documentation deployment. Keep current guides aligned with the validated branch and canonical profile. Preserve historical reports in scaling/docs and link them from the engineering archive.
 
 [Architecture](../architecture/index.md) · [Configuration](../reference/configuration.md)
+
+## Navigation governance
+
+Keep one primary sidebar organized by audience. Preserve historical page paths and use cross-links instead of duplicating content. Label compatibility and planned features explicitly. See the [contributor guide](../contributing/index.md).

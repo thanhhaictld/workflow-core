@@ -1,0 +1,36 @@
+name: Documentation validation
+
+on:
+  pull_request:
+    branches: [master, 'thanhhaictld/hub-memory-candidates-luna', 'experiment/distributed-connectivity']
+    paths:
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - 'scripts/check_docs_site.py'
+      - 'scripts/check_mermaid_output.py'
+      - 'scripts/render_architecture_png.py'
+      - '.github/actions/build-docs/**'
+      - '.github/workflows/docs-pages.yml'
+      - '.github/workflows/docs-validate.yml'
+  push:
+    branches: ['experiment/distributed-connectivity']
+    paths:
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - 'scripts/check_docs_site.py'
+      - 'scripts/check_mermaid_output.py'
+      - 'scripts/render_architecture_png.py'
+      - '.github/actions/build-docs/**'
+      - '.github/workflows/docs-pages.yml'
+      - '.github/workflows/docs-validate.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build MkDocs site
+        uses: ./.github/actions/build-docs

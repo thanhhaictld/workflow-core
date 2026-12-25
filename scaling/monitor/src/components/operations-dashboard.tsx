@@ -11,6 +11,7 @@ import { Badge, Button, Card, CardHeader, EmptyState, Select, cn } from "./ui";
 import type { OperationsResponse, OperationsSnapshot, OperationsWindow } from "@/lib/operations";
 import { formatAge, formatCount, partitionSkew } from "@/lib/operations";
 import { countScale } from "@/lib/count-scale";
+import { AffinityDiagnostics } from "./affinity-diagnostics";
 
 const sections = [
   { id: "overview", title: "Overview", icon: BarChart3 },
@@ -346,6 +347,7 @@ export function OperationsDashboard() {
         </div>
       </>}
       {section === "workers" && <>
+        <AffinityDiagnostics />
         <div className="grid gap-3 sm:grid-cols-3">
           <Kpi label="Active lease owners" value={data.workers.length} caption="Only workers with in-flight tasks" />
           <Kpi label="Tasks in flight" value={tasks!.leased} caption="Active leases across the Hub" />

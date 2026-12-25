@@ -21,3 +21,7 @@ Checkpoint: 100/100 workflows complete with the durable audit, and the gRPC/dire
 Checkpoint: explain durable fencing, reproduce the golden benchmark and use evidence to decide whether a change is an improvement.
 
 Next: [deployment](operations/deployment.md), [configuration](reference/configuration.md), [troubleshooting](reference/troubleshooting.md) and the [engineering archive](reference/engineering-archive.md).
+
+## Optional lab on master / SSE
+
+Run the [processor affinity lab](tutorials/processor-affinity.md) to compare required placement with preferred fallback after a processor failure.

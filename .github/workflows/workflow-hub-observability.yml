@@ -43,6 +43,9 @@ jobs:
           assert "workflow_hub_candidate_reservations" in metrics
           assert "workflow_hub_worker_inflight" in metrics
           assert "workflow_hub_candidate_capacity_fallbacks_total" in metrics
+          assert "workflow_hub_affinity_candidate_checks_total" in metrics
+          assert "workflow_hub_affinity_candidate_admissions_total" in metrics
+          assert "workflow_hub_affinity_topology_registrations_total" in metrics
           print("PASS: primary matcher, worker occupancy and fallback panels")
           PY
           docker compose -f "$COMPOSE" -f "$HA" -f "$SHARDS" --env-file "$ENVFILE" config --quiet
@@ -103,6 +106,14 @@ jobs:
           curl --fail-with-body -fsS \
             'http://127.0.0.1:9090/api/v1/query?query=up' > /tmp/otel-targets.json
           jq -e '.status == "success" and (.data.result | length) > 0' /tmp/otel-targets.json
+          curl --fail-with-body -fsS http://127.0.0.1:3002/api/hub-affinity > /tmp/otel-affinity.json
+          jq -e '.scope=="hub-process" and (.sessions.verified|type)=="number" and (.sessions.unverified|type)=="number" and (.counters.unverifiedRegistrations|type)=="number"' /tmp/otel-affinity.json
+          for i in {1..30}; do
+            curl -fsS --get 'http://127.0.0.1:9090/api/v1/query' --data-urlencode 'query=sum(workflow_hub_affinity_topology_registrations_total{outcome="unverified"})' > /tmp/otel-affinity-metrics.json
+            if jq -e '.status=="success" and (.data.result|length)>0 and ((.data.result[0].value[1]|tonumber)>0)' /tmp/otel-affinity-metrics.json; then break; fi
+            sleep 2
+          done
+          jq -e '.status=="success" and (.data.result|length)>0 and ((.data.result[0].value[1]|tonumber)>0)' /tmp/otel-affinity-metrics.json
           echo 'PASS: candidate owner sessions, PostgreSQL-backed Hub and Prometheus scrape targets'
 
       - name: Print service diagnostics on failure

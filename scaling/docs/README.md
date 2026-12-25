@@ -2,6 +2,9 @@
 
 ## Start here — primary architecture
 
+New to the codebase? Follow the [Day 1–Day 2 development guide](developer-guide.md) for a source-linked walkthrough of runtime boundaries and a local lab. It is grounded in master and calls out migration and policy differences from older documents.
+
+
 **[Golden state](golden-state.md)** records the selected configuration,
 run commands and verified evidence. [Current runtime](current-runtime.md)
 describes distributed gRPC connectivity, owner-fenced candidate matching and

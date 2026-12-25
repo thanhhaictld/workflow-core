@@ -1,0 +1,98 @@
+name: Hub Processor Affinity Performance
+
+on:
+  pull_request:
+    paths:
+      - 'scaling/src/WorkflowCore.Hub/**'
+      - 'scaling/src/WorkflowCore.Hub.Gateway/**'
+      - 'scaling/src/WorkflowCore.RemoteExecution/**'
+      - 'scaling/sample/onboarding/WorkflowCore.Provisioner.Host/**'
+      - 'scaling/benchmarks/hub-affinity-abba.py'
+      - 'scaling/sql/**'
+      - '.github/workflows/workflow-hub-affinity-performance.yml'
+  workflow_dispatch:
+    inputs:
+      processors:
+        description: Number of processor processes per arm
+        type: choice
+        options: ['4', '16']
+        default: '4'
+      workflows:
+        description: Completed workflows per arm
+        type: choice
+        options: ['1000', '16000']
+        default: '1000'
+
+permissions:
+  contents: read
+
+jobs:
+  paired-affinity-performance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: workflow
+          POSTGRES_PASSWORD: workflow_dev_only
+          POSTGRES_DB: workflow
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U workflow -d workflow"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Checkout pinned pre-affinity baseline
+        uses: actions/checkout@v4
+        with:
+          ref: 489c92f19e9fc56196482eeda162dce8ec017569
+          path: .affinity-baseline
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install PostgreSQL client
+        run: |
+          if ! command -v psql >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y postgresql-client
+          fi
+      - name: Build both Release runtimes
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build .affinity-baseline/scaling/WorkflowCore.Scaling.slnx -c Release
+          dotnet build scaling/WorkflowCore.Scaling.slnx -c Release
+      - name: Compare durable throughput and latency on a single runner
+        env:
+          PROCESSORS: ${{ inputs.processors || '4' }}
+          WORKFLOWS: ${{ inputs.workflows || '1000' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT=scaling/benchmarks/results/affinity-abba
+          mkdir -p "$OUT"
+          (nproc; free -h; dotnet --info; docker version) > "$OUT/runner.txt"
+          python3 scaling/benchmarks/hub-affinity-abba.py \
+            --baseline .affinity-baseline --candidate . --output "$OUT" \
+            --count "$WORKFLOWS" --processors "$PROCESSORS"
+      - name: Publish benchmark summary
+        if: always()
+        shell: bash
+        run: |
+          OUT=scaling/benchmarks/results/affinity-abba
+          if test -f "$OUT/report.md"; then cat "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Upload raw per-arm evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: processor-affinity-performance
+          path: scaling/benchmarks/results/affinity-abba/
+          if-no-files-found: warn
+          retention-days: 14
