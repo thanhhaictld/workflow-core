@@ -1,6 +1,6 @@
 # Learn the golden distributed runtime in two days
 
-Use `experiment/distributed-connectivity` for the Day 1 and Day 2 tutorials.
+Follow the golden branch throughout. The legacy SSE/owner-directed labs are comparison controls, not prerequisites.
 
 ## Day 1 — Run and understand a real workflow
 

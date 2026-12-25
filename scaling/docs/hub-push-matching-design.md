@@ -88,7 +88,7 @@ partitions; otherwise it uses adaptive claims and SSE readiness hints. The
 long-poll response carries the lease. PostgreSQL `LISTEN/NOTIFY` and periodic
 scans recover missed hints. Matching ownership is separately leased and fenced
 in PostgreSQL. See the [current runtime guide](current-runtime.md),
-[worker loop](../src/WorkflowCore.RemoteExecution/HubRuntimeWorkers.cs) and
+[worker loop](../sdk/dotnet/src/WorkflowCore.RemoteExecution/HubRuntimeWorkers.cs) and
 [matching ownership](../src/WorkflowCore.Hub.Gateway/HubMatchingOwnership.cs).
 
 The event-gated experiment was motivated by high empty-call counts. Later

@@ -17,8 +17,11 @@ https://github.com/danielgerlag/conductor
 
 **New developers:** Start with the [Day 1–Day 2 development guide](scaling/docs/developer-guide.md) for the data model, scheduling, matching, admission, execution, debugging and first-change exercises.
 
-**Primary distributed architecture:** [Hub-native candidate matching and fenced
-SSE task delivery](scaling/docs/current-runtime.md).
+**Golden distributed architecture:** [Distributed gRPC connectivity, fenced
+candidate matching and direct continuation](scaling/docs/golden-state.md).
+Start the complete local lab with `make obs-setup` and `make ups-4`
+(or `make ups-16` for sixteen processors). See the
+[current runtime guide](scaling/docs/current-runtime.md).
 
 The Hub owns transient, partition-scoped worker matching; PostgreSQL remains
 authoritative for task leases, concurrency permits, FIFO, workflow history and

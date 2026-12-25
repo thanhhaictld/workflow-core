@@ -34,3 +34,19 @@ public sealed record HubPushGrantRecovery(HubPushOwnerSession Session, HubPushGr
     [JsonIgnore]
     public string LeaseOwner => FormattableString.Invariant($"push:{Session.SessionId:N}:{Grant.Sequence}");
 }
+
+// Experimental, one-shot reservation scoped to an already leased activity.
+public sealed record HubDirectContinuationRequest(Guid ReservationId, HubPushGrantRecovery ActivityGrant)
+{
+    [JsonIgnore] public string LeaseOwner => $"direct:{ReservationId:N}";
+}
+public sealed record HubDirectCompletionAck(HubLeasedTask? Continuation,bool DefinitiveNoLease);
+public sealed record HubDirectContinuationRetirement(Guid ActivityId,long ActivityEpoch,string ActivityOwner,Guid ReservationId);
+public sealed record HubDirectContinuationAuthorization(HubDirectContinuationRequest Request,
+    HubMatchingPartitionLease Owner,int PartitionCount,HubWorkflowCapability[] Capabilities);
+
+// Public topology deliberately contains no routable private owner address.
+public sealed record HubConnectivityRoute(string HubId,int Partition,long OwnerEpoch,
+    DateTime LeaseUntil,HubPushOwnerSession Session);
+public sealed record HubLogicalGrantBatch(HubPushOwnerSession Session,HubPushGrant[] Grants);
+public sealed record HubPeerElection(string HubId,int Partition);

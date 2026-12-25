@@ -1,16 +1,19 @@
 # CI contract: primary Hub runtime
 
-This repository has **one supported distributed-runtime design**:
-partition-owned in-memory candidate matching, bounded PostgreSQL-fenced
-lease admission and SSE push delivery. See [current runtime](current-runtime.md).
+The selected golden state is distributed gRPC connectivity, bounded
+partition-owned candidate matching, PostgreSQL-fenced admission and direct
+continuation. See [golden state](golden-state.md).
+CI run 47653601267 passed all nine jobs. Older SSE gates remain regression
+controls, not the current golden transport.
 
 ## Continuous gates
 
 | GitHub Actions file | Role |
 | --- | --- |
+| `distributed-connectivity-experiment.yml` | Primary golden gate: Make/PowerShell defaults, 4/16 processors, network isolation, mTLS, local/remote admission, direct continuation and six lifecycle faults |
 | `distributed-runtime.yml` | Compile .NET / PostgreSQL runtime, integration tests, Next.js monitor and 1,000 native workflow end-to-end |
 | `workflow-hub-candidate-sse-failover.yml` | Crash owner before claim, after COMMIT before send and during execution; assert fencing, no duplicates, credit cleanup and recovery |
-| `workflow-hub-sse-push-e2e.yml` | Two Hubs / four matching partitions, eight workers, both routed workflow types and post-crash worker reuse using the **primary** SSE transport |
+| `workflow-hub-sse-push-e2e.yml` | Two Hubs / four matching partitions, eight workers, both routed workflow types and post-crash worker reuse using the owner-directed SSE control |
 | `workflow-hub-observability.yml` | Candidate registry Prometheus metrics, Grafana, Next.js live proxy and SSE worker registrations |
 
 The upstream `dotnet.yml` validates legacy Workflow Core libraries on

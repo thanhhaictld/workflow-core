@@ -10,7 +10,7 @@ adds isolated PostgreSQL tests through `pwsh -NoProfile -File scripts/owner-reco
 
 This is an optional, private local stack for independently hosted C# workflow processors and activity provisioners.
 The generic Hub includes an embedded durable timer scheduler. The combined Provisioner runs native `IWorkflow<T>` workflows and typed activities
-over REST/SSE. See [native runtime contracts](../docs/hub-native-fluent-runtime.md).
+over distributed gRPC and restricted HTTPS in the golden profile; raw Compose remains an owner-directed compatibility lab. See [native runtime contracts](../docs/hub-native-fluent-runtime.md).
 Workflow code lives in a separate assembly so host policy edits do not alter its
 implementation fingerprint. The onboarding host registers v3 and v4 definitions; the default workload uses v3.
 Existing v1/v2 data is retained and unfinished old runs require hosts registering
@@ -65,8 +65,7 @@ stack if it is still running (set `WFC_OBSERVABILITY_PROJECT` to
 `workflow-hub-observability` for that command). Back up and migrate any data
 you need separately.
 
-The primary startup command is `make ups-16`. It starts the owner-recovery Compose
-stack with 16 processor containers, two Hubs and four matching shards. It builds
+The primary startup commands are `make ups-4` and `make ups-16`. They start the same [golden state](../docs/golden-state.md) with four or sixteen processors, two Hubs, four matching shards, distributed gRPC, mTLS and direct continuation. It builds
 the application images, applies forward migrations, and waits for services and
 policy definitions. The project name and existing volumes are shared with the
 owner-recovery commands; shutdown retains volumes.
@@ -74,18 +73,19 @@ owner-recovery commands; shutdown retains volumes.
 ~~~powershell
 make obs-setup                      # create .env only when missing
 # Edit scaling/observability/.env to set a local token and database password.
-make ups-16                         # primary startup, golden 16-processor preset
+make ups-4                          # golden four-processor preset
+# make ups-16                       # same profile, sixteen processors
 make obs-config                     # inspect resolved Compose settings
 make obs-ps
 make obs-logs
-make obs-test-4k                    # 4,000 workflows / 100 VUs + durable audit
-make obs-test                       # 16,000 workflows / 200 VUs / 1,800 seconds
+make obs-test-4k OBS_PROCESSOR_COUNT=4 # 4,000 workflows / 100 VUs + durable audit
+make obs-test OBS_PROCESSOR_COUNT=4   # 16,000 workflows / 200 VUs / 1,800 seconds
 make obs-matcher-failover
 make obs-down                       # stop containers; retain named volumes
 make obs-clean                      # stop the same stack and delete its volumes
 ~~~
 
-The Make targets include `help`, `ups-16`, `obs-setup`, `obs-config`,
+The Make targets include `help`, `ups-4`, `ups-16`, `obs-setup`, `obs-config`,
 `obs-ps`, `obs-logs`, `obs-down`, `obs-clean`, `obs-test-4k`, `obs-test`, and
 `obs-matcher-failover`. `obs-clean` removes the Compose volumes for both the
 runtime project and its owner-test project, including persisted PostgreSQL data.
@@ -108,10 +108,9 @@ precedence when both are enabled. Neither requires the removed single rotating
 long-poll worker mode. Existing indexes and data are retained; migrations are
 forward-only.
 
-Make exports the golden flags for its short commands, overriding `.env` values;
-explicit Make assignments can override them for a run. `OBS_ENV_FILE` and
+Make and the PowerShell owner-recovery launcher load [golden.mk](golden.mk), overriding `.env` tuning defaults; explicit environment or Make assignments can override them for a run. Set `OBS_PROCESSOR_COUNT=4` on obs-* commands to inspect the four-worker model. Lab worker ingress is `https://localhost:5443`; certificates are generated automatically with OpenSSL. `OBS_ENV_FILE` and
 `OBS_COMPOSE_FILE` select alternate files. Use `make obs-config` to review the
-resolved configuration. No Make target removes volumes.
+resolved configuration. Only the explicitly destructive `obs-clean` removes volumes.
 
 For benchmarking, start the stack with `make ups-16 WORKFLOW_HUB_QUERIES_ENABLED=false`
 or set the flag to `false` in the observability `.env`. The Next.js Operations

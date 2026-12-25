@@ -1,6 +1,6 @@
 # Publish and maintain the golden documentation
 
-The GitHub Pages website uses MkDocs Material. The unified sidebar organizes content by audience rather than runtime; the Distributed Hub guides describe the validated runtime on `experiment/distributed-connectivity`; the original engine reference documents upstream embedded Workflow Core. The publishing branch is master. Separately qualified master-only features such as [processor affinity](../architecture/processor-affinity.md) are explicitly labelled rather than presented as golden gRPC capabilities. A docs-only merge does not promote runtime code.
+The GitHub Pages website uses MkDocs Material. The Distributed Hub track describes the validated runtime on `experiment/distributed-connectivity`; the original engine track documents upstream embedded Workflow Core. The publishing branch is master. A docs-only merge does not promote runtime code.
 
 ## Build and preview
 
@@ -20,8 +20,8 @@ CairoSVG requires Cairo on some local platforms. The generated golden topology a
 ## Publish
 
 1. Set repository Settings → Pages → Source to GitHub Actions.
-2. Open a documentation PR to `master`. The **Documentation validation** workflow builds the site, checks navigation and links, and verifies PNG and Mermaid output.
-3. Merge after the required checks pass. The **Documentation (GitHub Pages)** workflow builds and deploys on pushes to `master` that affect the docs. To publish manually, select `master` when dispatching the workflow.
+2. Open a documentation PR to master. The docs workflow builds, checks navigation and links, verifies the actual PNG references and the remaining Mermaid control.
+3. Merge only after required checks. The master push runs the build and deploy jobs.
 4. Confirm the deployment succeeded, then open [the published site](https://thanhhaictld.github.io/workflow-core/).
 
 The [golden runtime CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47668157066) is separate from documentation deployment. Keep current guides aligned with the validated branch and canonical profile. Preserve historical reports in scaling/docs and link them from the engineering archive.
@@ -30,4 +30,4 @@ The [golden runtime CI](https://github.com/thanhhaictld/workflow-core/actions/ru
 
 ## Navigation governance
 
-Keep one primary sidebar: Getting Started, Application Development, Workflow Reference, Deployment & Operations, Architecture & Internals, and Contributing. Do not re-enable top-level navigation tabs or automatically expanded navigation sections. Keep historical page paths and use cross-links instead of duplicating content. Label compatibility and planned features explicitly. See the [contributor guide](../contributing/index.md).
+Keep one primary sidebar organized by audience. Preserve historical page paths and use cross-links instead of duplicating content. Label compatibility and planned features explicitly. See the [contributor guide](../contributing/index.md).

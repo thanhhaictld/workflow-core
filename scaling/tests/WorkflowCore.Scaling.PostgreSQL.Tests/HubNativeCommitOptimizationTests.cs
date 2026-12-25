@@ -25,7 +25,9 @@ public sealed class HubNativeCommitOptimizationTests
         var lease=Assert.Single(await tasks.ClaimAsync("workflow-worker",[hub],
             [new(hub,"__native_workflow__",1)],1,TimeSpan.FromSeconds(30),default));
 
-        await using var listener=new NpgsqlConnection(database);
+        // A pooled session can still have notifications queued from an earlier LISTEN.
+        var listenerSettings = new NpgsqlConnectionStringBuilder(database) { Pooling = false };
+        await using var listener = new NpgsqlConnection(listenerSettings.ConnectionString);
         await listener.OpenAsync();
         var notifications=new List<NpgsqlNotificationEventArgs>();
         listener.Notification+=(_,notification)=>notifications.Add(notification);
@@ -39,10 +41,14 @@ public sealed class HubNativeCommitOptimizationTests
         var commit=new HubNativeCommit(1,"workflow-worker",lease.Epoch,0,lease.Id,
             JsonSerializer.SerializeToElement(new{}),"Runnable",false,null,[],[],[dispatch,immediate],[]);
         Assert.NotNull(await native.CommitWithRoutingAsync(id,commit,default));
-        using(var timeout=new CancellationTokenSource(TimeSpan.FromMilliseconds(300)))
+        using (var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(300)))
         {
-            try { await listener.WaitAsync(timeout.Token); }
-            catch(OperationCanceledException) { }
+            try
+            {
+                while (!timeout.IsCancellationRequested)
+                    await listener.WaitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested) { }
         }
         // The signal no longer contains task types. Exactly one notification
         // proves that the immediate dispatch woke the bucket, while the

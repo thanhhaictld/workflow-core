@@ -2,6 +2,8 @@
 using System.Linq;
 using System.Linq.Expressions;
 using WorkflowCore.Interface;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace WorkflowCore.Models
 {
@@ -59,6 +61,15 @@ namespace WorkflowCore.Models
                 defaultAssign.Compile().DynamicInvoke(targetObject);
                 return;
             }
+
+            // A portable event/activity payload can be a JSON tree. The local
+            // mapping supplies the target type; the payload cannot choose it.
+            if (resolvedValue is JToken token && !_target.ReturnType.IsInstanceOfType(token))
+                resolvedValue = token.ToObject(_target.ReturnType, JsonSerializer.Create(new JsonSerializerSettings
+                {
+                    TypeNameHandling = TypeNameHandling.None,
+                    MetadataPropertyHandling = MetadataPropertyHandling.Ignore
+                }));
 
             var valueExpr = Expression.Convert(Expression.Constant(resolvedValue), _target.ReturnType);
             var assign = Expression.Lambda(Expression.Assign(_target.Body, valueExpr), _target.Parameters.Single());

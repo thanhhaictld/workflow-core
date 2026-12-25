@@ -1,8 +1,18 @@
 name: Documentation (GitHub Pages)
 
 on:
+  pull_request:
+    branches: [master, 'thanhhaictld/hub-memory-candidates-luna', 'experiment/distributed-connectivity']
+    paths:
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - 'scripts/check_docs_site.py'
+      - 'scripts/check_mermaid_output.py'
+      - 'scripts/render_architecture_png.py'
+      - '.github/actions/build-docs/**'
+      - '.github/workflows/docs-pages.yml'
   push:
-    branches: [master]
+    branches: [master, 'experiment/distributed-connectivity']
     paths:
       - 'docs/**'
       - 'mkdocs.yml'

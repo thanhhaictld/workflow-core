@@ -13,6 +13,7 @@ namespace WorkflowCore.Hub.Gateway;
 public static class HubGatewayEndpoints
 {
     private static long _pullClaims, _pullEmptyClaims, _pullFailedClaims;
+    private static int _directFaultWindowUsed;
 
     private static readonly JsonSerializerOptions RegistrationJson = new(JsonSerializerDefaults.Web);
     private static readonly HashSet<string> ActivityRegistrationFields = new(StringComparer.OrdinalIgnoreCase)
@@ -33,6 +34,9 @@ public static class HubGatewayEndpoints
         services.AddSingleton<HubTaskMatcher>();
         services.AddSingleton<HubPushSessions>();
         services.AddSingleton<HubMultiplexedPush>();
+        services.AddSingleton<HubConnectivityRouter>();
+        if(HubConnectivityRouter.Enabled)
+            services.AddHostedService(sp=>sp.GetRequiredService<HubConnectivityRouter>());
         // Generic infrastructure only: all business metadata is published
         // by independent processor/provisioner hosts through authenticated REST.
         // The empty in-memory registries retain the pre-existing inline-chain
@@ -76,9 +80,12 @@ public static class HubGatewayEndpoints
             var authorization = context.HttpContext.Request.Headers.Authorization.ToString();
             var candidate = authorization.StartsWith("Bearer ", StringComparison.Ordinal)
                 ? authorization["Bearer ".Length..] : "";
-            var expectedBytes = Encoding.UTF8.GetBytes(token);
+            var publicWorkerListener = HubConnectivityRouter.Enabled && context.HttpContext.Connection.LocalPort == 5102;
+            var expectedToken = publicWorkerListener
+                ? Environment.GetEnvironmentVariable("WFC_HUB_WORKER_TOKEN") ?? "" : token;
+            var expectedBytes = Encoding.UTF8.GetBytes(expectedToken);
             var actualBytes = Encoding.UTF8.GetBytes(candidate);
-            if (actualBytes.Length != expectedBytes.Length ||
+            if (expectedBytes.Length<24 || actualBytes.Length != expectedBytes.Length ||
                 !CryptographicOperations.FixedTimeEquals(actualBytes, expectedBytes))
                 return Results.Unauthorized();
             return await next(context);
@@ -95,7 +102,7 @@ public static class HubGatewayEndpoints
                         ? mode.GetString() : "remote",
                     Metadata=d.Metadata,
                     Steps=d.Metadata.TryGetProperty("steps",out var steps)
-                        ? steps : default(System.Text.Json.JsonElement)
+                        ? steps : (JsonElement?)null
                 })));
         });
         routes.MapPost("/definitions", async (HubDefinitionRegistration definition,
@@ -171,22 +178,7 @@ public static class HubGatewayEndpoints
             var runtime = await native.GetRuntimeAsync(id,ct);
             return runtime is null ? Results.NotFound() : Results.Ok(runtime);
         });
-        routes.MapPost("/workflows/{id:guid}/native-commits", async (Guid id, HubNativeCommit request,
-            HubNativeWorkflowStore native, HubReadinessBroadcaster readiness,
-            HubCandidateAcquisition candidate, CancellationToken ct) =>
-        {
-            try
-            {
-                var outcome = await native.CommitWithRoutingAsync(id,request,ct);
-                if(outcome is null)return Results.Conflict(new{error="Stale native lease or revision"});
-                candidate.ReleaseCompletedLease(request.TaskId,request.Epoch);
-                readiness.PublishFallback(outcome.HubId);
-                return Results.Ok(outcome.Result);
-            }
-            catch(ArgumentException ex){return Results.BadRequest(new{error=ex.Message});}
-            catch(KeyNotFoundException ex){return Results.NotFound(new{error=ex.Message});}
-            catch(InvalidOperationException ex){return Results.Conflict(new{error=ex.Message});}
-        });
+        routes.MapPost("/workflows/{id:guid}/native-commits", CommitNativeAsync);
         routes.MapPost("/hubs/{hub}/events", async (string hub, HubNativeEvent request,
             HubNativeWorkflowStore native, HubReadinessBroadcaster readiness, CancellationToken ct) =>
         {
@@ -579,64 +571,12 @@ public static class HubGatewayEndpoints
                 TimeSpan.FromSeconds(45), ct)
                 ? Results.NoContent() : Results.Conflict(new { error = "Lease was lost" }));
 
-        routes.MapPost("/tasks/{id:guid}/complete", async (
-            Guid id, HubTaskResultRequest request, HubTaskStore store,
-            HubWorkflowStore workflows, HubRemoteWorkflowStore remote, HubNativeWorkflowStore native,
-            HubReadinessBroadcaster readiness, HubCandidateAcquisition candidate, CancellationToken ct) =>
+        routes.MapPost("/tasks/{id:guid}/complete", CompleteTaskAsync);
+
+        routes.MapPost("/tasks/direct-continuation/retired",async (HubDirectContinuationRetirement request,HubNativeWorkflowStore native,CancellationToken ct)=>
         {
-            if (request.Result.ValueKind is JsonValueKind.Undefined or
-                JsonValueKind.Null || request.Result.GetRawText().Length > 65536)
-                return Results.BadRequest(new { error = "Invalid activity result" });
-            using var completionSpan = HubTelemetry.Traces.StartActivity("hub.gateway.activity.complete");
-            var routingStarted = Stopwatch.GetTimestamp();
-            // Keep the legacy classification as an A/B control for the p95 experiment.
-            var fastPath = Environment.GetEnvironmentVariable("WFC_HUB_COMPLETION_FAST_PATH_ENABLED")
-                is not ("0" or "false" or "False");
-            HubCompletionRoute? route;
-            if (fastPath)
-            {
-                route = await store.GetCompletionRouteAsync(id, ct);
-            }
-            else
-            {
-                var remoteActivity = await remote.IsRemoteActivityAsync(id, ct);
-                var managed = !remoteActivity && await store.IsManagedWorkflowStepAsync(id, ct);
-                var nativeActivity = await native.IsActivityAsync(id, ct);
-                var kind = nativeActivity ? HubCompletionKind.Native
-                    : remoteActivity ? HubCompletionKind.Remote
-                    : managed ? HubCompletionKind.Managed : HubCompletionKind.Standalone;
-                route = new HubCompletionRoute(string.Empty, kind);
-            }
-            completionSpan?.AddEvent(new ActivityEvent("completion.route.resolved",
-                tags: new ActivityTagsCollection {
-                    { "elapsed.seconds", Stopwatch.GetElapsedTime(routingStarted).TotalSeconds },
-                    { "route.kind", route?.Kind.ToString() ?? "NotFound" },
-                    { "route.optimized", fastPath } }));
-            if (route is null)
-                return Results.Conflict(new { error = "Task is stale or lease expired" });
-            var done = route.Kind switch
-            {
-                HubCompletionKind.Native => await native.CompleteActivityAsync(
-                    id, request.WorkerId, request.Epoch, request.Result, ct),
-                HubCompletionKind.Remote => await remote.CompleteActivityAsync(
-                    id, request.WorkerId, request.Epoch, request.Result.GetRawText(), ct),
-                HubCompletionKind.Managed => await workflows.CompleteAsync(
-                    id, request.WorkerId, request.Epoch, request.Result.GetRawText(), ct),
-                _ => await store.CompleteAsync(
-                    id, request.WorkerId, request.Epoch, request.Result.GetRawText(), ct)
-            };
-            if (done)
-            {
-                candidate.ReleaseCompletedLease(id, request.Epoch);
-                if (fastPath) readiness.PublishFallback(route.HubId);
-                else
-                {
-                    var task = await store.GetAsync(id, ct);
-                    if (task is not null) readiness.PublishFallback(task.HubId);
-                }
-            }
-            return done ? Results.NoContent() :
-                Results.Conflict(new { error = "Task is stale or lease expired" });
+            try {return Results.Ok(await native.IsDirectContinuationRetiredAsync(request,ct));}
+            catch(ArgumentException){return Results.BadRequest();}
         });
 
         routes.MapPost("/tasks/{id:guid}/fail", async (
@@ -693,4 +633,105 @@ public static class HubGatewayEndpoints
         return app;
     }
 
+
+    internal static async Task<IResult> CommitNativeAsync(Guid id, HubNativeCommit request,
+            HubNativeWorkflowStore native, HubReadinessBroadcaster readiness,
+            HubCandidateAcquisition candidate, CancellationToken ct)        {
+            try
+            {
+                var outcome = await native.CommitWithRoutingAsync(id,request,ct);
+                if(outcome is null)return Results.Conflict(new{error="Stale native lease or revision"});
+                candidate.ReleaseCompletedLease(request.TaskId,request.Epoch);
+                readiness.PublishFallback(outcome.HubId);
+                return Results.Ok(outcome.Result);
+            }
+            catch(ArgumentException ex){return Results.BadRequest(new{error=ex.Message});}
+            catch(KeyNotFoundException ex){return Results.NotFound(new{error=ex.Message});}
+            catch(InvalidOperationException ex){return Results.Conflict(new{error=ex.Message});}
+        }
+
+    internal static async Task<IResult> CompleteTaskAsync(
+            Guid id, HubTaskResultRequest request, HubTaskStore store,
+            HubWorkflowStore workflows, HubRemoteWorkflowStore remote, HubNativeWorkflowStore native,
+            HubReadinessBroadcaster readiness, HubCandidateAcquisition candidate, HubMultiplexedPush push, CancellationToken ct)        {
+            if (request.Result.ValueKind is JsonValueKind.Undefined or
+                JsonValueKind.Null || request.Result.GetRawText().Length > 65536)
+                return Results.BadRequest(new { error = "Invalid activity result" });
+            using var completionSpan = HubTelemetry.Traces.StartActivity("hub.gateway.activity.complete");
+            var routingStarted = Stopwatch.GetTimestamp();
+            // Keep the legacy classification as an A/B control for the p95 experiment.
+            var fastPath = Environment.GetEnvironmentVariable("WFC_HUB_COMPLETION_FAST_PATH_ENABLED")
+                is not ("0" or "false" or "False");
+            HubCompletionRoute? route;
+            if (fastPath)
+            {
+                route = await store.GetCompletionRouteAsync(id, ct);
+            }
+            else
+            {
+                var remoteActivity = await remote.IsRemoteActivityAsync(id, ct);
+                var managed = !remoteActivity && await store.IsManagedWorkflowStepAsync(id, ct);
+                var nativeActivity = await native.IsActivityAsync(id, ct);
+                var kind = nativeActivity ? HubCompletionKind.Native
+                    : remoteActivity ? HubCompletionKind.Remote
+                    : managed ? HubCompletionKind.Managed : HubCompletionKind.Standalone;
+                route = new HubCompletionRoute(string.Empty, kind);
+            }
+            completionSpan?.AddEvent(new ActivityEvent("completion.route.resolved",
+                tags: new ActivityTagsCollection {
+                    { "elapsed.seconds", Stopwatch.GetElapsedTime(routingStarted).TotalSeconds },
+                    { "route.kind", route?.Kind.ToString() ?? "NotFound" },
+                    { "route.optimized", fastPath } }));
+            if (route is null)
+                return Results.Conflict(new { error = "Task is stale or lease expired" });
+            if(request.DirectContinuation is not null)
+            {
+                var authorization=route.Kind==HubCompletionKind.Native &&
+                    string.Equals(Environment.GetEnvironmentVariable("WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION"),"true",StringComparison.OrdinalIgnoreCase)
+                    ?push.AuthorizeDirect(request,route.HubId):null;
+                if(authorization is not null)
+                {
+                    var direct=await native.CompleteActivityWithDirectContinuationAsync(id,request.WorkerId,request.Epoch,request.Result,authorization,ct);
+                    if(!direct.Accepted)return Results.Conflict(new {error="Task is stale or lease expired"});
+                    candidate.ReleaseCompletedLease(id,request.Epoch);
+                    readiness.PublishFallback(route.HubId);
+                    HubTelemetry.DirectContinuationOutcomes.Add(1,new KeyValuePair<string,object?>("outcome",direct.Ack.Continuation is null?"fallback":"granted"));
+                    // CI-only fault window: the transaction has committed, but
+                    // no HTTP acknowledgement has been written yet. No DB locks
+                    // are held here. Bounded and one-shot per Hub incarnation.
+                    if(direct.Ack.Continuation is { } faultLease &&
+                        Environment.GetEnvironmentVariable("WFC_HUB_DIRECT_TEST_FAULT_WINDOW")=="hub-before-ack" &&
+                        Interlocked.Exchange(ref _directFaultWindowUsed,1)==0)
+                    {
+                        Console.WriteLine($"DIRECT_FAULT_WINDOW hub-before-ack {faultLease.Id:D} {id:D}");
+                        await Task.Delay(TimeSpan.FromSeconds(30),ct);
+                    }
+                    return Results.Ok(direct.Ack);
+                }
+                HubTelemetry.DirectContinuationOutcomes.Add(1,new KeyValuePair<string,object?>("outcome","fallback"));
+            }
+            var done = route.Kind switch
+            {
+                HubCompletionKind.Native => await native.CompleteActivityAsync(
+                    id, request.WorkerId, request.Epoch, request.Result, ct),
+                HubCompletionKind.Remote => await remote.CompleteActivityAsync(
+                    id, request.WorkerId, request.Epoch, request.Result.GetRawText(), ct),
+                HubCompletionKind.Managed => await workflows.CompleteAsync(
+                    id, request.WorkerId, request.Epoch, request.Result.GetRawText(), ct),
+                _ => await store.CompleteAsync(
+                    id, request.WorkerId, request.Epoch, request.Result.GetRawText(), ct)
+            };
+            if (done)
+            {
+                candidate.ReleaseCompletedLease(id, request.Epoch);
+                if (fastPath) readiness.PublishFallback(route.HubId);
+                else
+                {
+                    var task = await store.GetAsync(id, ct);
+                    if (task is not null) readiness.PublishFallback(task.HubId);
+                }
+            }
+            return done ? (request.DirectContinuation is null?Results.NoContent():Results.Ok(new HubDirectCompletionAck(null,false))) :
+                Results.Conflict(new { error = "Task is stale or lease expired" });
+        }
 }

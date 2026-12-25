@@ -112,16 +112,16 @@ export default function (data) {
         const runtime = http.get(BASE + "/api/hub/workflows/" + workflowId + "/native-runtime", {
           headers: headers(), tags: { name: "hub_native_result" }, timeout: "15s",
         });
-        if (runtime.status === 200) nativeData = runtime.json("snapshot.Data.value");
+        if (runtime.status === 200) nativeData = runtime.json("snapshot.data");
       }
       const outcome = check(result, {
         "all workflow steps completed": r =>
           DEFINITION === "tenant-onboarding-parallel" ? nativeData !== null &&
-            nativeData.Validated === true && nativeData.DatabaseReady === true &&
-            nativeData.RolesReady === true && nativeData.QuotaReady === true &&
-            nativeData.Activated === true && nativeData.WelcomeSent === true
-          : VERSION >= 2 ? nativeData !== null && nativeData.Validated === true &&
-            nativeData.WorkspaceId === "workspace-" + tenant && nativeData.WelcomeSent === true
+            nativeData.validated === true && nativeData.databaseReady === true &&
+            nativeData.rolesReady === true && nativeData.quotaReady === true &&
+            nativeData.activated === true && nativeData.welcomeSent === true
+          : VERSION >= 2 ? nativeData !== null && nativeData.validated === true &&
+            nativeData.workspaceId === "workspace-" + tenant && nativeData.welcomeSent === true
           : DEFINITION === "tenant-onboarding-timer"
             ? r.nextStep === 4 && r.stepCount === 4 &&
               r.results["0"].validated === true &&

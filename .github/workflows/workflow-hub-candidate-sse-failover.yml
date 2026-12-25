@@ -7,7 +7,7 @@ on:
     paths:
       - 'scaling/src/WorkflowCore.Hub/**'
       - 'scaling/src/WorkflowCore.Hub.Gateway/**'
-      - 'scaling/src/WorkflowCore.RemoteExecution/**'
+      - 'scaling/sdk/dotnet/src/WorkflowCore.RemoteExecution/**'
       - 'scaling/benchmarks/hub-*failover*'
       - 'scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/**'
       - 'scaling/observability/**'

@@ -22,6 +22,10 @@ internal sealed class HubMultiplexedPush(
         public DateTime Expires { get; set; } = DateTime.UtcNow.AddSeconds(HubPushSessions.TtlSeconds);
         public long Sequence { get; set; }
         public bool Connected { get; set; }
+        public bool ExecutionAttached { get; set; }
+        public bool Distributed { get; set; }
+        public bool Logical { get; set; }
+        public bool LogicalBusy { get; set; }
         public bool Closing { get; set; }
     }
 
@@ -65,6 +69,11 @@ internal sealed class HubMultiplexedPush(
         registration.Topology?.Validate();
         var verifiedTopology = HubTopologyAuthorization.Verify(registration.Topology, credential,
             Environment.GetEnvironmentVariable("WFC_HUB_PROCESSOR_TOPOLOGY_CREDENTIALS"));
+        return RegisterVerified(registration, verifiedTopology);
+    }
+
+    private Session? RegisterVerified(HubPushProcessorRegistration registration, HubProcessorTopology? verifiedTopology)
+    {
         if (registration.ProcessorId == Guid.Empty || registration.PartitionCount != ownership.PartitionCount ||
             registration.ActivitySlots is < 0 or > 256 || registration.WorkflowSlots is < 0 or > 256 ||
             registration.ActivitySlots + registration.WorkflowSlots == 0 ||
@@ -119,6 +128,76 @@ internal sealed class HubMultiplexedPush(
         }
     }
 
+    // An internal logical owner session uses the exact same sequence, candidate
+    // demand and lease identity as the direct transport. No physical worker
+    // connection or new DB transaction is needed.
+    internal HubPushOwnerSession OpenLogical(HubPushProcessorRegistration registration)
+    {
+        var s=RegisterVerified(registration with {ProcessorId=Guid.NewGuid()}, registration.Topology)??throw new InvalidOperationException("Logical owner session capacity exhausted");
+        lock(_gate)s.Logical=true;
+        if(Connect(s.Identity.SessionId) is null)throw new InvalidOperationException("Logical owner session expired");
+        return s.Identity;
+    }
+
+    internal bool TouchLogical(HubPushOwnerSession identity)
+    {
+        lock(_gate)
+            if(!_sessions.TryGetValue(identity.SessionId,out var s)||s.Identity!=identity||!s.Logical)return false;
+        return Offer(identity.SessionId,[]);
+    }
+
+    internal void CloseLogical(HubPushOwnerSession identity)
+    {
+        lock(_gate)
+            if(!_sessions.TryGetValue(identity.SessionId,out var s)||s.Identity!=identity||!s.Logical)return;
+        Close(identity.SessionId,streamEnded:true);
+    }
+
+    internal void PruneLogical()
+    {
+        HubPushOwnerSession[] expired;
+        lock(_gate)expired=_sessions.Values.Where(s=>s.Logical&&s.Expires<=DateTime.UtcNow&&!s.Closing)
+            .Select(s=>s.Identity).ToArray();
+        foreach(var identity in expired)CloseLogical(identity);
+    }
+
+    internal async Task<HubPushGrantResult[]> AdmitLogicalAsync(HubLogicalGrantBatch batch,CancellationToken ct)
+    {
+        Session s;
+        lock(_gate)
+        {
+            if(!_sessions.TryGetValue(batch.Session.SessionId,out s!)||s.Identity!=batch.Session||!s.Logical||s.LogicalBusy||
+                s.Closing||batch.Grants.Length==0)throw new InvalidOperationException("Logical owner session unavailable");
+            s.LogicalBusy=true;
+        }
+        try
+        {
+            if(!Offer(s.Identity.SessionId,batch.Grants))throw new InvalidOperationException("Invalid logical grant batch");
+            using var stop=CancellationTokenSource.CreateLinkedTokenSource(ct,s.Stop.Token);
+            var results=new HubPushGrantResult[batch.Grants.Length];
+            for(var i=0;i<results.Length;i++)results[i]=await s.Results.Reader.ReadAsync(stop.Token);
+            // One batch at a time, exact sequence coverage. On ambiguous outcomes
+            // close the session; never re-admit the same grant.
+            if(!results.Select(f=>f.Grant.Sequence).Order().SequenceEqual(batch.Grants.Select(g=>g.Sequence).Order()))
+                throw new InvalidOperationException("Logical grant result mismatch");
+            return results;
+        }
+        catch{CloseLogical(s.Identity);throw;}
+        finally{lock(_gate)s.LogicalBusy=false;}
+    }
+
+    internal Session? AttachExecution(HubPushOwnerSession identity)
+    {
+        lock (_gate)
+        {
+            if (!_sessions.TryGetValue(identity.SessionId,out var session) ||
+                session.Identity!=identity || !session.Connected || session.Closing ||
+                session.ExecutionAttached || session.Logical || session.Expires<=DateTime.UtcNow) return null;
+            session.ExecutionAttached=true;
+            return session;
+        }
+    }
+
     public bool Offer(Guid id, HubPushGrant[] grants)
     {
         Session session;
@@ -148,6 +227,24 @@ internal sealed class HubMultiplexedPush(
         }
         foreach (var grant in grants) _ = AdmitAsync(session, grant);
         return true;
+    }
+
+    internal HubDirectContinuationAuthorization? AuthorizeDirect(HubTaskResultRequest request,string hub)
+    {
+        if(!Enabled || request.DirectContinuation is not { } offer || offer.ReservationId==Guid.Empty ||
+            offer.ActivityGrant is not { Session: not null, Grant: not null } recovery ||
+            !ValidGrant(recovery.Grant) || recovery.Grant.Kind!=HubPushTaskKind.Activity ||
+            recovery.Grant.HubId!=hub || recovery.LeaseOwner!=request.WorkerId)return null;
+        lock(_gate)
+        {
+            if(!_sessions.TryGetValue(recovery.Session.SessionId,out var session) || session.Identity!=recovery.Session ||
+                !session.Connected || session.Closing || session.Expires<=DateTime.UtcNow ||
+                session.Registration.WorkflowSlots<2 || recovery.Grant.Sequence>session.Sequence ||
+                !session.Capabilities.TryGetValue((hub,HubPushTaskKind.Workflow),out var capability) ||
+                !capability.Tasks.Any(t=>t.TaskType=="__native_workflow__" && t.Version==1) || capability.Workflows is not {Length:>0} pins)return null;
+            var owner=ownership.LocalPartition(hub,recovery.Grant.Partition,recovery.Grant.OwnerEpoch);
+            return owner is null?null:new(offer,owner,ownership.PartitionCount,pins);
+        }
     }
 
     private bool ValidGrant(HubPushGrant grant) => grant.Partition >= 0 &&

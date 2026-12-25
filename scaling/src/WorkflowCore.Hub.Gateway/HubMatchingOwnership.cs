@@ -265,8 +265,13 @@ public sealed class HubMatchingOwnership : BackgroundService
             // Hard crashes rely on expiry; old owner epochs cannot renew.
             foreach (var (key, lease) in _partitionOwned.ToArray())
             {
-                try { await _partitions.ReleaseAsync(key.Hub, key.Partition, NodeId,
-                    lease.Epoch, CancellationToken.None); }
+                try
+                {
+                    if(await _partitions.ReleaseAsync(key.Hub, key.Partition, NodeId,
+                        lease.Epoch, CancellationToken.None))
+                        _logger.LogInformation("MATCHING_GRACEFUL_RELEASE {Hub} {Partition} {Epoch} {Owner}",
+                            key.Hub,key.Partition,lease.Epoch,NodeId);
+                }
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex, "Could not release matching partition {Hub}/{Partition}",

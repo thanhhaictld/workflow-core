@@ -67,10 +67,10 @@ services:
         PGPASSWORD="$$PG_PASSWORD" psql -h postgres -U "$$PG_USER" -d "$$PG_DATABASE" -v ON_ERROR_STOP=1 -f /sql/037_hub_bound_expired_candidate_pages.sql
         PGPASSWORD="$$PG_PASSWORD" psql -h postgres -U "$$PG_USER" -d "$$PG_DATABASE" -v ON_ERROR_STOP=1 -f /sql/038_hub_bound_ready_due_candidate_pages.sql
         PGPASSWORD="$$PG_PASSWORD" psql -h postgres -U "$$PG_USER" -d "$$PG_DATABASE" -v ON_ERROR_STOP=1 -f /sql/039_hub_retire_task_operations_index.sql
-        PGPASSWORD="$PG_PASSWORD" psql -h postgres -U "$PG_USER" -d "$PG_DATABASE" -v ON_ERROR_STOP=1 -f /sql/040_hub_remove_exact_task_id_hints.sql
-        PGPASSWORD="$PG_PASSWORD" psql -h postgres -U "$PG_USER" -d "$PG_DATABASE" -v ON_ERROR_STOP=1 -f /sql/041_hub_processor_affinity.sql
-        PGPASSWORD="$PG_PASSWORD" psql -h postgres -U "$PG_USER" -d "$PG_DATABASE" -v ON_ERROR_STOP=1 -f /sql/042_hub_affinity_lease_fence.sql
-        PGPASSWORD="$PG_PASSWORD" psql -h postgres -U "$PG_USER" -d "$PG_DATABASE" -v ON_ERROR_STOP=1 -f /sql/043_hub_extended_affinity.sql
+        PGPASSWORD="$$PG_PASSWORD" psql -h postgres -U "$$PG_USER" -d "$$PG_DATABASE" -v ON_ERROR_STOP=1 -f /sql/040_hub_remove_exact_task_id_hints.sql
+        PGPASSWORD="$$PG_PASSWORD" psql -h postgres -U "$$PG_USER" -d "$$PG_DATABASE" -v ON_ERROR_STOP=1 -f /sql/041_hub_processor_affinity.sql
+        PGPASSWORD="$$PG_PASSWORD" psql -h postgres -U "$$PG_USER" -d "$$PG_DATABASE" -v ON_ERROR_STOP=1 -f /sql/042_hub_affinity_lease_fence.sql
+        PGPASSWORD="$$PG_PASSWORD" psql -h postgres -U "$$PG_USER" -d "$$PG_DATABASE" -v ON_ERROR_STOP=1 -f /sql/043_hub_extended_affinity.sql
         PGPASSWORD="$$PG_PASSWORD" psql -h postgres -U "$$PG_USER" -d "$$PG_DATABASE" -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
     restart: "no"
 
@@ -122,6 +122,9 @@ services:
       WFC_HUB_MATCHING_ENABLED: "true"
       WFC_HUB_MATCHING_ADVERTISE_URL: http://hub:5100
       WFC_HUB_MATCHING_PEERS: http://hub:5100
+      WFC_HUB_PROCESSOR_AFFINITY_ENABLED: "${WFC_HUB_PROCESSOR_AFFINITY_ENABLED:-false}"
+      WFC_HUB_EXTENDED_AFFINITY_ENABLED: "${WFC_HUB_EXTENDED_AFFINITY_ENABLED:-false}"
+      WFC_HUB_PROCESSOR_TOPOLOGY_CREDENTIALS: "${WFC_HUB_PROCESSOR_TOPOLOGY_CREDENTIALS:-}"
       WFC_HUB_PUSH_ENABLED: "${WFC_HUB_PUSH_ENABLED:-true}"
       WFC_HUB_MATCHING_CANDIDATES_ENABLED: "${WFC_HUB_MATCHING_CANDIDATES_ENABLED:-true}"
       WFC_HUB_CANDIDATE_TASK_ID_HINTS_ENABLED: "${WFC_HUB_CANDIDATE_TASK_ID_HINTS_ENABLED:-false}"
@@ -135,6 +138,9 @@ services:
       WFC_HUB_OUTBOX_MIN_DELAY_MS: "${WFC_HUB_OUTBOX_MIN_DELAY_MS:-10}"
       WFC_HUB_OUTBOX_MAX_DELAY_MS: "${WFC_HUB_OUTBOX_MAX_DELAY_MS:-1000}"
       WFC_HUB_COMPLETION_FAST_PATH_ENABLED: "${WFC_HUB_COMPLETION_FAST_PATH_ENABLED:-true}"
+      WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION: "${WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION:-false}"
+      WFC_HUB_TRANSPORT: "${WFC_HUB_TRANSPORT:-sse}"
+      WFC_HUB_DIRECT_TEST_FAULT_WINDOW: "${WFC_HUB_DIRECT_TEST_FAULT_WINDOW:-}"
       # Benchmark-only control: default is the new batched event journal.
       WFC_HUB_BATCH_HISTORY_ENABLED: "${WFC_HUB_BATCH_HISTORY_ENABLED:-true}"
       # Default: event-free commits bypass Hub advisory lock; 'hub' is the A/B control.
@@ -181,6 +187,9 @@ services:
       WFC_HUB_MATCHING_CANDIDATES_ENABLED: "${WFC_HUB_MATCHING_CANDIDATES_ENABLED:-true}"
       WFC_HUB_CANDIDATE_TASK_ID_HINTS_ENABLED: "${WFC_HUB_CANDIDATE_TASK_ID_HINTS_ENABLED:-false}"
       WFC_HUB_REUSE_SNAPSHOT_CONTRACTS: "${WFC_HUB_REUSE_SNAPSHOT_CONTRACTS:-false}"
+      WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION: "${WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION:-false}"
+      WFC_HUB_TRANSPORT: "${WFC_HUB_TRANSPORT:-sse}"
+      WFC_HUB_DIRECT_TEST_FAULT_WINDOW: "${WFC_HUB_DIRECT_TEST_FAULT_WINDOW:-}"
       POLICY_BENCHMARK_ENABLED: "${POLICY_BENCHMARK_ENABLED:-false}"
       POLICY_BENCHMARK_ONLY: "${POLICY_BENCHMARK_ONLY:-false}"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318

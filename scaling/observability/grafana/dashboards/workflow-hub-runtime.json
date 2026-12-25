@@ -1,7 +1,7 @@
 {
   "id": null,
   "uid": "workflow-hub-otel",
-  "title": "Workflow Hub â€¢ Stress Test & Runtime",
+  "title": "Workflow Hub \u00e2\u20ac\u00a2 Stress Test & Runtime",
   "tags": [
     "workflow-core",
     "otel",
@@ -11,7 +11,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 41,
-  "version": 4,
+  "version": 7,
   "editable": false,
   "refresh": "5s",
   "time": {
@@ -266,7 +266,7 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "Memory usage â€” Hub and worker processes",
+      "title": "Memory usage \u00e2\u20ac\u201d Hub and worker processes",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -317,7 +317,7 @@
     {
       "id": 6,
       "type": "timeseries",
-      "title": "Managed heap â€” Hub and workers",
+      "title": "Managed heap \u00e2\u20ac\u201d Hub and workers",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1971,6 +1971,258 @@
     },
     {
       "id": 45,
+      "type": "timeseries",
+      "title": "Direct continuation grant / fallback rate",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 193,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (rate(workflow_hub_direct_continuation_outcomes_total[1m]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 46,
+      "type": "timeseries",
+      "title": "Direct reservation offers / skips",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 193,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (rate(workflow_hub_direct_continuation_offers_total[1m]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 47,
+      "type": "timeseries",
+      "title": "Direct grants / all activity completions (%)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 201,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * sum(rate(workflow_hub_direct_continuation_outcomes_total{outcome=\"granted\"}[1m])) / clamp_min(sum(rate(workflow_activities_completed_total[1m])), 0.001)",
+          "legendFormat": "grants / activity completions"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 48,
+      "type": "timeseries",
+      "title": "Direct reservation outcomes over selected range",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 201,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (increase(workflow_hub_direct_continuation_offers_total[$__range]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 49,
+      "type": "timeseries",
+      "title": "gRPC active worker streams",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 209,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (lane) (workflow_hub_grpc_worker_streams)",
+          "legendFormat": "{{lane}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 50,
+      "type": "timeseries",
+      "title": "gRPC worker operations / sec",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 209,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation) (rate(workflow_hub_grpc_worker_operations_total[1m]))",
+          "legendFormat": "{{operation}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 51,
+      "type": "timeseries",
+      "title": "gRPC assignments / sec",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 217,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(workflow_hub_grpc_worker_assignments_total[1m]))",
+          "legendFormat": "assignments"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 52,
+      "type": "timeseries",
+      "title": "gRPC REST fallback / sec",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 217,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation) (rate(workflow_hub_grpc_worker_fallbacks_total[1m]))",
+          "legendFormat": "{{operation}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 53,
+      "type": "timeseries",
+      "title": "Connectivity local / remote dispatch",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 225,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (path,operation) (rate(workflow_hub_connectivity_dispatch_total[1m]))",
+          "legendFormat": "{{path}} {{operation}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 54,
       "title": "Affinity matcher skips",
       "description": "Candidate checks, not unique tasks. Repeated checks can count the same task.",
       "type": "timeseries",
@@ -1980,7 +2232,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 193,
+        "y": 233,
         "w": 12,
         "h": 8
       },
@@ -2013,7 +2265,7 @@
       }
     },
     {
-      "id": 46,
+      "id": 55,
       "title": "Affinity candidate admissions",
       "description": "Confirmed candidate leases, classified from matched topology; excludes pull-only claims.",
       "type": "timeseries",
@@ -2023,7 +2275,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 193,
+        "y": 241,
         "w": 12,
         "h": 8
       },
@@ -2056,7 +2308,7 @@
       }
     },
     {
-      "id": 47,
+      "id": 56,
       "title": "Processor topology registrations",
       "description": "Accepted registrations by verification state and rejected credentials; not current session counts.",
       "type": "timeseries",
@@ -2066,7 +2318,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 201,
+        "y": 249,
         "w": 24,
         "h": 8
       },
