@@ -6,8 +6,9 @@
     <Project Path="src/WorkflowCore.Hub.Gateway/WorkflowCore.Hub.Gateway.csproj" />
     <Project Path="src/WorkflowCore.Hub.Telemetry/WorkflowCore.Hub.Telemetry.csproj" />
     <Project Path="src/WorkflowCore.Hub.Scheduling/WorkflowCore.Hub.Scheduling.csproj" />
-    <Project Path="src/WorkflowCore.Hub.Client/WorkflowCore.Hub.Client.csproj" />
-    <Project Path="src/WorkflowCore.RemoteExecution/WorkflowCore.RemoteExecution.csproj" />
+    <Project Path="sdk/dotnet/src/WorkflowCore.Hub.Client/WorkflowCore.Hub.Client.csproj" />
+    <Project Path="sdk/dotnet/src/WorkflowCore.Hub.Grpc/WorkflowCore.Hub.Grpc.csproj" />
+    <Project Path="sdk/dotnet/src/WorkflowCore.RemoteExecution/WorkflowCore.RemoteExecution.csproj" />
     <Project Path="src/WorkflowCore.Scaling.PostgreSQL/WorkflowCore.Scaling.PostgreSQL.csproj" />
   </Folder>
   <Folder Name="/sample/onboarding/">

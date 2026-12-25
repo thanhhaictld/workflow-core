@@ -1,0 +1,4 @@
+go.sum text eol=lf
+go.mod text eol=lf
+generate.sh text eol=lf
+*.go text eol=lf

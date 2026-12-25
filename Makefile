@@ -16,6 +16,8 @@ OWNER_TEST_FILTER ?=
 OWNER_FAULT_VICTIM ?= both
 OWNER_FAULT_MODE ?= both
 OWNER_FAULT_REPEAT ?= 1
+GO_OWNER_PROJECT ?=
+GO_OWNER_PORT_BASE ?= 15100
 K6_POLICY_MODE ?= unordered
 K6_POLICY_COUNT ?= 300
 K6_POLICY_VUS ?= 60
@@ -25,7 +27,7 @@ FAST_PATH_CONCURRENCY ?= 16
 FAST_PATH_RESULTS ?= artifacts/native-direct-continuation
 
 GOLDEN_TARGETS := ups-4 ups-16 obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light
-.PHONY: help ups-4 ups-16 obs-setup obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light obs-matcher-failover
+.PHONY: help ups-4 ups-16 obs-setup obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light obs-matcher-failover go-obs-config go-obs-ps go-obs-logs go-obs-down go-obs-test-light go-obs-test go-ups-4
 
 include scaling/observability/golden.mk
 
@@ -38,7 +40,7 @@ obs-test-light: K6_POLICY_COUNT := 100
 obs-test-light: K6_POLICY_VUS := 10
 
 help:
-	@$(PWSH) -NoProfile -Command "Write-Output 'Targets: help ups-4 ups-16 obs-setup obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light obs-matcher-failover'; Write-Output 'Fast path: fast-path-test fast-path-test-light fast-path-test-16k (isolated PostgreSQL ABBA benchmark).'; Write-Output 'obs-test-light runs 100 workflows with 10 VUs.'; Write-Output 'ups-4 and ups-16 share the distributed gRPC + direct continuation baseline; only processor replica count differs. obs-clean removes the Compose stack and its volumes.'; Write-Output 'Use pwsh -NoProfile -File scripts/dev.ps1 help for the development stack.'"
+	@$(PWSH) -NoProfile -Command "Write-Output 'Targets: help ups-4 ups-16 obs-setup obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light obs-matcher-failover'; Write-Output 'Go: go-ups-4 go-obs-config go-obs-ps go-obs-logs go-obs-down go-obs-test-light go-obs-test'; Write-Output 'Fast path: fast-path-test fast-path-test-light fast-path-test-16k (isolated PostgreSQL ABBA benchmark).'; Write-Output 'obs-test-light runs 100 workflows with 10 VUs.'; Write-Output 'ups-4 and ups-16 share the distributed gRPC + direct continuation baseline; only processor replica count differs. obs-clean removes the Compose stack and its volumes.'; Write-Output 'Use pwsh -NoProfile -File scripts/dev.ps1 help for the development stack.'"
 
 obs-setup:
 	@$(PWSH) -NoProfile -Command "if (Test-Path -LiteralPath '$(OBS_ENV_FILE)') { Write-Host 'Keeping existing $(OBS_ENV_FILE)' } else { Copy-Item -LiteralPath 'scaling/observability/.env.example' -Destination '$(OBS_ENV_FILE)'; Write-Host 'Created $(OBS_ENV_FILE); edit its token and password before starting.' }"
@@ -60,6 +62,16 @@ obs-matcher-failover:
 
 obs-test obs-test-light:
 	@$(PWSH) -NoProfile -File scripts/owner-recovery.ps1 stress-test -ComposeFile "$(OBS_COMPOSE_FILE)" -EnvFile "$(OBS_ENV_FILE)" -Project "$(OWNER_PROJECT)" -PortBase $(OWNER_PORT_BASE) -Processors $(OBS_PROCESSOR_COUNT) -Results "$(OWNER_RESULTS)" -Python "$(OWNER_PYTHON)" -Filter "$(OWNER_TEST_FILTER)" -Victim "$(OWNER_FAULT_VICTIM)" -Mode "$(OWNER_FAULT_MODE)" -Repeat $(OWNER_FAULT_REPEAT) -StressMode "$(K6_POLICY_MODE)" -Count $(K6_POLICY_COUNT) -Vus $(K6_POLICY_VUS) -TimeoutSeconds $(K6_POLICY_TIMEOUT_SECONDS)
+
+# Go processor lab uses a separate project, database volume, and port range.
+go-ups-4:
+	@$(PWSH) -NoProfile -File scripts/owner-recovery.ps1 up -ProcessorMode go -ComposeFile "$(OBS_COMPOSE_FILE)" -EnvFile "$(OBS_ENV_FILE)" -Project "$(GO_OWNER_PROJECT)" -PortBase $(GO_OWNER_PORT_BASE) -Processors 4 -Results "$(OWNER_RESULTS)" -Python "$(OWNER_PYTHON)" -StressMode unordered -Count 100 -Vus 10 -TimeoutSeconds 600
+
+go-obs-config go-obs-ps go-obs-logs go-obs-down:
+	@$(PWSH) -NoProfile -File scripts/owner-recovery.ps1 $(patsubst go-obs-%,%,$@) -ProcessorMode go -ComposeFile "$(OBS_COMPOSE_FILE)" -EnvFile "$(OBS_ENV_FILE)" -Project "$(GO_OWNER_PROJECT)" -PortBase $(GO_OWNER_PORT_BASE) -Processors 4 -Results "$(OWNER_RESULTS)" -Python "$(OWNER_PYTHON)" -StressMode unordered -Count 100 -Vus 10 -TimeoutSeconds 600
+
+go-obs-test-light go-obs-test:
+	@$(PWSH) -NoProfile -File scripts/owner-recovery.ps1 stress-test -ProcessorMode go -ComposeFile "$(OBS_COMPOSE_FILE)" -EnvFile "$(OBS_ENV_FILE)" -Project "$(GO_OWNER_PROJECT)" -PortBase $(GO_OWNER_PORT_BASE) -Processors 4 -Results "$(OWNER_RESULTS)" -Python "$(OWNER_PYTHON)" -StressMode unordered -Count $(if $(filter go-obs-test-light,$@),100,1000) -Vus $(if $(filter go-obs-test-light,$@),10,100) -TimeoutSeconds 1800
 
 # Isolated native continuation benchmark, not the golden SSE/observability stack.
 .PHONY: fast-path-test fast-path-test-light fast-path-test-16k

@@ -50,7 +50,13 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
         if(first.Kind!="register"&&!distributed || distributed!= (context.GetHttpContext().Connection.LocalPort==5102) ||
             distributed&&!HubConnectivityRouter.Enabled)throw Reject("Invalid connectivity mode");
         var registration=WorkerWire.Read<HubPushProcessorRegistration>(first);
-        var session=Push.Enabled?Push.Register(registration):null;
+        HubMultiplexedPush.Session? session;
+        try
+        {
+            session=Push.Enabled?Push.Register(registration, context.RequestHeaders.GetValue("x-wfc-processor-topology-key")):null;
+        }
+        catch (ArgumentException ex) { throw Reject(ex.Message); }
+        catch (UnauthorizedAccessException) { throw new RpcException(new Status(StatusCode.PermissionDenied,"Invalid processor topology credential")); }
         if(session is null)throw Reject("Cannot register matching session");
         var id=session.Identity.SessionId;
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken,session.Stop.Token,
