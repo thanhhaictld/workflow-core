@@ -10,7 +10,11 @@ public sealed record HubNativeRuntime(int ProtocolVersion, Guid Id, string HubId
 public sealed record HubNativeMessage(long Id, string PointerId, string Kind, JsonElement Payload);
 public sealed record HubNativeSubscription(string PointerId, string EventName, string EventKey, DateTime AsOf);
 public sealed record HubNativeDispatch(string DispatchKey, string PointerId, int StepId,
-    string ActivityType, int Version, JsonElement Input, DateTime? NotBefore = null);
+    string ActivityType, int Version, JsonElement Input, DateTime? NotBefore = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HubProcessorAffinity? Affinity { get; init; }
+}
 public sealed record HubNativeHistory(string EventType, string PointerId, int StepId,
     string? ParentId, string[] Scope, int Attempt, JsonElement? Payload = null, string? ActivityType = null);
 public sealed record HubNativeTimer(string PointerId, int StepId);

@@ -167,4 +167,4 @@ The Make targets combine `compose.yaml`, `compose.matching-ha.yaml` and `compose
 
 **Tradeoffs:** More simultaneous HTTP waiters and individual one-task claims can increase PostgreSQL transactions per workflow and host CPU. The first CI A/B benchmark found promising unordered and keyed-FIFO throughput, but shared runner CPU approached saturation; see [investigation and measured results](capacity-aware-matching-experiment.md). Do not infer dedicated-host scaling or promote the flag from one run.
 
-**Relevant source:** `scaling/src/WorkflowCore.RemoteExecution/HubRuntimeWorkers.cs`, `HubShardCapacityPlanner.cs`, `scaling/src/WorkflowCore.Hub.Gateway/HubEventGatedClaimDispatcher.cs`, `HubTaskMatcher.cs`, `HubGatewayEndpoints.cs`, `PostgresHubNotificationListener.cs`, `HubReadinessBroadcaster.cs`.
+**Relevant source:** `scaling/sdk/dotnet/src/WorkflowCore.RemoteExecution/HubRuntimeWorkers.cs`, `HubShardCapacityPlanner.cs`, `scaling/src/WorkflowCore.Hub.Gateway/HubEventGatedClaimDispatcher.cs`, `HubTaskMatcher.cs`, `HubGatewayEndpoints.cs`, `PostgresHubNotificationListener.cs`, `HubReadinessBroadcaster.cs`.

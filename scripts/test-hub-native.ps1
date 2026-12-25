@@ -85,9 +85,9 @@ function Wait-Completed([string]$Id) {
 }
 function Assert-NativeResult([string]$Id, [int]$Steps, [int]$RoutedSteps, [switch]$ExpectAccessConfigured) {
     $runtime = Call-Hub GET "workflows/$Id/native-runtime"
-    $data = $runtime.snapshot.Data.value
-    if (-not $data.Validated -or -not $data.WelcomeSent -or $data.WorkspaceId -ne "workspace-$($data.TenantId)" -or
-        ($ExpectAccessConfigured -and -not $data.AccessConfigured)) {
+    $data = $runtime.snapshot.data
+    if (-not $data.validated -or -not $data.welcomeSent -or $data.workspaceId -ne "workspace-$($data.tenantId)" -or
+        ($ExpectAccessConfigured -and -not $data.accessConfigured)) {
         throw 'Native input/output mappings were not preserved'
     }
     $history = @(Call-Hub GET "workflows/$Id/history")

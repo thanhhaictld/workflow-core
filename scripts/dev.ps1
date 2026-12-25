@@ -170,6 +170,15 @@ function Apply-DatabaseSchema {
     Write-Host 'Applying 039_hub_retire_task_operations_index.sql...'
     Invoke-Compose -ComposeArgs @('exec', '-T', 'postgres', 'psql', '-U', $PgUser,
         '-d', $PgDatabase, '-v', 'ON_ERROR_STOP=1', '-f', '/migrations/039_hub_retire_task_operations_index.sql')
+    foreach ($migration in @(
+        '040_hub_remove_exact_task_id_hints.sql',
+        '041_hub_processor_affinity.sql',
+        '042_hub_affinity_lease_fence.sql',
+        '043_hub_extended_affinity.sql'
+    )) {
+        Invoke-Compose -ComposeArgs @('exec', '-T', 'postgres', 'psql', '-U', $PgUser,
+            '-d', $PgDatabase, '-v', 'ON_ERROR_STOP=1', '-f', "/migrations/$migration")
+    }
 }
 
 function Install-Monitor {

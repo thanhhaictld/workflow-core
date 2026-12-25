@@ -4,6 +4,7 @@ param(
     [ValidateSet('help','setup','config','build','up','ps','logs','down','clean','db-test','smoke-test','stress-test','test','test-4k','fault-test')]
     [string]$Task = 'help',
     [string]$Project = '',
+    [ValidateSet('dotnet','go')][string]$ProcessorMode = 'dotnet',
     [string]$ComposeFile = 'scaling/observability/compose.yaml',
     [string]$EnvFile = 'scaling/observability/.env',
     [ValidateRange(0,65200)][int]$PortBase = 0,
@@ -39,6 +40,7 @@ Create the env file with make obs-setup. Additional tasks are available directly
   # Legacy candidate/SSE fault-test requires explicit SSE + owner mode.
   # The default distributed gRPC lifecycle suite is in GitHub Actions.
 Use -Processors, -ComposeFile, -EnvFile, and other script parameters as needed.
+Go mode uses its own project, port base, Compose overlay, and native worker service.
 '@
     exit 0
 }
@@ -73,6 +75,7 @@ if (!$Project) {
     $bytes = [Text.Encoding]::UTF8.GetBytes($identityPath)
     $suffix = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).Substring(0,16).ToLowerInvariant()
     $Project = "workflow-hub-observability-$suffix"
+    if ($ProcessorMode -eq 'go') { $Project += '-go' }
 }
 if ($Project -notmatch '^[a-z0-9][a-z0-9-]{1,47}$') { throw 'Use a lowercase Docker-safe project name (2-48 characters)' }
 $testProject = "$Project-owner-tests"
@@ -96,13 +99,24 @@ if ($PortBase) {
 }
 $files = @('-f',$baseFile,'-f','scaling/observability/compose.matching-ha.yaml',
     '-f','scaling/observability/compose.matching-shards.yaml','-f','scaling/observability/compose.owner-recovery.yaml',
-    '--env-file',$EnvFile,'--profile','offboarding-load','--profile','policy-k6','--profile','owner-tests')
-if ($env:WFC_HUB_CONNECTIVITY_MODE -eq 'distributed') {
+    '--env-file',$EnvFile)
+if ($ProcessorMode -eq 'go') {
+    if ($PortBase -lt 1024) { throw 'Go mode requires a distinct, explicit port base >=1024 (default: 15100)' }
+    if ($env:WFC_HUB_CONNECTIVITY_MODE -ne 'distributed' -or $env:WFC_HUB_TRANSPORT -ne 'grpc') { throw 'Go mode requires distributed connectivity and gRPC transport' }
+    if ($Project -notmatch '-go$') { throw 'Go mode requires a worktree-specific Go project name ending in -go; do not reuse the .NET project' }
+    $env:WFC_CONNECTIVITY_CERT_DIR = (Join-Path $root "artifacts/connectivity-certs/$Project").Replace('\','/')
+    & $Python scaling/observability/benchmark/connectivity_certs.py $env:WFC_CONNECTIVITY_CERT_DIR
+    if ($LASTEXITCODE) { throw 'Failed to prepare worker mTLS certificates (OpenSSL required)' }
+    $files += @('--profile','offboarding-k6','-f','scaling/observability/compose.connectivity.yaml','-f','scaling/observability/compose.go-offboarding.yaml')
+} else {
+    $files += @('--profile','offboarding-load','--profile','policy-k6','--profile','owner-tests')
+}
+if ($ProcessorMode -eq 'dotnet' -and $env:WFC_HUB_CONNECTIVITY_MODE -eq 'distributed') {
     if ($env:WFC_HUB_TRANSPORT -ne 'grpc') { throw 'Distributed connectivity requires WFC_HUB_TRANSPORT=grpc' }
     $env:WFC_CONNECTIVITY_CERT_DIR = (Join-Path $root "artifacts/connectivity-certs/$Project").Replace('\','/')
     & $Python scaling/observability/benchmark/connectivity_certs.py $env:WFC_CONNECTIVITY_CERT_DIR
     if ($LASTEXITCODE) { throw 'Failed to prepare isolated lab certificates (openssl required)' }
-    $files = @($files[0..7]) + @('-f','scaling/observability/compose.connectivity.yaml') + @($files[8..($files.Count-1)])
+    $files += @('-f','scaling/observability/compose.connectivity.yaml')
 }
 $composeArgs = @('compose','--project-name',$Project) + $files
 $testComposeArgs = @('compose','--project-name',$testProject) + $files
@@ -157,25 +171,50 @@ function Wait-LabReady {
     for ($attempt = 0; $attempt -lt 60; $attempt++) {
         try {
             $defs = Invoke-RestMethod "http://127.0.0.1:$lbPort/api/hub/definitions" -Headers @{Authorization="Bearer $env:OWNER_RECOVERY_TOKEN"} -TimeoutSec 3
-            $ready = @($defs | Where-Object { $_.hubId -eq 'policy-benchmark' -and $_.definitionId -in @('policy-unordered','policy-partition-routed') }).Count -eq 2
+            if ($ProcessorMode -eq 'go') {
+                $ready = @($defs | Where-Object { $_.hubId -eq 'offboarding' -and $_.definitionId -eq 'tenant-offboarding-fast' -and $_.version -eq 1 }).Count -eq 1
+                if ($ready) {
+                    $json = & docker @composeArgs ps --format json go-processor
+                    $workers = @($json | ForEach-Object { if ($_ -match '^\s*\{') { $_ | ConvertFrom-Json } })
+                    $ready = $workers.Count -eq 4 -and @($workers | Where-Object { $_.State -notmatch '^running' }).Count -eq 0
+                    if ($ready) {
+                        $liveSessions = 0
+                        foreach ($worker in $workers) {
+                            $workerId = [string]$worker.ID
+                            if (!$workerId) { continue }
+                            # A single light run can push the attach message out of the log tail.
+                            $startedAt = & docker inspect --format '{{.State.StartedAt}}' $workerId
+                            if ($LASTEXITCODE -ne 0 -or !$startedAt) { continue }
+                            $attached = & docker logs --since $startedAt $workerId 2>&1 | Select-String -Quiet -SimpleMatch 'Go worker attached'
+                            if ($attached) { $liveSessions++ }
+                        }
+                        $ready = $liveSessions -eq 4
+                    }
+                }
+            } else {
+                $ready = @($defs | Where-Object { $_.hubId -eq 'policy-benchmark' -and $_.definitionId -in @('policy-unordered','policy-partition-routed') }).Count -eq 2
+            }
             if ($ready) { break }
         } catch { }
         Start-Sleep -Seconds 1
     }
-    if (!$ready) { throw 'Policy benchmark definitions did not become ready; start with make ups-16 and inspect processor logs' }
+    if (!$ready) { throw "Processor readiness timed out for $ProcessorMode mode; inspect the selected processor and Hub logs with the matching *-obs-logs target" }
 }
 function Start-Lab {
-    Invoke-Compose build hub hub-2 processor monitor
+    $processorService = if ($ProcessorMode -eq 'go') { 'go-processor' } else { 'processor' }
+    Invoke-Compose build hub hub-2 $processorService monitor
     Invoke-Compose up -d --wait postgres otel-collector prometheus tempo loki grafana postgres-process-exporter
     Invoke-Compose stop hub hub-2
-    Invoke-Compose stop processor
+    Invoke-Compose stop $processorService
     Invoke-Compose run --rm --no-deps migrate
     Invoke-Compose up -d --no-deps --force-recreate --wait hub hub-2
     Invoke-Compose up -d --no-deps --wait hub-lb monitor
     if ($env:WFC_HUB_CONNECTIVITY_MODE -eq 'distributed') { Invoke-Compose up -d --no-deps --force-recreate --wait worker-lb }
-    Invoke-Compose up -d --no-deps --force-recreate --wait --scale "processor=$Processors" processor
+    Invoke-Compose up -d --no-deps --force-recreate --wait --scale "$processorService=$Processors" $processorService
     Wait-LabReady
-    Write-Host "Hub: http://127.0.0.1:$lbPort; Grafana: http://127.0.0.1:$grafanaPort; Prometheus: http://127.0.0.1:$prometheusPort"
+    if ($ProcessorMode -eq 'go') { Test-K6 offboarding 1 1 }
+    $monitorPort = Port monitor 3000
+    Write-Host "Hub: http://127.0.0.1:$lbPort; Monitor: http://127.0.0.1:$monitorPort; Grafana: http://127.0.0.1:$grafanaPort; Prometheus: http://127.0.0.1:$prometheusPort"
 }
 function Test-Database {
     Invoke-TestCompose build tests
@@ -196,13 +235,22 @@ function Test-K6([string]$Workload, [int]$Total, [int]$VirtualUsers = $Vus) {
     $label = "k6-$Workload-$runId"
     $cohortPath = Join-Path $runPath $label
     New-Item -ItemType Directory -Path $cohortPath | Out-Null
-    Invoke-Compose run --rm --no-deps -v "$($cohortPath.Replace('\','/')):/results" `
-        -e "K6_POLICY_MODE=$Workload" -e "K6_POLICY_COUNT=$Total" -e "K6_POLICY_VUS=$([Math]::Min($Total,$VirtualUsers))" `
-        -e "K6_POLICY_RUN_ID=$label" -e "K6_POLICY_TIMEOUT_SECONDS=$TimeoutSeconds" k6-policy
-    Invoke-Lab export --label $label --count $Total
-    Audit-Lab
+    if ($ProcessorMode -eq 'go') {
+        Invoke-Compose run --rm --no-deps -v "$($cohortPath.Replace('\','/')):/results" `
+            -e "K6_OFFBOARD_COUNT=$Total" -e "K6_OFFBOARD_VUS=$([Math]::Min($Total,$VirtualUsers))" `
+            -e "K6_OFFBOARD_RUN_ID=$label" -e "K6_OFFBOARD_TIMEOUT_SECONDS=$TimeoutSeconds" `
+            -e "K6_OFFBOARD_PROCESSOR_REPLICAS=$Processors" k6-offboarding
+    } else {
+        Invoke-Compose run --rm --no-deps -v "$($cohortPath.Replace('\','/')):/results" `
+            -e "K6_POLICY_MODE=$Workload" -e "K6_POLICY_COUNT=$Total" -e "K6_POLICY_VUS=$([Math]::Min($Total,$VirtualUsers))" `
+            -e "K6_POLICY_RUN_ID=$label" -e "K6_POLICY_TIMEOUT_SECONDS=$TimeoutSeconds" k6-policy
+    }
+    if ($ProcessorMode -eq 'dotnet') {
+        Invoke-Lab export --label $label --count $Total
+        Audit-Lab
+    }
 }
-if ($Task -in @('smoke-test','stress-test','test','test-4k','fault-test')) {
+if ($Task -in @('smoke-test','stress-test','test','test-4k','fault-test') -or ($Task -eq 'up' -and $ProcessorMode -eq 'go')) {
     & $Python --version
     if ($LASTEXITCODE) { throw 'Python is required for durable evidence audits' }
     $runId = ([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfff') + '-' + [Guid]::NewGuid().ToString('N').Substring(0,8)).ToLowerInvariant()
@@ -213,16 +261,32 @@ if ($Task -in @('smoke-test','stress-test','test','test-4k','fault-test')) {
     Write-Host "Evidence: $runPath"
 }
 switch ($Task) {
-    config { Invoke-Compose config }
+    config {
+        $configRaw = & docker @composeArgs config --format json
+        if ($LASTEXITCODE) { throw 'Invalid observability Compose configuration' }
+        $safeConfig = $configRaw | ConvertFrom-Json
+        function Redact-Config($value) {
+            if ($value -is [System.Management.Automation.PSCustomObject]) {
+                foreach ($entry in $value.PSObject.Properties) {
+                    if ($entry.Name -match '(?i)(token|password|secret|private.?key|(^|_)pg($|_)|connection(string)?)') { $entry.Value = '[REDACTED]' }
+                    else { Redact-Config $entry.Value }
+                }
+            } elseif ($value -is [System.Array]) {
+                foreach ($item in $value) { Redact-Config $item }
+            }
+        }
+        Redact-Config $safeConfig
+        $safeConfig | ConvertTo-Json -Depth 100
+    }
     build { Invoke-Compose build hub hub-2 processor monitor; Invoke-TestCompose build tests }
     up { Start-Lab }
     ps { Invoke-Compose ps -a; Invoke-TestCompose ps -a }
-    logs { Invoke-Compose logs --tail=100 hub hub-2 processor hub-lb postgres otel-collector grafana prometheus }
+    logs { $service = if ($ProcessorMode -eq 'go') { 'go-processor' } else { 'processor' }; Invoke-Compose logs --tail=100 hub hub-2 $service hub-lb postgres otel-collector grafana prometheus }
     down { Invoke-Compose down; Invoke-TestCompose down }
     clean { Invoke-Compose down --volumes --remove-orphans; Invoke-TestCompose down --volumes --remove-orphans }
     db-test { Test-Database }
-    smoke-test { Wait-LabReady; Test-K6 unordered 40; Test-K6 partition 40 }
-    stress-test { Wait-LabReady; Test-K6 $StressMode $Count }
+    smoke-test { Wait-LabReady; if ($ProcessorMode -eq 'go') { Test-K6 offboarding 100 10 } else { Test-K6 unordered 40; Test-K6 partition 40 } }
+    stress-test { Wait-LabReady; if ($ProcessorMode -eq 'go') { Test-K6 offboarding $Count $Vus } else { Test-K6 $StressMode $Count } }
     test { Wait-LabReady; Test-K6 unordered 40; Test-K6 partition 40 }
     test-4k { Wait-LabReady; Test-K6 $StressMode 4000 100 }
     fault-test {

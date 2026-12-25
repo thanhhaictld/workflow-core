@@ -33,7 +33,7 @@ docker compose -f scaling/observability/compose.yaml logs --tail 100 hub
 
 ## Cause
 
-[`HubDefinitionStore.RegisterActivityAsync`](../src/WorkflowCore.Hub/HubDefinitionStore.cs) inserts a registration once and compares all policy fields on subsequent registrations. It throws `Immutable activity policy/version mismatch` if any field differs. The gateway maps that exception to HTTP 409, and [`HubRuntimePublisher`](../src/WorkflowCore.RemoteExecution/HubRuntimeWorkers.cs) lets the failed registration stop the host.
+[`HubDefinitionStore.RegisterActivityAsync`](../src/WorkflowCore.Hub/HubDefinitionStore.cs) inserts a registration once and compares all policy fields on subsequent registrations. It throws `Immutable activity policy/version mismatch` if any field differs. The gateway maps that exception to HTTP 409, and [`HubRuntimePublisher`](../sdk/dotnet/src/WorkflowCore.RemoteExecution/HubRuntimeWorkers.cs) lets the failed registration stop the host.
 
 Changing registration alone is insufficient. [`HubTaskStore.EnqueueAsync`](../src/WorkflowCore.Hub/HubTaskStore.cs) persists resource capacity and FIFO settings separately and rejects a mismatch when a task is enqueued. A complete fix must reconcile those settings with policy updates.
 
