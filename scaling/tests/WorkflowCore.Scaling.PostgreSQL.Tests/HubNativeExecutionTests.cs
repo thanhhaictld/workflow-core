@@ -133,6 +133,18 @@ public sealed class HubNativeExecutionTests
         task = task with { Payload = JsonSerializer.SerializeToElement(new { value = data.GetProperty("OrderID") }) };
         Assert.Equal(ulong.MaxValue, (await executor.ExecuteActivityAsync(task)).GetProperty("value").GetUInt64());
     }
+    [Fact]
+    public void SharedFixtureDefinesPortableActivityBusinessFailureEnvelope()
+    {
+        using var fixture = JsonDocument.Parse(File.ReadAllText(
+            Path.Combine(AppContext.BaseDirectory, "portable-contract.json")));
+        var failure = fixture.RootElement.GetProperty("activityFailure");
+        Assert.Equal("pointer-17:dispatch-2", failure.GetProperty("dispatchKey").GetString());
+        Assert.Equal(JsonValueKind.Null, failure.GetProperty("outputs").ValueKind);
+        Assert.Equal(JsonValueKind.Null, failure.GetProperty("result").ValueKind);
+        Assert.Equal("business rule rejected", failure.GetProperty("error").GetString());
+    }
+
     public sealed class Clock : IDateTimeProvider
     {
         public DateTime UtcNow { get; set; } = new(2026,11,4,0,0,0,DateTimeKind.Utc);

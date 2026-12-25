@@ -6,7 +6,7 @@ on:
       - 'scaling/observability/**'
       - 'scaling/src/WorkflowCore.Hub.Gateway/**'
       - 'scaling/src/WorkflowCore.Hub.Telemetry/**'
-      - 'scaling/src/WorkflowCore.RemoteExecution/**'
+      - 'scaling/sdk/dotnet/src/WorkflowCore.RemoteExecution/**'
       - 'scaling/monitor/**'
       - '.github/workflows/workflow-hub-observability.yml'
   workflow_dispatch:

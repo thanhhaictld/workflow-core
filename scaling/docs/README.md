@@ -36,6 +36,7 @@ For performance investigations, these are retained as reference evidence rather 
 - [Local 4,000-workflow PostgreSQL review](postgresql-4k-review-2026-11-15.md): measured query costs, metric corrections and tuning priorities
 - [Luna PostgreSQL efficiency implementation plan](hub-postgres-efficiency-luna-plan.md): phased attribution, implementation outlines, correctness gates and reproducible performance qualification
 - [Processor scaling](linear-processor-scaling-pr22.md) and [offboarding benchmark](offboarding-unconstrained-benchmark.md)
+- [Go offboarding processor and Compose launch plan](go-offboarding-processor-plan.md) (proposed)
 - [Historical matching owner HA experiments](hub-distributed-matching-ha.md) and [multiple matching partitions](hub-matching-multi-partition.md)
 - [Original push protocol design](hub-push-matching-design.md) and [candidate implementation plan](hub-partition-candidate-matching-plan.md)
 
@@ -45,4 +46,4 @@ The direct-PostgreSQL `DistributedWorkPump` path is a **different runtime** whos
 
 Older alternative designs—including [event-gated drain](hub-matching-event-gated-drain.md), [task SSE distributor](sse-task-distributor.md), [batch matching draft](hub-batch-sse-dispatch-plan.md), [PostgreSQL notification rollout](hub-postgres-notify-sse.md) and the [original embedded scheduler plan](hub-embedded-scheduler-final-plan.md)—remain accessible for decision history, but do **not** override the canonical Hub architecture.
 
-Implementation and tests are the ultimate evidence: [Gateway](../src/WorkflowCore.Hub.Gateway/), [candidate registry](../src/WorkflowCore.Hub/HubPartitionCandidateRegistry.cs), [durable store](../src/WorkflowCore.Hub/HubTaskStore.cs), [processor](../src/WorkflowCore.RemoteExecution/) and [SQL migrations](../sql/). A passing earlier benchmark does not imply the current branch has passed all acceptance checks.
+Implementation and tests are the ultimate evidence: [Gateway](../src/WorkflowCore.Hub.Gateway/), [candidate registry](../src/WorkflowCore.Hub/HubPartitionCandidateRegistry.cs), [durable store](../src/WorkflowCore.Hub/HubTaskStore.cs), [processor](../sdk/dotnet/src/WorkflowCore.RemoteExecution/) and [SQL migrations](../sql/). A passing earlier benchmark does not imply the current branch has passed all acceptance checks.
