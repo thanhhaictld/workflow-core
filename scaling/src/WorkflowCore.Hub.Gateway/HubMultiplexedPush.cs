@@ -69,6 +69,11 @@ internal sealed class HubMultiplexedPush(
         registration.Topology?.Validate();
         var verifiedTopology = HubTopologyAuthorization.Verify(registration.Topology, credential,
             Environment.GetEnvironmentVariable("WFC_HUB_PROCESSOR_TOPOLOGY_CREDENTIALS"));
+        return RegisterVerified(registration, verifiedTopology);
+    }
+
+    private Session? RegisterVerified(HubPushProcessorRegistration registration, HubProcessorTopology? verifiedTopology)
+    {
         if (registration.ProcessorId == Guid.Empty || registration.PartitionCount != ownership.PartitionCount ||
             registration.ActivitySlots is < 0 or > 256 || registration.WorkflowSlots is < 0 or > 256 ||
             registration.ActivitySlots + registration.WorkflowSlots == 0 ||
@@ -128,7 +133,7 @@ internal sealed class HubMultiplexedPush(
     // connection or new DB transaction is needed.
     internal HubPushOwnerSession OpenLogical(HubPushProcessorRegistration registration)
     {
-        var s=Register(registration with {ProcessorId=Guid.NewGuid()})??throw new InvalidOperationException("Logical owner session capacity exhausted");
+        var s=RegisterVerified(registration with {ProcessorId=Guid.NewGuid()}, registration.Topology)??throw new InvalidOperationException("Logical owner session capacity exhausted");
         lock(_gate)s.Logical=true;
         if(Connect(s.Identity.SessionId) is null)throw new InvalidOperationException("Logical owner session expired");
         return s.Identity;

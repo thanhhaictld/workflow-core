@@ -11,6 +11,8 @@ const BASE = (__ENV.HUB_URL || "http://hub:5100").replace(/\/$/, "");
 const TOKEN = __ENV.HUB_TOKEN;
 const TOTAL = Math.max(1, Number(__ENV.K6_OFFBOARD_COUNT || 1000));
 const VUS = Math.max(1, Number(__ENV.K6_OFFBOARD_VUS || 100));
+const PROCESSOR_REPLICAS = Math.max(1, Number(__ENV.K6_OFFBOARD_PROCESSOR_REPLICAS || 4));
+const WORKFLOW_SLOTS_PER_REPLICA = Number(__ENV.K6_OFFBOARD_WORKFLOW_SLOTS || 1);
 const TIMEOUT = Math.max(15, Number(__ENV.K6_OFFBOARD_TIMEOUT_SECONDS || 360));
 const RUN_ID = __ENV.K6_OFFBOARD_RUN_ID || "";
 const HUB = "offboarding";
@@ -67,12 +69,18 @@ export function setup() {
     tags: { name: "hub_health" }, timeout: "10s",
   });
   if (ready.status !== 200) throw new Error("Hub not healthy: " + ready.status);
+  console.log(JSON.stringify({
+    processorReplicas: PROCESSOR_REPLICAS,
+    partitions: 4,
+    workflowSlotsPerReplica: WORKFLOW_SLOTS_PER_REPLICA,
+    maxConcurrentLeases: PROCESSOR_REPLICAS * WORKFLOW_SLOTS_PER_REPLICA,
+  }));
 
   const definitions = get("/api/hub/definitions", "hub_definitions");
   if (definitions.status !== 200 ||
       !definitions.json().some(d => d.hubId === HUB &&
         d.definitionId === DEFINITION && d.version === VERSION)) {
-    throw new Error("Offboarding workflow is not registered. Start eight processor containers first.");
+    throw new Error("Offboarding workflow is not registered. Start the selected offboarding processor and inspect its logs.");
   }
   return { runId: id, startedAt: Date.now() };
 }
@@ -150,9 +158,11 @@ export function teardown(data) {
     failed.add(1);
     throw new Error("Cannot read native state for " + sampleId);
   }
-  const snapshot = sample.json("snapshot.Data.value");
-  if (!snapshot || snapshot.Validated !== true ||
-      snapshot.AccessRevoked !== true || snapshot.ResourcesRemoved !== true) {
+  const snapshot = sample.json("snapshot.data");
+  if (!snapshot || typeof snapshot.tenantId !== "string" ||
+      !snapshot.tenantId.startsWith(data.runId + "-tenant-") ||
+      snapshot.validated !== true ||
+      snapshot.accessRevoked !== true || snapshot.resourcesRemoved !== true) {
     failed.add(1);
     throw new Error("Invalid offboarding state: " + JSON.stringify(snapshot));
   }
@@ -166,6 +176,9 @@ export function teardown(data) {
   const serverRate = serverSeconds > 0 ? TOTAL / serverSeconds : null;
   console.log(JSON.stringify({
     workload: DEFINITION,
+    processorReplicas: PROCESSOR_REPLICAS,
+    workflowSlotsPerReplica: WORKFLOW_SLOTS_PER_REPLICA,
+    maxConcurrentLeases: PROCESSOR_REPLICAS * WORKFLOW_SLOTS_PER_REPLICA,
     constraints: "No activity registrations or FIFO/resource policies; hub-native workflow tasks still use internal fencing",
     runId: data.runId,
     submitted: summary.total,

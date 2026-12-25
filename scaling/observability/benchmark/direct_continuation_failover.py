@@ -260,7 +260,7 @@ try:
     evidence["summary"] = eventually(all_complete, 180, "Incomplete workflow cohort after restart")
     audit = sql(f"""
       SELECT json_build_object('workflows',count(*),'completed',count(*) FILTER(WHERE w.state=2 AND w.native_status='Complete'),
-          'businessCompleted',count(*) FILTER(WHERE w.native_snapshot#>>'{{Data,value,Completed}}'='true'),
+          'businessCompleted',count(*) FILTER(WHERE w.native_snapshot#>>'{{data,completed}}'='true'),
           'badHistory',count(*) FILTER(WHERE
              (SELECT count(*) FROM wfc_scale.hub_workflow_event e WHERE e.workflow_id=w.id AND e.event_type='WorkflowCompleted')<>1 OR
              (SELECT count(*) FROM wfc_scale.hub_workflow_event e WHERE e.workflow_id=w.id AND e.event_type='ActivityResultReceived')<>1),

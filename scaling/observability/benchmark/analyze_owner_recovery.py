@@ -83,7 +83,7 @@ def audit(directory):
     assert all(v == 1 for v in results.values()), directory.name + ': duplicate durable activity result'
     complete = [w for w in workflows if w['state'] == 2]
     for w in complete:
-        assert w['native_snapshot']['Data']['value']['Completed'] is True
+        assert w['native_snapshot']['data']['completed'] is True
         assert completions[w['id']] == 1
         assert results[w['id']] == 1
     by_task = Counter(a['task_id'] for a in attempts)
