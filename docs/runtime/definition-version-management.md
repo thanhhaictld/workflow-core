@@ -96,10 +96,6 @@ continuation edges. `Join()` has no separate executable step or span.
 There are **no definition write endpoints**: no publish, default promotion,
 deprecate/disable or JSON schema editing operations.
 
-The sample-only endpoint `POST /api/demo/versioned-onboardings` starts a real
-code-defined v1 or v2 sample by passing the requested version to Workflow Core.
-This is an executable C# demo, **not** an action on the metadata catalog.
-
 Instance-level suspend/resume/terminate commands remain available separately
 in the Trace UI only when `WFC_ENABLE_MANAGEMENT_WRITES=true`. That flag must
 never be regarded as RBAC; production requires authentication, authorization
@@ -122,15 +118,13 @@ pwsh ./scripts/dev.ps1 up
 Visit `http://127.0.0.1:3002/definitions` (or the chosen UI port), select
 the versioned onboarding definition, and choose v1 vs v2.
 
-For the combined integration test, enable private-lab instance controls:
+For the read-only metadata acceptance test, start the local stack:
 
 ~~~powershell
-$env:WFC_ENABLE_MANAGEMENT_WRITES = 'true'
 pwsh ./scripts/dev.ps1 up
-# Run separately once API and worker have started:
+# Run separately once the API has started:
 pwsh ./scripts/test-definition-management.ps1
 ~~~
 
-The acceptance test validates immutable archived hashes, C# version-pinned
-starts, metadata-only API access, the v1→v2 diff, and independent instance
-status controls.
+The acceptance test validates immutable archived hashes, metadata-only API
+access, and the v1→v2 structural diff.

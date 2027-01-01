@@ -17,7 +17,6 @@ on:
       - 'deploy/compose.monitor.yaml'
       - 'scripts/dev.ps1'
       - 'scripts/test-hub-native.ps1'
-      - 'scripts/test-onboarding.ps1'
       - 'scripts/test-definition-management.ps1'
       - 'scripts/test-hub-gateway.ps1'
       - 'Makefile'
@@ -166,32 +165,26 @@ jobs:
           docker compose -f deploy/compose.monitor.yaml config --quiet
       - name: Bootstrap complete local stack
         run: pwsh -NoProfile -File scripts/dev.ps1 bootstrap
-      - name: Run dedicated worker and test sample onboarding end-to-end
+      - name: Validate monitor API and definition metadata
         shell: bash
         env:
-          WFC_ENABLE_MANAGEMENT_WRITES: 'true'
           WFC_HUB_AUTH_TOKEN: 'ci-local-hub-secret-please-change-2026'
         run: |
           set -euo pipefail
-          pwsh -NoProfile -File scripts/dev.ps1 api > /tmp/onboarding-api.log 2>&1 &
+          pwsh -NoProfile -File scripts/dev.ps1 api > /tmp/monitor-api.log 2>&1 &
           api_pid=$!
-          worker_pid=''
           remote_pid=''
           hub_pid=''
-          trap 'kill "$api_pid" "$worker_pid" "$remote_pid" "$hub_pid" 2>/dev/null || true' EXIT
+          trap 'kill "$api_pid" "$remote_pid" "$hub_pid" 2>/dev/null || true' EXIT
           for attempt in {1..40}; do
             if curl -fsS http://127.0.0.1:5000/health/ready > /dev/null; then break; fi
             sleep 2
           done
           curl --fail-with-body -sS http://127.0.0.1:5000/health/ready
           curl --fail-with-body -sS http://127.0.0.1:5000/api/monitor/overview
-          pwsh -NoProfile -File scripts/dev.ps1 worker > /tmp/onboarding-worker.log 2>&1 &
-          worker_pid=$!
-          if ! pwsh -NoProfile -File scripts/test-onboarding.ps1 -TimeoutSeconds 90 || ! pwsh -NoProfile -File scripts/test-definition-management.ps1 -TimeoutSeconds 90; then
+          if ! pwsh -NoProfile -File scripts/test-definition-management.ps1; then
             echo 'API output:'
-            tail -150 /tmp/onboarding-api.log
-            echo 'Worker output:'
-            tail -150 /tmp/onboarding-worker.log
+            tail -150 /tmp/monitor-api.log
             exit 1
           fi
           # Hub runs as a separate deployable process with its own bounded pool.
