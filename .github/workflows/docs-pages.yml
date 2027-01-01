@@ -2,8 +2,7 @@ name: Documentation (GitHub Pages)
 
 on:
   pull_request:
-    branches: [master, 'thanhhaictld/hub-memory-candidates-luna', 'experiment/distributed-connectivity']
-    paths:
+    paths: &docs
       - 'docs/**'
       - 'mkdocs.yml'
       - 'scripts/check_docs_site.py'
@@ -12,15 +11,8 @@ on:
       - '.github/actions/build-docs/**'
       - '.github/workflows/docs-pages.yml'
   push:
-    branches: [master, 'experiment/distributed-connectivity']
-    paths:
-      - 'docs/**'
-      - 'mkdocs.yml'
-      - 'scripts/check_docs_site.py'
-      - 'scripts/check_mermaid_output.py'
-      - 'scripts/render_architecture_png.py'
-      - '.github/actions/build-docs/**'
-      - '.github/workflows/docs-pages.yml'
+    branches: [master]
+    paths: *docs
   workflow_dispatch:
 
 permissions:
@@ -28,25 +20,26 @@ permissions:
 
 concurrency:
   group: documentation-pages-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Build MkDocs site
         uses: ./.github/actions/build-docs
       - name: Configure GitHub Pages
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
       - name: Upload static site artifact
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./site
 
   deploy:
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     environment:

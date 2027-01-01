@@ -17,6 +17,6 @@ Append the overlay to `compose.yaml`, `compose.matching-ha.yaml`, and `compose.m
 
 ## Full-workflow CI
 
-`.github/workflows/native-commit-abcd-e2e-1000.yml` runs OFF→ON→ON→OFF, 1,000 `tenant-offboarding-fast` completions per stage, 2 Hubs, 16 processors and 200 k6 VUs. Every stage recreates PostgreSQL and verifies exactly 1,000 completed workflows plus persisted history. It records end-to-end workflow throughput, p95 and p99, PostgreSQL/Hub cgroup CPU, WAL and physical I/O. Full evidence appears in `native-commit-abcd-e2e-1000` CI artifacts and `comparison.json`.
+The `abcd-1000` scenario in `.github/workflows/benchmark-native-commit.yml` runs OFF→ON→ON→OFF, 1,000 `tenant-offboarding-fast` completions per stage, 2 Hubs, 16 processors and 200 k6 VUs. Every stage recreates PostgreSQL and verifies exactly 1,000 completed workflows plus persisted history. It records end-to-end workflow throughput, p95 and p99, PostgreSQL/Hub cgroup CPU, WAL and physical I/O. Full evidence appears in `native-commit-abcd-e2e-1000` CI artifacts and `comparison.json`.
 
 The fast offboarding workflow has no external event waits or routed activity fan-out. This E2E test primarily measures A/D behavior; B/C have separate real-PostgreSQL persistence benchmarks and integration tests. Repeat end-to-end parallel onboarding when a fully configured routed-activity environment is available.

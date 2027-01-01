@@ -69,8 +69,14 @@ def sql(db, statement):
 
 def prepare(db, migration_dir):
     sql("postgres", f"CREATE DATABASE {db}")
-    for path in sorted(migration_dir.glob("[0-9][0-9][0-9]_*.sql")):
-        if path.name[:3] in {"023", "025", "026", "027"}:
+    # Only the pinned pre-affinity checkout uses unpaired SQL files.
+    legacy = migration_dir.name == "sql"
+    pattern = "[0-9][0-9][0-9]_*.sql" if legacy else "*.up.sql"
+    migrations = sorted(migration_dir.glob(pattern))
+    if not migrations:
+        raise FileNotFoundError(f"No migrations found in {migration_dir}")
+    for path in migrations:
+        if legacy and path.name[:3] in {"023", "025", "026", "027"}:
             continue
         subprocess.run(pg_base + ["-d", db, "-f", str(path)], env=pg_env,
                        check=True, stdout=subprocess.DEVNULL)

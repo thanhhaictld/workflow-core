@@ -1,10 +1,41 @@
 name: Distributed connectivity isolation and durability
+
 on:
-  push:
-    branches: ['experiment/distributed-connectivity']
+  pull_request:
+    paths:
+      - 'src/runtime/WorkflowCore.Hub/**'
+      - 'src/runtime/WorkflowCore.Hub.Gateway/**'
+      - 'src/runtime/WorkflowCore.Hub.Server/**'
+      - 'src/protocol/**'
+      - 'sdk/dotnet/**'
+      - 'samples/offboarding/dotnet/**'
+      - 'migrations/**'
+      - 'deploy/observability/compose.yaml'
+      - 'deploy/observability/compose.matching-ha.yaml'
+      - 'deploy/observability/compose.matching-shards.yaml'
+      - 'deploy/observability/Dockerfile.app*'
+      - 'deploy/observability/.env.example'
+      - 'deploy/observability/nginx.matching-ha.conf'
+      - 'deploy/observability/compose.owner-recovery.yaml'
+      - 'deploy/observability/compose.connectivity.yaml'
+      - 'deploy/observability/haproxy.connectivity.cfg'
+      - 'deploy/observability/golden.mk'
+      - 'deploy/observability/benchmark/connectivity_certs.py'
+      - 'scripts/owner-recovery.ps1'
+      - 'Makefile'
+      - 'deploy/observability/benchmark/connectivity_probe.py'
+      - 'deploy/observability/benchmark/connectivity_admission_failover.py'
+      - 'deploy/observability/benchmark/direct_continuation_failover.py'
+      - '.github/workflows/distributed-connectivity-experiment.yml'
   workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   WFC_HUB_TRANSPORT: grpc
   WFC_HUB_CONNECTIVITY_MODE: distributed

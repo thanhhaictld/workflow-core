@@ -118,7 +118,7 @@ between the submit and verify phases. Start four instances of the remote
 worker command to match CI.
 
 The exact CI harness is in
-.github/workflows/distributed-runtime.yml, job hub-load-1000.
+`.github/workflows/benchmark-hub.yml` under the `load-1000` scenario.
 It stages pending instances before worker processes start and checks:
 
 - Accepted == completed == 1000, with failed == 0.

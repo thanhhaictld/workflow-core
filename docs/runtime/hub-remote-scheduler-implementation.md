@@ -155,7 +155,7 @@ For a future dedicated host, reuse `WorkflowCore.Hub.Scheduling` and `IHubTimerS
 - `HubNativeExecutionTests`, `HubNativeRoutedTests`, `HubNativeRuntimeTests`, and `HubNativeTransportTests` cover native/upstream semantic comparisons, typed/scalar mappings, pointer recovery, durable races, cancellation, and completion transport outages.
 - `pwsh scripts/test-hub-native.ps1 -ManageHosts` force-restarts Hub and the combined Provisioner during a native wait and verifies native v3 recovery.
 - `.github/workflows/workflow-hub-observability.yml` runs Compose, 20 real k6 workflows, a timer workflow, monitor history/waterfall assertions, metrics export.
-- `.github/workflows/distributed-runtime.yml` includes a two-phase 1000-workflow CI test and the PostgreSQL test suite.
+- `.github/workflows/distributed-runtime.yml` runs the PostgreSQL suite. The two-phase 1,000-workflow test runs manually through `benchmark-hub.yml` with `scenario=load-1000`.
 - Verify CI passes before reporting performance numbers. Relative to the earlier inline activity-chain benchmark, the remote path has additional processor task/REST overhead: remeasure rather than reusing historical throughput/latency.
 
 ## Remaining work before production

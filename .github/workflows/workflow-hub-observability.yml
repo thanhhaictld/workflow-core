@@ -3,17 +3,31 @@ name: Workflow Hub Candidate + SSE Observability Smoke
 on:
   pull_request:
     paths:
-      - 'deploy/observability/**'
       - 'src/runtime/WorkflowCore.Hub.Gateway/**'
       - 'src/runtime/WorkflowCore.Hub.Telemetry/**'
       - 'sdk/dotnet/src/WorkflowCore.RemoteExecution/**'
       - 'monitor/**'
+      - '!monitor/**/*.md'
+      - 'deploy/observability/compose.yaml'
+      - 'deploy/observability/compose.matching-ha.yaml'
+      - 'deploy/observability/compose.matching-shards.yaml'
+      - 'deploy/observability/Dockerfile.app*'
+      - 'deploy/observability/.env.example'
+      - 'deploy/observability/nginx.matching-ha.conf'
+      - 'deploy/observability/Dockerfile.monitor*'
+      - 'deploy/observability/grafana/**'
+      - 'deploy/observability/prometheus*.yaml'
+      - 'deploy/observability/otel*.yaml'
+      - 'deploy/observability/k6/offboarding-unconstrained.js'
       - '.github/workflows/workflow-hub-observability.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
-  group: workflow-hub-otel-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   candidate-otel:
@@ -79,7 +93,7 @@ jobs:
           assert "workflow_hub_worker_inflight" in panels
           hub=json.load(open('/tmp/hub-monitor-overview.json'))
           assert isinstance(hub.get('runs'),list)
-          print('PASS: Grafana candidate panels and live Next.js Hub proxy')
+          print('PASS: Grafana candidate panels and live monitor API')
           PY
 
       - name: Verify live SSE workers and candidate occupancy diagnostics

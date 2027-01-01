@@ -1,18 +1,30 @@
 name: Hub Candidate Matching + SSE Failover
 
-# PR checks provide one candidate/SSE failover run per commit. Avoid
-# duplicate push and pull_request runs for the same feature branch.
 on:
   pull_request:
     paths:
       - 'src/runtime/WorkflowCore.Hub/**'
       - 'src/runtime/WorkflowCore.Hub.Gateway/**'
+      - 'src/runtime/WorkflowCore.Hub.Server/**'
       - 'sdk/dotnet/src/WorkflowCore.RemoteExecution/**'
-      - 'tools/perf/hub-*failover*'
-      - 'tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/**'
-      - 'deploy/observability/**'
+      - 'samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/**'
+      - 'samples/onboarding/dotnet/WorkflowCore.Provisioner.Workflows/**'
+      - 'tools/perf/hub-push-failover.ps1'
+      - 'tools/perf/hub-push-failover-nginx.conf'
+      - 'migrations/**'
+      - '.github/actions/migrate-postgres/**'
+      - 'tools/perf/hub-matching-failover-suite.ps1'
+      - 'tests/runtime/**/HubMatching*'
+      - 'tests/runtime/**/HubPush*'
       - '.github/workflows/workflow-hub-candidate-sse-failover.yml'
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   candidate-sse-failover:
@@ -37,27 +49,13 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Install PostgreSQL client
-        run: |
-          if ! command -v psql >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y postgresql-client
-          fi
-      - name: Prepare isolated Hub schema including candidate indexes
-        env:
-          PGPASSWORD: workflow_dev_only
-        shell: bash
-        run: |
-          set -euo pipefail
-          for migration in migrations/[0-9][0-9][0-9]_*.sql; do
-            case "$migration" in
-              migrations/023_*|migrations/025_*|migrations/026_*|migrations/027_*) continue ;;
-            esac
-            echo "Applying $migration"
-            psql -h 127.0.0.1 -p 55432 -U workflow -d workflow -v ON_ERROR_STOP=1 -f "$migration"
-          done
+      - uses: ./.github/actions/migrate-postgres
+        with:
+          container: ${{ job.services.postgres.id }}
       - name: Build Hub and Provisioner
-        run: dotnet build WorkflowCore.slnx -c Release
+        run: |
+          dotnet build src/runtime/WorkflowCore.Hub.Server -c Release
+          dotnet build samples/onboarding/dotnet/WorkflowCore.Provisioner.Host -c Release
       - name: Assert candidate matching and SSE ownership failover
         env:
           WFC_PUSH_FAILOVER_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}

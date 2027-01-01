@@ -2,332 +2,81 @@ name: .NET
 
 on:
   push:
-    branches: [ master ]
+    branches: [master]
   pull_request:
-    branches: [ master, 'feat/processor-affinity*' ]
+    branches: [master, 'feat/processor-affinity*']
+    paths:
+      - 'src/core/**'
+      - 'tests/core/**'
+      - 'samples/core/**'
+      - 'src/Directory.Build.*'
+      - 'Directory.*'
+      - 'global.json'
+      - 'NuGet.config'
+      - 'WorkflowCore.slnx'
+      - '.github/workflows/dotnet.yml'
   merge_group:
-    types: [ checks_requested ]
+    types: [checks_requested]
+
+permissions:
+  contents: read
+  checks: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  Unit-Tests:
+  test:
+    name: ${{ matrix.suite }}-Tests
     runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v2
-    - name: Setup .NET
-      uses: actions/setup-dotnet@v1
-      with:
-        dotnet-version: | 
-          6.0.x
-          8.0.x
-          9.0.x
-          10.0.x
-    - name: Restore dependencies
-      run: dotnet restore
-    - name: Build
-      run: dotnet build --no-restore
-    - name: Unit Tests
-      run: dotnet test tests/core/WorkflowCore.UnitTests --no-build --verbosity detailed --logger "trx;LogFileName=UnitTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
-    - name: Publish Test Results
-      uses: dorny/test-reporter@v1
-      if: success() || failure()
-      with:
-        name: Unit Test Results
-        path: test-results/*.trx
-        reporter: dotnet-trx
-        fail-on-error: false
-    - name: Upload Test Results
-      uses: actions/upload-artifact@v4
-      if: always()
-      with:
-        name: unit-test-results
-        path: test-results/
-  Integration-Tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v2
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v1
-        with:
-          dotnet-version: | 
-            6.0.x
-            8.0.x
-            9.0.x
-            10.0.x
-      - name: Restore dependencies
-        run: dotnet restore
-      - name: Build
-        run: dotnet build --no-restore
-      - name: Integration Tests
-        run: dotnet test tests/core/WorkflowCore.IntegrationTests --no-build --verbosity detailed --logger "trx;LogFileName=IntegrationTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
-      - name: Publish Test Results
-        uses: dorny/test-reporter@v1
-        if: success() || failure()
-        with:
-          name: Integration Test Results
-          path: test-results/*.trx
-          reporter: dotnet-trx
-          fail-on-error: false
-      - name: Upload Test Results
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: integration-test-results
-          path: test-results/
-  MongoDB-Tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v2
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v1
-        with:
-          dotnet-version: | 
-            6.0.x
-            8.0.x
-            9.0.x
-            10.0.x
-      - name: Restore dependencies
-        run: dotnet restore
-      - name: Build
-        run: dotnet build --no-restore
-      - name: MongoDB Tests
-        run: dotnet test tests/core/WorkflowCore.Tests.MongoDB --no-build --verbosity detailed --logger "trx;LogFileName=MongoDBTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
-      - name: Publish Test Results
-        uses: dorny/test-reporter@v1
-        if: success() || failure()
-        with:
-          name: MongoDB Test Results
-          path: test-results/*.trx
-          reporter: dotnet-trx
-          fail-on-error: false
-      - name: Upload Test Results
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: mongodb-test-results
-          path: test-results/
-  MySQL-Tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v2
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v1
-        with:
-          dotnet-version: | 
-            6.0.x
-            8.0.x
-            9.0.x
-            10.0.x
-      - name: Restore dependencies
-        run: dotnet restore
-      - name: Build
-        run: dotnet build --no-restore
-      - name: MySQL Tests
-        run: dotnet test tests/core/WorkflowCore.Tests.MySQL --no-build --verbosity detailed --logger "trx;LogFileName=MySQLTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
-      - name: Publish Test Results
-        uses: dorny/test-reporter@v1
-        if: success() || failure()
-        with:
-          name: MySQL Test Results
-          path: test-results/*.trx
-          reporter: dotnet-trx
-          fail-on-error: false
-      - name: Upload Test Results
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: mysql-test-results
-          path: test-results/
-  PostgreSQL-Tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v2
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v1
-        with:
-          dotnet-version: | 
-            6.0.x
-            8.0.x
-            9.0.x
-            10.0.x
-      - name: Restore dependencies
-        run: dotnet restore
-      - name: Build
-        run: dotnet build --no-restore
-      - name: PostgreSQL Tests
-        run: dotnet test tests/core/WorkflowCore.Tests.PostgreSQL --no-build --verbosity detailed --logger "trx;LogFileName=PostgreSQLTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
-      - name: Publish Test Results
-        uses: dorny/test-reporter@v1
-        if: success() || failure()
-        with:
-          name: PostgreSQL Test Results
-          path: test-results/*.trx
-          reporter: dotnet-trx
-          fail-on-error: false
-      - name: Upload Test Results
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: postgresql-test-results
-          path: test-results/
-  Redis-Tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v2
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v1
-        with:
-          dotnet-version: | 
-            6.0.x
-            8.0.x
-            9.0.x
-            10.0.x
-      - name: Restore dependencies
-        run: dotnet restore
-      - name: Build
-        run: dotnet build --no-restore
-      - name: Redis Tests
-        run: dotnet test tests/core/WorkflowCore.Tests.Redis --no-build --verbosity detailed --logger "trx;LogFileName=RedisTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
-      - name: Publish Test Results
-        uses: dorny/test-reporter@v1
-        if: success() || failure()
-        with:
-          name: Redis Test Results
-          path: test-results/*.trx
-          reporter: dotnet-trx
-          fail-on-error: false
-      - name: Upload Test Results
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: redis-test-results
-          path: test-results/
-  SQLServer-Tests:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suite: Unit, project: WorkflowCore.UnitTests, artifact: unit, sdks: "6.0.x\n8.0.x" }
+          - { suite: Integration, project: WorkflowCore.IntegrationTests, artifact: integration, sdks: "6.0.x\n8.0.x" }
+          - { suite: MongoDB, project: WorkflowCore.Tests.MongoDB, artifact: mongodb }
+          - { suite: MySQL, project: WorkflowCore.Tests.MySQL, artifact: mysql }
+          - { suite: PostgreSQL, project: WorkflowCore.Tests.PostgreSQL, artifact: postgresql }
+          - { suite: Redis, project: WorkflowCore.Tests.Redis, artifact: redis }
+          - { suite: SQLServer, project: WorkflowCore.Tests.SqlServer, artifact: sqlserver, sdks: "8.0.x\n9.0.x" }
+          - { suite: Elasticsearch, project: WorkflowCore.Tests.Elasticsearch, artifact: elasticsearch }
+          - { suite: Oracle, project: WorkflowCore.Tests.Oracle, artifact: oracle, sdks: "6.0.x\n8.0.x" }
+          - { suite: Azure, project: WorkflowCore.Tests.Azure, artifact: azure }
     steps:
       - uses: actions/checkout@v4
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v1
+      - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: | 
-            6.0.x
-            8.0.x
-            9.0.x
+          dotnet-version: |
+            ${{ matrix.sdks || '8.0.x' }}
             10.0.x
-      - name: Restore dependencies
-        run: dotnet restore
-      - name: Build
-        run: dotnet build --no-restore
-      - name: SQL Server Tests
-        run: dotnet test tests/core/WorkflowCore.Tests.SqlServer --no-build --verbosity detailed --logger "trx;LogFileName=SQLServerTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
-      - name: Publish Test Results
-        uses: dorny/test-reporter@v1
-        if: success() || failure()
-        with:
-          name: SQL Server Test Results
-          path: test-results/*.trx
-          reporter: dotnet-trx
-          fail-on-error: false
-      - name: Upload Test Results
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: sqlserver-test-results
-          path: test-results/
-  Elasticsearch-Tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v2
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v1
-        with:
-          dotnet-version: | 
-            6.0.x
-            8.0.x
-            9.0.x
-            10.0.x
-      - name: Restore dependencies
-        run: dotnet restore
-      - name: Build
-        run: dotnet build --no-restore
+      # Keep solution-wide compilation coverage in one matrix leg.
+      - name: Build solution
+        if: matrix.suite == 'Unit'
+        run: dotnet build WorkflowCore.slnx -c Release
       - name: Allow Elasticsearch mmap
+        if: matrix.suite == 'Elasticsearch'
         run: sudo sysctl -w vm.max_map_count=262144
-      - name: Elasticsearch Tests
-        run: dotnet test tests/core/WorkflowCore.Tests.Elasticsearch --no-build --verbosity detailed --logger "trx;LogFileName=ElasticsearchTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
+      - name: Run ${{ matrix.suite }} tests
+        run: >-
+          dotnet test tests/core/${{ matrix.project }} -c Release
+          ${{ matrix.suite == 'Unit' && '--no-build' || '' }}
+          --logger "trx;LogFilePrefix=${{ matrix.suite }}Tests"
+          --results-directory ./test-results -p:ParallelizeTestCollections=false
       - name: Publish Test Results
+        if: >-
+          !cancelled() && github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: dorny/test-reporter@v1
-        if: success() || failure()
         with:
-          name: Elasticsearch Test Results
+          name: ${{ matrix.suite == 'SQLServer' && 'SQL Server' || matrix.suite }} Test Results
           path: test-results/*.trx
           reporter: dotnet-trx
           fail-on-error: false
       - name: Upload Test Results
         uses: actions/upload-artifact@v4
-        if: always()
+        if: '!cancelled()'
         with:
-          name: elasticsearch-test-results
-          path: test-results/
-  Oracle-Tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v2
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v1
-        with:
-          dotnet-version: | 
-            6.0.x
-            8.0.x
-            9.0.x
-            10.0.x
-      - name: Restore dependencies
-        run: dotnet restore
-      - name: Build
-        run: dotnet build --no-restore
-      - name: Oracle Tests
-        run: dotnet test tests/core/WorkflowCore.Tests.Oracle --no-build --verbosity detailed --logger "trx;LogFileName=OracleTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
-      - name: Publish Test Results
-        uses: dorny/test-reporter@v1
-        if: success() || failure()
-        with:
-          name: Oracle Test Results
-          path: test-results/*.trx
-          reporter: dotnet-trx
-          fail-on-error: false
-      - name: Upload Test Results
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: oracle-test-results
-          path: test-results/
-  Azure-Tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v2
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v1
-        with:
-          dotnet-version: | 
-            6.0.x
-            8.0.x
-            9.0.x
-            10.0.x
-      - name: Restore dependencies
-        run: dotnet restore
-      - name: Build
-        run: dotnet build --no-restore
-      - name: Azure Tests
-        run: dotnet test tests/core/WorkflowCore.Tests.Azure --no-build --verbosity detailed --logger "trx;LogFileName=AzureTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
-      - name: Publish Test Results
-        uses: dorny/test-reporter@v1
-        if: success() || failure()
-        with:
-          name: Azure Test Results
-          path: test-results/*.trx
-          reporter: dotnet-trx
-          fail-on-error: false
-      - name: Upload Test Results
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: azure-test-results
+          name: ${{ matrix.artifact }}-test-results
           path: test-results/

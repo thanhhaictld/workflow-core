@@ -1,0 +1,393 @@
+name: Hub benchmarks
+run-name: Hub benchmarks / ${{ inputs.scenario }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: Scenario to run
+        type: choice
+        required: true
+        options: [load-1000, affinity, sse-stress]
+      processors:
+        description: Affinity only - Number of processor processes per arm
+        type: choice
+        options: ['4', '16']
+        default: '4'
+      workflows:
+        description: Affinity only - Completed workflows per arm
+        type: choice
+        options: ['1000', '16000']
+        default: '1000'
+
+permissions:
+  contents: read
+
+jobs:
+  hub-load-1000:
+    if: inputs.scenario == 'load-1000'
+    name: Hub — 1000 concurrent 4-step workflows (${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [legacy, candidate]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: workflow
+          POSTGRES_PASSWORD: workflow_dev_only
+          POSTGRES_DB: workflow
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U workflow -d workflow"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      WFC_PG: Host=127.0.0.1;Port=5432;Database=workflow;Username=workflow;Password=workflow_dev_only;Timeout=45
+      WFC_HUB_URL: http://127.0.0.1:5100
+      WFC_HUB_AUTH_TOKEN: ci-hub-performance-token-very-long-2026
+      WFC_HUB_DB_POOL: '12'
+      # Both arms use push sessions; the candidate arm enables candidate matching.
+      WFC_HUB_MATCHING_ENABLED: 'true'
+      WFC_HUB_MATCHING_CANDIDATES_ENABLED: ${{ matrix.mode == 'candidate' }}
+      WFC_HUB_PUSH_ENABLED: 'true'
+      WFC_HUB_MATCHING_PARTITIONS: '4'
+      WFC_HUB_MATCHING_NODE_ID: 'hub-load-1000'
+      WFC_HUB_MATCHING_ADVERTISE_URL: 'http://127.0.0.1:5100'
+      WFC_HUB_MATCHING_PEERS: 'http://127.0.0.1:5100'
+      WFC_HUB_PUSH_TRUSTED_OWNERS: 'http://127.0.0.1:5100'
+      WFC_HUB_BATCH_UNCONSTRAINED_CLAIMS: 'true'
+      WFC_HUB_CLAIM_ADMISSION_ENABLED: 'true'
+      WFC_HUB_CLAIM_ADMISSION_MODE: 'demand'
+      WFC_HUB_CANDIDATE_BACKPRESSURE: 'true'
+      WFC_HUB_CANDIDATE_CROSS_WORKER_BATCH: 'true'
+      WFC_HUB_CANDIDATE_CONCURRENT_ADMISSION: 'true'
+      WFC_HUB_CANDIDATE_ADMISSION_CONCURRENCY: '3'
+      WFC_HUB_CANDIDATE_ADMISSION_PER_PARTITION: '2'
+      WFC_HUB_CANDIDATE_DISCOVERY_PARALLELISM: '4'
+      WFC_LOAD_COUNT: '1000'
+      WFC_LOAD_VERSION: '5'
+      WFC_LOAD_SUBMISSION_CONCURRENCY: '200'
+      WFC_LOAD_RUN_ID: ci-hub-1000-perf
+      WFC_LOAD_REPORT: /tmp/workflow-hub-1000.json
+      WFC_LOAD_TIMEOUT_SECONDS: '360'
+      PGPASSWORD: workflow_dev_only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Apply database schema
+        uses: ./.github/actions/migrate-postgres
+        with:
+          container: ${{ job.services.postgres.id }}
+      - name: Build Hub, remote worker and performance harness
+        run: |
+          dotnet build src/runtime/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release
+          dotnet build samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj -c Release
+          dotnet build samples/onboarding/dotnet/WorkflowCore.Hub.LoadTest/WorkflowCore.Hub.LoadTest.csproj -c Release
+      - name: Stage 1000 workflows, then execute all via DB-free workers
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet run --no-build -c Release \
+            --project src/runtime/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj \
+            --urls http://127.0.0.1:5100 > /tmp/perf-hub.log 2>&1 &
+          hub_pid=$!
+          worker_pids=''
+          cleanup() {
+            kill "$hub_pid" 2>/dev/null || true
+            for p in $worker_pids; do kill "$p" 2>/dev/null || true; done
+          }
+          trap cleanup EXIT
+          for i in {1..60}; do
+            if curl -fsS http://127.0.0.1:5100/health/ready >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:5100/health/ready
+          # Publish immutable workflow/activity metadata without starting the Provisioner lanes.
+          env -u WFC_PG dotnet run --no-build -c Release \
+            --project samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj \
+            -- --register-only
+          # No workflow lanes yet: all 1000 workflow instances must be durably pending.
+          if ! WFC_LOAD_PHASE=submit dotnet run --no-build -c Release \
+            --project samples/onboarding/dotnet/WorkflowCore.Hub.LoadTest/WorkflowCore.Hub.LoadTest.csproj; then
+            tail -150 /tmp/perf-hub.log
+            exit 1
+          fi
+          for i in 1 2 3 4; do
+            # Stateless worker processes share no files or PostgreSQL credentials.
+            env -u WFC_PG \
+              WORKFLOW_WORKERS=16 ACTIVITY_WORKERS=32 dotnet run --no-build -c Release \
+              --project samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj \
+              > "/tmp/perf-worker-$i.log" 2>&1 &
+            worker_pids="$worker_pids $!"
+          done
+          if ! WFC_LOAD_PHASE=verify dotnet run --no-build -c Release \
+            --project samples/onboarding/dotnet/WorkflowCore.Hub.LoadTest/WorkflowCore.Hub.LoadTest.csproj; then
+            tail -150 /tmp/perf-hub.log
+            for i in 1 2 3 4; do tail -100 "/tmp/perf-worker-$i.log"; done
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json
+          report = json.load(open('/tmp/workflow-hub-1000.json'))
+          assert report['valid'] and report['completedWorkflows'] == 1000
+          assert report['expectedActivitySteps'] == 4000
+          assert report['peakSimultaneousPending'] == 1000
+          assert report['verifiedWorkflowHistories'] >= 10
+          # A 12-connection Hub pool plus diagnostic and PostgreSQL service overhead.
+          assert report['peakDatabaseConnections'] <= 24, report
+          print('PASS: 1000 complete code-first remote workflows; 4000 steps; bounded DB pool')
+          print('Throughput:', report['processingThroughputWorkflowsPerSecond'])
+          print('Workflow p95 (ms):', report['completionLatencyP95Ms'])
+          print('Peak DB sessions:', report['peakDatabaseConnections'])
+          PY
+      - name: Upload reproducible benchmark result
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workflow-hub-1000-performance-${{ matrix.mode }}
+          path: |
+            /tmp/workflow-hub-1000.json
+            /tmp/perf-hub.log
+            /tmp/perf-worker-*.log
+          if-no-files-found: warn
+
+  paired-affinity-performance:
+    if: inputs.scenario == 'affinity'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: workflow
+          POSTGRES_PASSWORD: workflow_dev_only
+          POSTGRES_DB: workflow
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U workflow -d workflow"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Checkout pinned pre-affinity baseline
+        uses: actions/checkout@v4
+        with:
+          ref: 489c92f19e9fc56196482eeda162dce8ec017569
+          path: .affinity-baseline
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install PostgreSQL client
+        run: |
+          if ! command -v psql >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y postgresql-client
+          fi
+      - name: Build both Release runtimes
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build .affinity-baseline/scaling/WorkflowCore.Scaling.slnx -c Release
+          dotnet build WorkflowCore.slnx -c Release
+      - name: Compare durable throughput and latency on a single runner
+        env:
+          PROCESSORS: ${{ inputs.processors || '4' }}
+          WORKFLOWS: ${{ inputs.workflows || '1000' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT=artifacts/perf/affinity-abba
+          mkdir -p "$OUT"
+          (nproc; free -h; dotnet --info; docker version) > "$OUT/runner.txt"
+          python3 tools/perf/hub-affinity-abba.py \
+            --baseline .affinity-baseline --candidate . --output "$OUT" \
+            --count "$WORKFLOWS" --processors "$PROCESSORS"
+      - name: Publish benchmark summary
+        if: always()
+        shell: bash
+        run: |
+          OUT=artifacts/perf/affinity-abba
+          if test -f "$OUT/report.md"; then cat "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Upload raw per-arm evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: processor-affinity-performance
+          path: artifacts/perf/affinity-abba/
+          if-no-files-found: warn
+          retention-days: 14
+
+  sse-stress-1000-16:
+    if: inputs.scenario == 'sse-stress'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      COMPOSE: deploy/observability/compose.yaml
+      HA: deploy/observability/compose.matching-ha.yaml
+      SHARDS: deploy/observability/compose.matching-shards.yaml
+      ENVFILE: deploy/observability/.env.example
+      WFC_HUB_PUSH_ENABLED: 'true'
+      WFC_HUB_MATCHING_CANDIDATES_ENABLED: 'true'
+      WFC_HUB_MATCHING_PARTITIONS: '4'
+      WFC_HUB_CLAIM_ADMISSION_ENABLED: 'true'
+      WFC_HUB_CLAIM_ADMISSION_MODE: 'demand'
+      WFC_HUB_BATCH_UNCONSTRAINED_CLAIMS: 'true'
+      WFC_HUB_VERIFY_URL: 'http://127.0.0.1:5110'
+      OFFBOARD_PROCESSOR_WORKERS: '8'
+      POLICY_BENCHMARK_ENABLED: 'false'
+      POLICY_BENCHMARK_ONLY: 'false'
+      K6_OFFBOARD_COUNT: '1000'
+      K6_OFFBOARD_VUS: '200'
+      K6_OFFBOARD_TIMEOUT_SECONDS: '900'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Record runner capacity and validate Compose overlays
+        run: |
+          set -euo pipefail
+          echo "CPU cores: $(nproc)"
+          free -h
+          docker compose -f "$COMPOSE" -f "$HA" -f "$SHARDS" \
+            --env-file "$ENVFILE" config --quiet
+          echo "RUN_ID=sse-stress-1000-16-$GITHUB_RUN_ID" >> "$GITHUB_ENV"
+          mkdir -p deploy/observability/results/sse-stress-1000-16
+          chmod 0777 deploy/observability/results deploy/observability/results/sse-stress-1000-16
+
+      - name: Start two Hub replicas and shared PostgreSQL
+        run: |
+          set -euo pipefail
+          docker compose -f "$COMPOSE" -f "$HA" -f "$SHARDS" \
+            --env-file "$ENVFILE" up -d --build hub hub-2 hub-lb prometheus
+          for i in {1..100}; do
+            if curl -fsS http://127.0.0.1:5110/health/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail-with-body -fsS http://127.0.0.1:5110/health/ready
+
+      - name: Start exactly 16 native offboarding processors with SSE push
+        run: |
+          set -euo pipefail
+          docker compose -f "$COMPOSE" -f "$HA" -f "$SHARDS" \
+            --env-file "$ENVFILE" --profile offboarding-load \
+            up -d --build --no-deps --scale processor=16 processor
+          count="$(docker compose -f "$COMPOSE" -f "$HA" -f "$SHARDS" \
+            --env-file "$ENVFILE" --profile offboarding-load ps -q processor | wc -l | tr -d ' ')"
+          echo "Processor containers running: $count"
+          test "$count" -eq 16
+          token="$(grep '^WFC_HUB_AUTH_TOKEN=' "$ENVFILE" | cut -d= -f2-)"
+          for i in {1..90}; do
+            if curl -fsS -H "Authorization: Bearer $token" \
+              http://127.0.0.1:5100/api/hub/workers/transport-diagnostics > /tmp/stress-hub-a.json &&
+              docker compose -f "$COMPOSE" -f "$HA" -f "$SHARDS" --env-file "$ENVFILE" \
+                exec -T hub-lb wget -q -O - --header "Authorization: Bearer $token" \
+                http://hub-2:5100/api/hub/workers/transport-diagnostics > /tmp/stress-hub-b.json &&
+              jq -e -s '(all(.[]; .candidateEnabled == true)) and ((map(.pushConnected) | add) >= 16)' \
+                /tmp/stress-hub-a.json /tmp/stress-hub-b.json > /dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          jq -e -s '(all(.[]; .candidateEnabled == true)) and ((map(.pushConnected) | add) >= 16)' \
+            /tmp/stress-hub-a.json /tmp/stress-hub-b.json
+          echo 'PASS: 16 registered sessions with candidate matching and owner-fenced SSE push'
+
+      - name: Run 1,000-workflow k6 stress while sampling PostgreSQL and CPU
+        run: |
+          set -euo pipefail
+          out=deploy/observability/results/sse-stress-1000-16
+          python3 .github/scripts/sample_dispatch_pressure.py \
+            --output "$out/pressure.json" --interval 1 > "$out/pressure.log" 2>&1 &
+          probe=$!
+          finish() {
+            kill -TERM "$probe" 2>/dev/null || true
+            wait "$probe" || true
+          }
+          trap finish EXIT
+          sleep 2
+          docker compose -f "$COMPOSE" -f "$HA" -f "$SHARDS" \
+            --env-file "$ENVFILE" --profile offboarding-k6 \
+            run --rm --no-deps \
+            -e K6_OFFBOARD_COUNT=1000 \
+            -e K6_OFFBOARD_VUS=200 \
+            -e K6_OFFBOARD_TIMEOUT_SECONDS=900 \
+            -e K6_OFFBOARD_RUN_ID="$RUN_ID" \
+            k6-offboarding 2>&1 | tee "$out/k6.log"
+          finish
+          trap - EXIT
+          cp deploy/observability/results/k6-offboarding-summary.json "$out/k6-summary.json"
+          test -s "$out/pressure.json"
+
+      - name: Verify 1,000 durable completions and output performance metrics
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, pathlib, urllib.request
+          root=pathlib.Path("deploy/observability/results/sse-stress-1000-16")
+          token=next(row.partition("=")[2].strip() for row in
+              pathlib.Path("deploy/observability/.env.example").read_text().splitlines()
+              if row.startswith("WFC_HUB_AUTH_TOKEN="))
+          run=os.environ["RUN_ID"]
+          url="http://127.0.0.1:5110/api/hub/runs/"+run+"/summary"
+          with urllib.request.urlopen(urllib.request.Request(
+              url,headers={"Authorization":"Bearer "+token}),timeout=45) as response:
+              result=json.load(response)
+          assert result["total"]==result["completed"]==1000 and result["failed"]==0, result
+          from datetime import datetime
+          def ts(value): return datetime.fromisoformat(value.replace("Z","+00:00"))
+          elapsed=(ts(result["lastCompletedAt"])-ts(result["firstCreatedAt"])).total_seconds()
+          pressure=json.loads((root/"pressure.json").read_text())
+          commits=(pressure.get("dbDelta") or {}).get("xact_commit")
+          report={
+              "runId":run,"transport":"partition-candidate-matching+owner-fenced-SSE",
+              "hubs":2,"matchingShards":4,"processorReplicas":16,
+              "workflowSlotsPerProcessor":8,"k6VUs":200,"submitted":result["total"],
+              "completed":result["completed"],"failed":result["failed"],
+              "workflowType":"tenant-offboarding-fast","elapsedSeconds":round(elapsed,3),
+              "workflowThroughputPerSecond":round(1000/elapsed,3),
+              "workflowP95Ms":result["p95CompletionMs"],"workflowP99Ms":result["p99CompletionMs"],
+              "cpuBusyPercent":pressure.get("hostCpuBusyPercent"),
+              "pgCommitsPerWorkflow":None if commits is None else round(commits/1000,3),
+              "postgresWaitSamples":pressure.get("sampledPgWaitBackendCounts"),
+              "samplerErrors":pressure.get("errors"),
+              "limitations":"Shared GitHub runner CPU; no separate matched-worker baseline; CPU includes Hub, PostgreSQL, k6 and processors"
+          }
+          (root/"report.json").write_text(json.dumps(report,indent=2)+"\n")
+          print(json.dumps(report,indent=2))
+          PY
+
+      - name: Upload stress logs and PostgreSQL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workflow-hub-sse-stress-1000-16
+          path: deploy/observability/results/sse-stress-1000-16/
+          if-no-files-found: warn
+
+      - name: Print diagnostics on failure
+        if: failure()
+        run: |
+          docker compose -f "$COMPOSE" -f "$HA" -f "$SHARDS" \
+            --env-file "$ENVFILE" --profile offboarding-load \
+            ps -a || true
+          docker compose -f "$COMPOSE" -f "$HA" -f "$SHARDS" \
+            --env-file "$ENVFILE" --profile offboarding-load \
+            logs --tail=150 hub hub-2 hub-lb processor postgres || true
+
+      - name: Cleanup without deleting PostgreSQL volumes
+        if: always()
+        run: |
+          docker compose -f "$COMPOSE" -f "$HA" -f "$SHARDS" \
+            --env-file "$ENVFILE" --profile offboarding-load \
+            --profile offboarding-k6 down --remove-orphans || true

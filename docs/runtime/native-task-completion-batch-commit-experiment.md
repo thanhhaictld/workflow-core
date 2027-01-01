@@ -28,7 +28,7 @@ The batch path still issues per-task SQL statements. It reduces database **trans
 This is a persistence microbenchmark, **not a 1,000-workflow end-to-end benchmark** and not proof PostgreSQL has reached its throughput ceiling. The production Gateway needs a separate, explicitly opt-in, durable-safe microbatch admission policy before these gains (if any) can apply to live worker traffic.
 
 ## To reproduce
-Run the CI workflow `.github/workflows/native-task-commit-postgres-ab.yml` or apply the same runtime schema and run:
+Run the `task-commit` scenario in `.github/workflows/benchmark-native-commit.yml` or apply the same runtime schema and run:
 
 ```sh
 export WFC_TEST_PG='Host=localhost;Port=5432;Database=workflow;Username=workflow;Password=workflow_dev_only'
