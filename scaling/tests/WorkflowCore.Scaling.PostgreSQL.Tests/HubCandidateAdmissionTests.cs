@@ -34,11 +34,20 @@ public sealed class HubCandidateAdmissionTests
         await using (var change = new NpgsqlCommand("UPDATE wfc_scale.hub_task SET partition_id=1 WHERE id=@id",db))
         { change.Parameters.AddWithValue("id",id); await change.ExecuteNonQueryAsync(); }
         Assert.Equal(HubCandidateClaimStatus.Unavailable,(await store.ClaimCandidateAsync(request,default)).Status);
-        await using (var change = new NpgsqlCommand("UPDATE wfc_scale.hub_task SET partition_id=0,hub_id=@other WHERE id=@id",db))
-        { change.Parameters.AddWithValue("id",id); change.Parameters.AddWithValue("other",hub+"-other"); await change.ExecuteNonQueryAsync(); }
-        Assert.Equal(HubCandidateClaimStatus.Unavailable,(await store.ClaimCandidateAsync(request,default)).Status);
-        await using (var change = new NpgsqlCommand("UPDATE wfc_scale.hub_task SET hub_id=@hub WHERE id=@id",db))
-        { change.Parameters.AddWithValue("id",id); change.Parameters.AddWithValue("hub",hub); await change.ExecuteNonQueryAsync(); }
+        var otherId = Guid.NewGuid();
+        await using (var change = new NpgsqlCommand("""
+            UPDATE wfc_scale.hub_task SET partition_id=0 WHERE id=@id;
+            INSERT INTO wfc_scale.hub_task(id,hub_id,partition_id,task_type,task_version,payload)
+            VALUES (@otherId,@otherHub,0,'activity',1,'{}');
+            """, db))
+        {
+            change.Parameters.AddWithValue("id", id);
+            change.Parameters.AddWithValue("otherId", otherId);
+            change.Parameters.AddWithValue("otherHub", hub + "-other");
+            await change.ExecuteNonQueryAsync();
+        }
+        Assert.Equal(HubCandidateClaimStatus.Unavailable,
+            (await store.ClaimCandidateAsync(request with { TaskId = otherId }, default)).Status);
         var leased = await store.ClaimCandidateAsync(request, default);
         Assert.Equal(HubCandidateClaimStatus.Leased, leased.Status);
         Assert.NotNull(leased.Lease);

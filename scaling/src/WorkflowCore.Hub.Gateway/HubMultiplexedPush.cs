@@ -65,7 +65,8 @@ internal sealed class HubMultiplexedPush(
         }
     }
 
-    public Session? Register(HubPushProcessorRegistration registration, string? credential = null, HubAccessContext? access = null)
+    public async Task<Session?> RegisterAsync(HubPushProcessorRegistration registration, CancellationToken ct,
+        string? credential = null, HubAccessContext? access = null)
     {
         registration.Topology?.Validate();
         var verifiedTopology = HubTopologyAuthorization.Verify(registration.Topology, credential,
@@ -83,6 +84,9 @@ internal sealed class HubMultiplexedPush(
             registration.Capabilities.Select(c => (c.HubId, c.Kind)).Distinct().Count() !=
                 registration.Capabilities.Length)
             throw new ArgumentException("Invalid processor push registration");
+        var identity = new HubPushOwnerSession(Guid.NewGuid(), _instance, ownership.NodeId);
+        if (access is not null)
+            identity = await partitions.SignPushSessionAsync(identity, access.LeaseOwnerPrefix, ct);
         lock (_gate)
         {
             var now = DateTime.UtcNow;
@@ -96,7 +100,6 @@ internal sealed class HubMultiplexedPush(
                 }
             }
             if (_sessions.Count >= 8192 || !_processors.Add((access?.PrincipalId, registration.ProcessorId))) return null;
-            var identity = new HubPushOwnerSession(Guid.NewGuid(), _instance, ownership.NodeId);
             var result = new Session(registration, identity, verifiedTopology, access);
             _sessions.Add(identity.SessionId, result);
             HubTelemetry.RecordTopologyRegistration(verifiedTopology is not null);
@@ -279,7 +282,7 @@ internal sealed class HubMultiplexedPush(
                 if (session.Access is not null) worker = session.Access.BindWorker(worker);
                 var request = new HubClaimRequest(worker, [grant.HubId], capabilities.Tasks, grant.Credits,
                     capabilities.Workflows, grant.Partition, ownership.PartitionCount)
-                 { ProcessorTopology = session.VerifiedTopology };
+                 { ProcessorTopology = session.VerifiedTopology, TenantScoped = session.Access is not null };
                 Interlocked.Increment(ref _claims);
                 if (candidate.Enabled)
                 {
@@ -317,7 +320,8 @@ internal sealed class HubMultiplexedPush(
         tasks.ClaimAsync(request.WorkerId, request.Hubs, request.Capabilities, 1, TimeSpan.FromSeconds(45),
             CancellationToken.None, request.Workflows, request.MatchingPartition,
             request.MatchingPartitionCount, deferWhenBusy: true,
-            ownerFence: new HubClaimOwnerFence(owner.OwnerId, owner.Epoch), topology: request.ProcessorTopology);
+            ownerFence: new HubClaimOwnerFence(owner.OwnerId, owner.Epoch), topology: request.ProcessorTopology,
+            tenantScoped: request.TenantScoped);
 
     public bool IsExpired(Session session)
     {
@@ -362,12 +366,11 @@ internal sealed class HubMultiplexedPush(
             recovery.Session.SessionId == Guid.Empty || recovery.Session.InstanceId == Guid.Empty ||
             string.IsNullOrWhiteSpace(recovery.Session.OwnerId) || recovery.Session.OwnerId.Length > 128)
             throw new ArgumentException("Invalid push grant recovery");
+        if (access is not null && !access.Allows(recovery.Grant.HubId, HubPermissions.TaskClaim))
+            throw new UnauthorizedAccessException("Push recovery authority is invalid");
         bool stopped;
         lock (_gate)
         {
-            if (access is not null && _sessions.TryGetValue(recovery.Session.SessionId, out var existing) &&
-                !string.Equals(existing.Access?.PrincipalId, access.PrincipalId, StringComparison.Ordinal))
-                throw new UnauthorizedAccessException("Session belongs to another principal");
             // A missing session is proof only on the exact server process that
             // issued it. A new server at the same URL must use the SQL fence.
             stopped = recovery.Session.InstanceId == _instance && recovery.Session.OwnerId == ownership.NodeId &&
@@ -376,6 +379,6 @@ internal sealed class HubMultiplexedPush(
                     !s.Pending.ContainsKey(recovery.Grant.Sequence));
         }
         return await partitions.IsPushGrantRetiredAsync(recovery, stopped, ct,
-            access?.BindWorker(recovery.LeaseOwner));
+            access?.LeaseOwnerPrefix, access?.BindWorker(recovery.LeaseOwner));
     }
 }

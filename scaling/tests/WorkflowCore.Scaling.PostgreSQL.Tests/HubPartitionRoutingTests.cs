@@ -19,6 +19,17 @@ public sealed class HubPartitionRoutingTests
             do { workflowIds[partition] = Guid.NewGuid(); }
             while (HubPartitionRouter.ForWorkflow(workflowIds[partition], 4) != partition);
         }
+        await using (var parent = tasks.DataSource.CreateCommand("""
+            INSERT INTO wfc_scale.hub_workflow
+                (id,hub_id,definition_id,definition_version,partition_id,input_json,step_count)
+            SELECT id,@hub,'routing',1,ordinal-1,'{}',1
+            FROM unnest(@ids) WITH ORDINALITY AS workflows(id,ordinal)
+            """))
+        {
+            parent.Parameters.AddWithValue("hub", hub);
+            parent.Parameters.AddWithValue("ids", workflowIds);
+            await parent.ExecuteNonQueryAsync();
+        }
         var first = await tasks.EnqueueAsync(route, "{}", workflowIds[1], "first", default);
         var second = await tasks.EnqueueAsync(route, "{}", workflowIds[1], "second", default);
         var other = await tasks.EnqueueAsync(route, "{}", workflowIds[2], "other", default);

@@ -139,14 +139,13 @@ public sealed class HubCandidateReaderTests
             VALUES (@a,@hub,0,'__workflow__',1,'{}',@workflow),
                    (@b,@hub,0,'__workflow__',1,'{}',@workflow),
                    (@largeTask,@hub,0,'__workflow__',1,'{}',@largeWorkflow),
-                   (@missingTask,@hub,0,'__workflow__',1,'{}',@missingWorkflow);
+                   (@missingTask,@hub,0,'__workflow__',1,'{}',NULL);
             """, db))
         {
             command.Parameters.AddWithValue("workflow", workflow); command.Parameters.AddWithValue("hub", hub);
             command.Parameters.AddWithValue("largeWorkflow", largeWorkflow); command.Parameters.AddWithValue("largeDefinition", new string('d', 5000));
             command.Parameters.AddWithValue("a", normalA); command.Parameters.AddWithValue("b", normalB);
             command.Parameters.AddWithValue("largeTask", largeTask); command.Parameters.AddWithValue("missingTask", missingTask);
-            command.Parameters.AddWithValue("missingWorkflow", Guid.NewGuid());
             await command.ExecuteNonQueryAsync();
         }
         await using var tasks = new HubTaskStore(database);
@@ -177,6 +176,8 @@ public sealed class HubCandidateReaderTests
         var missing = Assert.Single((await reader.HydrateAsync(hub, 0, 64, [missingTask], 4096, default)).Items);
         Assert.False(missing.WorkflowMetadataComplete);
         Assert.Null(missing.DefinitionId);
+        Assert.True(Assert.Single((await reader.HydrateAsync(hub, 0, 64, [normalB], 4096, default)).Items)
+            .WorkflowMetadataComplete);
         var bounded = reader.WorkflowCacheSnapshot;
         Assert.InRange(bounded.Entries, 0, 1);
         Assert.InRange(bounded.Bytes, 0, 1024);
@@ -347,7 +348,8 @@ public sealed class HubCandidateReaderTests
         await using (var command = new NpgsqlCommand("""
             INSERT INTO wfc_scale.hub_workflow(id,hub_id,definition_id,definition_version,partition_id,input_json,step_count)
             VALUES (@a,@hub,'a',1,0,'{}',1),(@b,@hub,'b',2,1,'{}',1),(@c,@hub,'c',3,0,'{}',1),
-                   (@expire,@hub,'before-expiry',4,0,'{}',1);
+                   (@expire,@hub,'before-expiry',4,0,'{}',1),
+                   (@missing,@hub,repeat('d',5000),6,0,'{}',1);
             INSERT INTO wfc_scale.hub_task(id,hub_id,partition_id,task_type,task_version,payload,workflow_id)
             VALUES (@ta,@hub,0,'__workflow__',1,'{}',@a),(@tb,@hub,1,'__workflow__',1,'{}',@b),
                    (@tc,@hub,0,'__workflow__',1,'{}',@c),(@te,@hub,0,'__workflow__',1,'{}',@expire),
@@ -383,17 +385,16 @@ public sealed class HubCandidateReaderTests
         await Task.Delay(30);
         await using (var update = new NpgsqlCommand("""
             UPDATE wfc_scale.hub_workflow SET definition_id='after-expiry',definition_version=5 WHERE id=@expire;
-            INSERT INTO wfc_scale.hub_workflow(id,hub_id,definition_id,definition_version,partition_id,input_json,step_count)
-            VALUES (@missing,@hub,'appeared-after-miss',6,0,'{}',1);
+            UPDATE wfc_scale.hub_workflow SET definition_id='fits-after-expiry' WHERE id=@missing;
             """,db))
         { update.Parameters.AddWithValue("expire",expireWorkflow); update.Parameters.AddWithValue("missing",missingWorkflow);
-          update.Parameters.AddWithValue("hub",hub); await update.ExecuteNonQueryAsync(); }
+          await update.ExecuteNonQueryAsync(); }
         var refreshedPositive = Assert.Single((await expiring.HydrateAsync(hub,0,64,[expireTask],4096,default)).Items);
         var refreshedNegative = Assert.Single((await expiring.HydrateAsync(hub,0,64,[missingTask],4096,default)).Items);
         Assert.Equal("after-expiry",refreshedPositive.DefinitionId);
         Assert.Equal(5,refreshedPositive.DefinitionVersion);
         Assert.True(refreshedNegative.WorkflowMetadataComplete);
-        Assert.Equal("appeared-after-miss",refreshedNegative.DefinitionId);
+        Assert.Equal("fits-after-expiry",refreshedNegative.DefinitionId);
     }
 
     [Fact]

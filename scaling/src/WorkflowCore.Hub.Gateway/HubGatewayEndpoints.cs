@@ -69,8 +69,14 @@ public static class HubGatewayEndpoints
 
     public static WebApplication MapHubGateway(this WebApplication app)
     {
-        var isolation = Environment.GetEnvironmentVariable("WFC_HUB_TENANT_ISOLATION_ENABLED")
-            is "true" or "1" or "True";
+        var isolationSetting = Environment.GetEnvironmentVariable("WFC_HUB_TENANT_ISOLATION_ENABLED");
+        var isolation = isolationSetting switch
+        {
+            null or "0" => false,
+            "1" => true,
+            _ when bool.TryParse(isolationSetting, out var enabled) => enabled,
+            _ => throw new InvalidOperationException("WFC_HUB_TENANT_ISOLATION_ENABLED requires true, false, 1, or 0.")
+        };
         var token = Environment.GetEnvironmentVariable("WFC_HUB_AUTH_TOKEN");
         if (isolation)
         {
@@ -158,14 +164,19 @@ public static class HubGatewayEndpoints
 
         routes.MapPost("/workflows", async (
             HubWorkflowStartRequest request, HubWorkflowStore workflows,
-            HubRemoteWorkflowStore remote, HubDefinitionStore registry,
+            HubRemoteWorkflowStore remote, HubDefinitionStore registry, HttpContext context,
             HubReadinessBroadcaster readiness, CancellationToken ct) =>
         {
             try
             {
-                var def=await registry.GetAsync(request.HubId,request.DefinitionId,request.Version,ct);
-                var id = def is null ? await workflows.StartAsync(request, ct)
-                    : await remote.StartAsync(request,ct);
+                Guid id;
+                if (HubTenantIsolation.Access(context) is not null)
+                    id = await remote.StartNativeAsync(request, ct);
+                else
+                {
+                    var def = await registry.GetAsync(request.HubId, request.DefinitionId, request.Version, ct);
+                    id = def is null ? await workflows.StartAsync(request, ct) : await remote.StartAsync(request, ct);
+                }
                 readiness.PublishFallback(request.HubId);
                 return Results.Accepted($"/api/hub/workflows/{id}", new { workflowId = id });
             }
@@ -184,9 +195,12 @@ public static class HubGatewayEndpoints
         });
 
         routes.MapGet("/workflows/{id:guid}/native-runtime", async (Guid id,
-            HubNativeWorkflowStore native, CancellationToken ct) =>
+            HubNativeWorkflowStore native, HttpContext context, CancellationToken ct) =>
         {
-            var runtime = await native.GetRuntimeAsync(id,ct);
+            var access = HubTenantIsolation.Access(context);
+            var runtime = access is null ? await native.GetRuntimeAsync(id, ct)
+                : await native.GetRuntimeForLeaseAsync(id, HubTenantIsolation.ResourceScope(context)!,
+                    access.LeaseOwnerPrefix, ct);
             return runtime is null ? Results.NotFound() : Results.Ok(runtime);
         });
         routes.MapPost("/workflows/{id:guid}/native-commits", CommitNativeAsync);
@@ -198,22 +212,25 @@ public static class HubGatewayEndpoints
             catch(InvalidOperationException ex){return Results.Conflict(new{error=ex.Message});}
         });
         routes.MapPost("/workflows/{id:guid}/status", async (Guid id, HubNativeStatusChange request,
-            HubNativeWorkflowStore native, HubReadinessBroadcaster readiness, CancellationToken ct) =>
+            HubNativeWorkflowStore native, HubReadinessBroadcaster readiness, HttpContext context, CancellationToken ct) =>
         {
             try
             {
                 if(!await native.ChangeStatusAsync(id,request,ct))return Results.Conflict();
-                var runtime=await native.GetRuntimeAsync(id,ct);
-                if(runtime is not null)readiness.PublishFallback(runtime.HubId);
+                var hub = HubTenantIsolation.ResourceScope(context) ?? (await native.GetRuntimeAsync(id, ct))?.HubId;
+                if (hub is not null) readiness.PublishFallback(hub);
                 return Results.NoContent();
             }
             catch(ArgumentException ex){return Results.BadRequest(new{error=ex.Message});}
             catch(InvalidOperationException ex){return Results.Conflict(new{error=ex.Message});}
         });
         routes.MapGet("/workflows/{id:guid}/runtime", async (Guid id,
-            HubRemoteWorkflowStore remote, CancellationToken ct) =>
+            HubRemoteWorkflowStore remote, HttpContext context, CancellationToken ct) =>
         {
-            var runtime=await remote.GetRuntimeAsync(id,ct);
+            var access = HubTenantIsolation.Access(context);
+            var runtime = access is null ? await remote.GetRuntimeAsync(id, ct)
+                : await remote.GetRuntimeForLeaseAsync(id, HubTenantIsolation.ResourceScope(context)!,
+                    access.LeaseOwnerPrefix, ct);
             return runtime is null?Results.NotFound():Results.Ok(runtime);
         });
         routes.MapPost("/workflows/{id:guid}/transitions", async (Guid id,
@@ -564,7 +581,7 @@ public static class HubGatewayEndpoints
             {
                 var items = await store.ClaimAsync(request.WorkerId,
                     request.Hubs, request.Capabilities, request.MaxTasks,
-                    TimeSpan.FromSeconds(45), ct, request.Workflows);
+                    TimeSpan.FromSeconds(45), ct, request.Workflows, tenantScoped: request.TenantScoped);
                 Interlocked.Increment(ref _pullClaims);
                 if (items.Count == 0) Interlocked.Increment(ref _pullEmptyClaims);
                 return Results.Ok(items);

@@ -441,7 +441,8 @@ public sealed class HubCandidateAcquisition : BackgroundService
         {
             var items = active.SelectMany(x => x.Reservations.Select(r => new HubCandidateBatchItem(
                 r.Candidate.Id, r.Candidate.Epoch, x.Demand.Request.WorkerId,
-                x.Demand.Request.Capabilities, x.Demand.Request.Workflows, x.Demand.Request.ProcessorTopology))).ToArray();
+                x.Demand.Request.Capabilities, x.Demand.Request.Workflows, x.Demand.Request.ProcessorTopology,
+                x.Demand.Request.TenantScoped))).ToArray();
             HubTelemetry.CandidateBatchFill.Record(items.Length);
             foreach (var (demand, _) in active)
                 HubTelemetry.CandidateDemandToAdmissionDuration.Record(
@@ -515,7 +516,8 @@ public sealed class HubCandidateAcquisition : BackgroundService
         try
         {
             var claim = new HubCandidateBatchClaim(
-                reservations.Select(r => new HubCandidateBatchItem(r.Candidate.Id, r.Candidate.Epoch)).ToArray(),
+                reservations.Select(r => new HubCandidateBatchItem(r.Candidate.Id, r.Candidate.Epoch,
+                    TenantScoped: request.TenantScoped)).ToArray(),
                 request.WorkerId, first.Owner.HubId, first.Owner.Partition, first.PartitionCount,
                 request.Capabilities, request.Workflows, first.Owner, TimeSpan.FromSeconds(45), request.ProcessorTopology);
             var result = await _tasks.ClaimCandidateBatchAsync(claim, ct, _admissionTestHooks);
