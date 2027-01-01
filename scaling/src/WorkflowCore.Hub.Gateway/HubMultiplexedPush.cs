@@ -70,10 +70,10 @@ internal sealed class HubMultiplexedPush(
         registration.Topology?.Validate();
         var verifiedTopology = HubTopologyAuthorization.Verify(registration.Topology, credential,
             Environment.GetEnvironmentVariable("WFC_HUB_PROCESSOR_TOPOLOGY_CREDENTIALS"));
-        return RegisterVerified(registration, verifiedTopology);
+        return RegisterVerified(registration, verifiedTopology, access);
     }
 
-    private Session? RegisterVerified(HubPushProcessorRegistration registration, HubProcessorTopology? verifiedTopology)
+    private Session? RegisterVerified(HubPushProcessorRegistration registration, HubProcessorTopology? verifiedTopology, HubAccessContext? access = null)
     {
         if (registration.ProcessorId == Guid.Empty || registration.PartitionCount != ownership.PartitionCount ||
             registration.ActivitySlots is < 0 or > 256 || registration.WorkflowSlots is < 0 or > 256 ||
