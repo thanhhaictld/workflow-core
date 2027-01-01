@@ -13,7 +13,7 @@ completed successfully:
 
 - .NET 10 build for the distributed runtime and development API sample.
 - PostgreSQL 17 service container.
-- SQL migrations `002`, `003`, `004` applied by psql.
+- Scaling golden schema applied with `golang-migrate`.
 - **8/8** xUnit integration tests passed.
 
 Tests in `scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/DistributedRuntimeTests.cs`:
@@ -33,8 +33,7 @@ long-running stress test, DR validation or proof of remote activity exactly-once
 
 1. Install .NET 10 SDK and PostgreSQL 17.
 2. Create a dedicated disposable test database.
-3. Apply `scaling/sql/002_distributed_runtime.sql`,
-   `003_signal_delivery.sql`, `004_request_dedupe.sql`.
+3. Apply the scaling schema with `golang-migrate`.
 4. Export `WFC_TEST_PG` connection string.
 5. Run:
 

@@ -87,27 +87,10 @@ Use `pwsh -NoProfile -File ./scripts/dev.ps1 up` for the local development stack
 [monitor setup guide](monitor/README.md) and `pwsh ./scripts/dev.ps1 help`.
 
 1. Provide PostgreSQL 17 or newer. Apply EF migrations from the original
-   `WorkflowCore.Persistence.PostgreSQL` provider and the new SQL files in order:
-   `scaling/sql/002_distributed_runtime.sql`,
-   `scaling/sql/003_signal_delivery.sql`,
-   `scaling/sql/004_request_dedupe.sql`, and
-   `scaling/sql/005_execution_history.sql`.
-   Current Hub deployments apply migrations through
-   `scaling/sql/035_hub_ready_notifications.sql` in the [Compose setup order](observability/compose.yaml),
-   skipping retired index-only migrations 023 and 025–027, as configured in
-   Compose and `scripts/dev.ps1`. Migration 029 adds candidate discovery indexes;
-   030 adds the opt-in notification outbox; 031 concurrently drops five retired
-   compatibility claim indexes without changing task data. Migration 032 adds
-   exact task-ID notification hints while retaining indexed reconciliation. Run 031 with
-   autocommit, outside a transaction block. Migrations 015–019 add activity
-   ordering and matching ownership/hints; 020–024 add reconciliation and claim indexes.
-   Migration 028 remains in the ordered migration history for databases where
-   it was previously installed; normal setup does not install it.
-   See the [ordered merge experiment](docs/hub-ordered-capability-merge-experiment.md)
-   and [snapshot contract reuse investigation](docs/snapshot-contract-reuse-throughput.md).
-   Migration 014 enables transaction-committed cross-pod work-ready hints; the
-   2-second readiness sweep continues for legacy/SSE consumers, while owner
-   candidate discovery retains its indexed 10-second recovery sweep.
+   `WorkflowCore.Persistence.PostgreSQL` provider. The `golang-migrate` service
+   applies the golden `wfc_scale` schema from `scaling/sql` before the Hub starts.
+   For local development, `pwsh ./scripts/dev.ps1 db-undo` reverses that schema.
+
 2. Add project reference to `scaling/src/WorkflowCore.Scaling.PostgreSQL`.
 3. Configure DI:
 
@@ -153,7 +136,7 @@ No multi-region active/active deployment is supported.
 dotnet test scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj
 ```
 
-The GitHub Actions workflow supplies PostgreSQL and applies SQL migrations.
+The GitHub Actions workflow supplies PostgreSQL and applies the golden scaling schema with `golang-migrate`.
 A dedicated PostgreSQL schema is recommended for each performance benchmark.
 
 ## Deployment caveats

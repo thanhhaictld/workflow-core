@@ -60,7 +60,7 @@ Notes:
 | `WorkQueueAdministration` | `.../WorkQueueAdministration.cs` | Queue counters, oldest ready age, manual dead-letter requeue |
 | `PostgresContext` | Existing `WorkflowCore.Persistence.PostgreSQL` | Original workflow pointers/subscriptions/errors schema |
 | Existing `IWorkflowExecutor` | `src/WorkflowCore/Services/WorkflowExecutor.cs` | Step execution and progression with existing DSL |
-| `wfc_scale` tables | `scaling/sql/002..004` | Work-item state, gates, durable events, delivery markers, idempotency keys |
+| `wfc_scale` schema | `scaling/sql/001_initial_schema.up.sql` | Golden schema for the distributed runtime and Hub |
 
 ## 4. Scaling behavior
 

@@ -2,10 +2,10 @@
 
 **Status:** reference procedure; not a production-approved runbook.
 
-For the Hub runtime, apply the migrations listed in the Compose setup through
-`035_hub_ready_notifications.sql`. This setup skips retired migrations 033 and
-034 and leaves existing historical data intact. Migration 031 requires
-autocommit outside a transaction block. See the [current Hub runtime guide](current-runtime.md).
+For fresh development databases, the Compose migration service applies the
+golden scaling schema with `golang-migrate`. Its paired down script reverses
+the baseline. This is not an upgrade path for databases created with the old
+numbered scripts. See the [current Hub runtime guide](current-runtime.md).
 
 The procedure below covers the direct PostgreSQL runtime. Use a separate
 workflow ledger from Hub-managed execution and the upstream dispatch path.
@@ -15,7 +15,7 @@ workflow ledger from Hub-managed execution and the upstream dispatch path.
 - .NET 10 build/runtime; PostgreSQL 17 is the CI test target.
 - One writable PostgreSQL primary reachable from all replicas.
 - The original Workflow Core PostgreSQL/EF schema (`wfc`) installed first.
-- The four `wfc_scale` SQL migrations applied in ascending order.
+- The `wfc_scale` golden schema applied by the migration service.
 - Identical workflow definitions, step assemblies, serializer types and
   deployment version across worker replicas.
 - Secrets provisioned through a secret manager, not source files.
@@ -36,10 +36,7 @@ After the original EF tables exist:
 ```bash
 export PGHOST=localhost PGPORT=5432 PGDATABASE=workflow PGUSER=workflow
 # PGPASSWORD must be supplied securely by your runtime
-psql -v ON_ERROR_STOP=1 -f scaling/sql/002_distributed_runtime.sql
-psql -v ON_ERROR_STOP=1 -f scaling/sql/003_signal_delivery.sql
-psql -v ON_ERROR_STOP=1 -f scaling/sql/004_request_dedupe.sql
-psql -v ON_ERROR_STOP=1 -f scaling/sql/005_execution_history.sql
+docker compose -f scaling/compose.monitor.yaml run --rm migrate
 ```
 
 Verify:

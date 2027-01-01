@@ -8,7 +8,7 @@ namespace WorkflowCore.Scaling.PostgreSQL.Tests;
 /// <summary>
 /// Real PostgreSQL contract test: external definition/policy registration,
 /// revision-fenced processor transitions, durable timers and worker completions.
-/// Requires WFC_TEST_PG with migrations 002 and 007-010 applied.
+/// Requires WFC_TEST_PG with the scaling golden schema applied.
 /// </summary>
 public sealed class HubRemoteSchedulerTests
 {

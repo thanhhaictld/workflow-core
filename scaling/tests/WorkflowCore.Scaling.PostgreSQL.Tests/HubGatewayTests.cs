@@ -5,7 +5,7 @@ using Xunit;
 namespace WorkflowCore.Scaling.PostgreSQL.Tests;
 
 /// <summary>Real PostgreSQL acceptance tests for Hub-side admission and fencing.
-/// CI provisions WFC_TEST_PG and applies scaling/sql/007_hub_gateway.sql.
+/// CI provisions WFC_TEST_PG and applies the scaling golden schema.
 /// </summary>
 public sealed class HubGatewayTests
 {

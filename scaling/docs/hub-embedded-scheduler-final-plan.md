@@ -35,7 +35,7 @@ Current branch projects:
 | `scaling/src/WorkflowCore.Hub` | `HubWorkflowStore` runs a sequential Hub-managed chain; `HubTaskStore` provides durable activity claims/leases | Extract command/state transaction service; add timer and workflow-task contracts |
 | `scaling/sample/onboarding/WorkflowCore.Hub.Host` | Hosts API and background broadcaster; no timer scheduler | Register `AddHubScheduling()` alongside `AddHubGateway()` |
 | `scaling/sample/onboarding/WorkflowCore.Scaling.Worker` | Supports remote activity handlers | Evolve into / add an independent sample Provisioner host |
-| `scaling/sql/007_hub_gateway.sql`, `008_hub_workflows.sql`, `009_hub_task_attempts.sql` | Task, sequential workflow and task-attempt journal exist | Add forward-only migrations for timers and resumable workflow tasks; preserve existing data |
+| `scaling/sql/001_initial_schema.up.sql` | Golden baseline contains Hub task, workflow and task-attempt schema | Keep scheduler and native runtime objects in the canonical fresh-install baseline |
 | `monitor` | One unified list, legacy and Hub details, Hub attempt waterfall | Add timer/wait rows and workflow-processor task attempts to the same read model |
 
 No scheduler implementation, remote `IWorkflow<T>` processor, or generic external workflow transition command currently exists. Do not describe them as already implemented.
@@ -144,7 +144,7 @@ Concurrency policy declarations must become serializable descriptions of resourc
 
 ## 6. Durable timer design
 
-**Proposed migration:** `scaling/sql/010_hub_timers.sql` (additive; the existing last migration is 009).
+**Schema location:** `scaling/sql/001_initial_schema.up.sql` (timer schema is part of the consolidated fresh-install baseline).
 
 ```sql
 CREATE TABLE wfc_scale.hub_timer (

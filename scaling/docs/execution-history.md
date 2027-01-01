@@ -12,7 +12,7 @@ an immutable audit trail.
 
 ## Storage and API
 
-Apply `scaling/sql/005_execution_history.sql` **after** migrations 002–004.
+Execution history is included in `scaling/sql/001_initial_schema.up.sql`.
 Each journal row has a database-generated `history_id`, `workflow_id`,
 `recorded_at` (database insertion time), `occurred_at` (event occurrence
 time), `event_type`, optional work-item/pointer/step/attempt IDs,

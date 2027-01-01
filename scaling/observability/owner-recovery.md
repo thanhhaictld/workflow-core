@@ -36,7 +36,7 @@ make obs-matcher-failover
 make obs-down                         # stop containers; retain volumes
 ```
 
-Other owner-recovery actions remain available directly through `scripts/owner-recovery.ps1`, for example `db-test`, `smoke-test`, `stress-test`, and `fault-test`. Use `-Processors`, `-ComposeFile`, `-EnvFile`, and other script parameters to customize them. `OBS_ENV_FILE` and `OBS_COMPOSE_FILE` overrides are supported. The launcher applies ordered forward migrations with `ON_ERROR_STOP`; it never resets the runtime schema. The 16 processor containers each run independent 8-slot workflow and activity lanes.
+Other owner-recovery actions remain available directly through `scripts/owner-recovery.ps1`, for example `db-test`, `smoke-test`, `stress-test`, and `fault-test`. Use `-Processors`, `-ComposeFile`, `-EnvFile`, and other script parameters to customize them. `OBS_ENV_FILE` and `OBS_COMPOSE_FILE` overrides are supported. The Compose `golang-migrate` service applies the golden baseline before the Hub starts. The 16 processor containers each run independent 8-slot workflow and activity lanes.
 The active workload supports `K6_POLICY_MODE=unordered` or `partition`. Historical keyed evidence remains available for compatibility analysis.
 Run `make ups-16` after changing application code to rebuild and start
 the runtime before running the test, test-4k, smoke-test or stress-test target. These

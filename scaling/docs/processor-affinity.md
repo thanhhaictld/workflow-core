@@ -70,7 +70,8 @@ until P2 authenticates it and enforces placement across all claim routes.
 
 ## P2: atomic required placement
 
-Apply migration 042 **before** deploying P2 binaries. It atomically replaces the
+The golden schema includes the migration 042 lease-fence constraint and supports
+the current affinity behavior on fresh installs. It atomically replaces the
 P1 disabled constraint with a lease-epoch proof constraint. A required-affinity
 task cannot enter the leased state without matching region/node evidence bound
 to its current epoch. Older SQL claim code cannot reuse the proof from a prior
@@ -126,7 +127,7 @@ the required epoch proof. P3 will add preferred policy and bounded labels.
 
 ## P3: preferred placement, fallback and required labels
 
-Apply migration 043 and upgrade every Hub before enabling
+The golden schema includes the migration 043 extended placement policies. Upgrade every Hub before enabling
 `WFC_HUB_EXTENDED_AFFINITY_ENABLED=true` alongside
 `WFC_HUB_PROCESSOR_AFFINITY_ENABLED=true`. Extended policies use native commit
 protocol 3 and standalone endpoint `POST /api/hub/affinity-tasks/v3`.
