@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Link } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { stringify } from "yaml";
@@ -83,7 +83,7 @@ export function HubDefinitionDetail({ hubId, definitionId }: {
   return <div className="space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <Link href="/definitions" className="mb-3 inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
+        <Link to="/definitions" className="mb-3 inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
           <ArrowLeft size={14} />Workflow definitions
         </Link>
         <h1 className="break-all text-xl font-bold sm:text-2xl">{definitionId}</h1>

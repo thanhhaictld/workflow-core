@@ -22,7 +22,7 @@ those versions. Build fingerprints are informational, not an execution gate. If 
 ~~~mermaid
 flowchart LR
   K6["k6 workflow stress test"] -->|REST| H["Hub Gateway"]
-  UI["Next.js monitor"] -->|server-side Hub API| H
+  UI["React monitor"] -->|server-side Hub API| H
   UI -->|legacy /backend proxy| API["Workflow Core monitor API"]
   API --> P
   H --> P[("PostgreSQL")]
@@ -113,7 +113,7 @@ Make and the PowerShell owner-recovery launcher load [golden.mk](golden.mk), ove
 resolved configuration. Only the explicitly destructive `obs-clean` removes volumes.
 
 For benchmarking, start the stack with `make ups-16 WORKFLOW_HUB_QUERIES_ENABLED=false`
-or set the flag to `false` in the observability `.env`. The Next.js Operations
+or set the flag to `false` in the observability `.env`. The React Operations
 page then reads only Prometheus, and the monitor skips its Hub workflow,
 definition, and trace requests. Grafana and collectors continue to receive
 telemetry. The Hub's periodic database sampler has its own
@@ -132,7 +132,7 @@ the golden sampler setting false. For a sampler A/B, see
 `HUB_SCHEDULER_ENABLED=false` only when you deploy a separate scheduler
 host using the same scheduling module later. PostgreSQL owns timer deadlines;
 SSE is a non-durable hint. The timer journal populates actual waiting bars
-in the existing Next.js workflow waterfall.
+in the existing React workflow waterfall.
 
 To run a timer-based k6 workload, set `K6_DEFINITION=tenant-onboarding-timer`
 in `deploy/observability/.env` and run k6 as below. Timer fire rate and
@@ -281,7 +281,7 @@ command above before expecting it to appear. Registrations are persistent
 and stay visible after those processors are stopped, until the database is
 reset.
 
-If the definition is missing, check `/api/hub-definitions` on the Next.js
+If the definition is missing, check `/api/hub-definitions` on the React
 monitor. A 503/502 indicates a Hub/token connection problem; a successful
 empty array means this database has not received a processor registration.
 

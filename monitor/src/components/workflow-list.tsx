@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Link } from "react-router-dom";
 import { useCallback, useEffect, useState } from "react";
 import { Activity, AlertTriangle, ArrowRight, CheckCircle2, Clock3, GitBranch, LoaderCircle, RefreshCw, Search, Workflow } from "lucide-react";
 import { durationMs, formatDate, formatDuration, shortId } from "@/lib/format";
@@ -41,7 +41,7 @@ function WorkflowRow({ workflow }: { workflow: WorkflowItem }) {
   const age = workflow.completedAt ? duration : durationMs(workflow.createdAt, new Date().toISOString());
   return <tr className="border-t border-border/75 transition-colors hover:bg-muted/40">
     <td className="px-5 py-4">
-      <Link href={path} className="group block max-w-[350px]">
+      <Link to={path} className="group block max-w-[350px]">
         <span className="flex items-center gap-2 font-semibold text-foreground group-hover:text-blue-600 dark:group-hover:text-blue-400">
           <span className="truncate">{workflow.definitionId}</span><ArrowRight className="size-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" />
         </span>
@@ -62,7 +62,7 @@ function WorkflowRow({ workflow }: { workflow: WorkflowItem }) {
         : <span className="text-xs text-muted-foreground">—</span>}
     </td>
     <td className="px-5 py-4">
-      <Link aria-label={`Review execution trace for ${workflow.definitionId}`} href={path}
+      <Link aria-label={`Review execution trace for ${workflow.definitionId}`} to={path}
         className={buttonClasses("outline", "sm")}>Trace <ArrowRight size={13} /></Link>
     </td>
   </tr>;

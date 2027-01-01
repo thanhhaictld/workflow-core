@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { Link } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { Activity, BarChart3, BookOpen, ChevronRight, CircleHelp, GitBranch, Layers3, ListTree, Menu, Moon, Sun, X } from "lucide-react";
 import { Button, cn } from "./ui";
@@ -9,7 +9,7 @@ import { Button, cn } from "./ui";
 const documentation = "https://github.com/thanhhaictld/workflow-core/blob/feat/workflow-monitor-dashboard/docs/runtime/execution-history.md";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
+  const pathname = useLocation().pathname;
   const isDetail = /^\/workflows\/[^/]+/.test(pathname);
   const isDefinitions = pathname.startsWith("/definitions");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -50,17 +50,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
       <nav className="flex-1 px-3 py-6">
         <div className="px-3 pb-3 text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Workspace</div>
-        <Link href="/operations" onClick={() => setSidebarOpen(false)}
+        <Link to="/operations" onClick={() => setSidebarOpen(false)}
           className={cn("flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors",
             pathname.startsWith("/operations") ? "bg-primary/10 font-semibold text-foreground" : "text-muted-foreground hover:bg-muted")}>
           <BarChart3 size={17} /><span>Operations dashboard</span><ChevronRight size={15} className="ml-auto opacity-50" />
         </Link>
-        <Link href="/workflows" onClick={() => setSidebarOpen(false)}
+        <Link to="/workflows" onClick={() => setSidebarOpen(false)}
           className={cn("flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors",
             pathname.startsWith("/workflows") ? "bg-primary/10 font-semibold text-foreground" : "text-muted-foreground hover:bg-muted")}>
           <Activity size={17} /><span>Workflow runs</span><ChevronRight size={15} className="ml-auto opacity-50" />
         </Link>
-        <Link href="/definitions" onClick={() => setSidebarOpen(false)}
+        <Link to="/definitions" onClick={() => setSidebarOpen(false)}
           className={cn("mt-1 flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors",
             isDefinitions ? "bg-primary/10 font-semibold text-foreground" : "text-muted-foreground hover:bg-muted")}>
           <Layers3 size={17} /><span>Workflow definitions</span><ChevronRight size={15} className="ml-auto opacity-50" />

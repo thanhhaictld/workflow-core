@@ -251,10 +251,10 @@ riderModule.iml
 .DS_Store
 test-results/
 
-# Local Next.js monitor secrets and generated artifacts
+# Local monitor secrets and generated artifacts
 monitor/.env.local
 monitor/.env.*.local
-monitor/.next/
+monitor/dist/
 monitor/*.tsbuildinfo
 deploy/observability/.build-resolv.conf
 

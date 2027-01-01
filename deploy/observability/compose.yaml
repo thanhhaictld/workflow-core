@@ -56,10 +56,9 @@ services:
       hub:
         condition: service_healthy
     environment:
-      NODE_ENV: production
-      HOSTNAME: 0.0.0.0
-      PORT: "3000"
-      # Used only on Next.js server-side route handlers. Never NEXT_PUBLIC_*.
+      ASPNETCORE_URLS: http://0.0.0.0:3000
+      WFC_MONITOR_ONLY: "true"
+      # Used only by the monitor server; never expose these to the browser.
       WORKFLOW_PROMETHEUS_URL: http://prometheus:9090
       WORKFLOW_HUB_QUERIES_ENABLED: "${WORKFLOW_HUB_QUERIES_ENABLED:-true}"
       WORKFLOW_HUB_URL: http://hub:5100
