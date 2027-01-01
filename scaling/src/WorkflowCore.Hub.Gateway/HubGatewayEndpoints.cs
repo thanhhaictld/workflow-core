@@ -69,20 +69,29 @@ public static class HubGatewayEndpoints
 
     public static WebApplication MapHubGateway(this WebApplication app)
     {
+        var isolation = Environment.GetEnvironmentVariable("WFC_HUB_TENANT_ISOLATION_ENABLED")
+            is "true" or "1" or "True";
         var token = Environment.GetEnvironmentVariable("WFC_HUB_AUTH_TOKEN");
-        if (string.IsNullOrWhiteSpace(token) || token.Length < 24)
+        if (isolation)
+        {
+            using var scope = app.Services.CreateScope();
+            _ = scope.ServiceProvider.GetRequiredService<IHubAccessContextResolver>();
+            throw new InvalidOperationException("Tenant isolation requires the P4 schema cutover; this intermediate phase cannot serve tenant traffic.");
+        }
+        if (!isolation && (string.IsNullOrWhiteSpace(token) || token.Length < 24))
             throw new InvalidOperationException(
                 "WFC_HUB_ENABLED requires WFC_HUB_AUTH_TOKEN with at least 24 characters.");
 
         var routes = app.MapGroup("/api/hub");
-        routes.AddEndpointFilter(async (context, next) =>
+        if (isolation) routes.AddEndpointFilter(HubTenantIsolation.InvokeAsync);
+        else routes.AddEndpointFilter(async (context, next) =>
         {
             var authorization = context.HttpContext.Request.Headers.Authorization.ToString();
             var candidate = authorization.StartsWith("Bearer ", StringComparison.Ordinal)
                 ? authorization["Bearer ".Length..] : "";
             var publicWorkerListener = HubConnectivityRouter.Enabled && context.HttpContext.Connection.LocalPort == 5102;
             var expectedToken = publicWorkerListener
-                ? Environment.GetEnvironmentVariable("WFC_HUB_WORKER_TOKEN") ?? "" : token;
+                ? Environment.GetEnvironmentVariable("WFC_HUB_WORKER_TOKEN") ?? "" : token!;
             var expectedBytes = Encoding.UTF8.GetBytes(expectedToken);
             var actualBytes = Encoding.UTF8.GetBytes(candidate);
             if (expectedBytes.Length<24 || actualBytes.Length != expectedBytes.Length ||
