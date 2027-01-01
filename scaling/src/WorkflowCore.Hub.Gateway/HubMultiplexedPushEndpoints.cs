@@ -29,12 +29,14 @@ internal static class HubMultiplexedPushEndpoints
                 ?? await ownership.AcquirePartitionAsync(hub, partition, ct);
             return Results.Ok(owner);
         });
-        routes.MapPost("/sessions", (HubPushProcessorRegistration registration, HubMultiplexedPush push, HttpContext context) =>
+        routes.MapPost("/sessions", async (HubPushProcessorRegistration registration, HubMultiplexedPush push,
+            HttpContext context, CancellationToken ct) =>
         {
             if (!push.Enabled) return Results.NotFound();
             try
             {
-                var session = push.Register(registration, context.Request.Headers["X-WFC-Processor-Topology-Key"].FirstOrDefault(),
+                var session = await push.RegisterAsync(registration, ct,
+                    context.Request.Headers["X-WFC-Processor-Topology-Key"].FirstOrDefault(),
                     HubTenantIsolation.Access(context));
                 return session is null ? Results.Conflict() : Results.Ok(session.Identity);
             }

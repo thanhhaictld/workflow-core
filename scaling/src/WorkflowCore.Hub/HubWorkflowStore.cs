@@ -352,15 +352,25 @@ public sealed class HubWorkflowStore(
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    public async Task<HubWorkflowStatus?> GetAsync(Guid id, CancellationToken ct)
+    public Task<HubWorkflowStatus?> GetAsync(Guid id, CancellationToken ct) =>
+        GetCoreAsync(id, null, ct);
+
+    public Task<HubWorkflowStatus?> GetForHubAsync(string hub, Guid id, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(hub);
+        return GetCoreAsync(id, hub, ct);
+    }
+
+    private async Task<HubWorkflowStatus?> GetCoreAsync(Guid id, string? hub, CancellationToken ct)
     {
         await using var cmd = DataSource.CreateCommand("""
             SELECT id,hub_id,definition_id,definition_version,partition_id,
                    state,next_step,step_count,results_json::text,last_error,
                    created_at,completed_at,execution_mode,native_status
-            FROM wfc_scale.hub_workflow WHERE id=@id
+            FROM wfc_scale.hub_workflow WHERE id=@id AND (@hub IS NULL OR hub_id=@hub)
             """);
         cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.Add("hub", NpgsqlDbType.Text).Value = (object?)hub ?? DBNull.Value;
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) return null;
         var states = new[] { "Ready", "Running", "Complete", "Failed" };

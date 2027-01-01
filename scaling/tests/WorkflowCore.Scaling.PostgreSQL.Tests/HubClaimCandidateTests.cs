@@ -101,9 +101,9 @@ public sealed class HubClaimCandidateTests
         expected.Add(await InsertTask(db, hub, "__workflow__", mode: "inline", status: "Suspended"));
         expected.Add(await InsertTask(db, hub, "activity", definitionVersion: 2));
         expected.Add(await InsertTask(db, hub, "activity", mode: null, workflowReference: false));
-        var orphan = await InsertTask(db, hub, "__workflow__", mode: null);
-        if (!usePins) expected.Add(orphan);
-        expected.Add(await InsertTask(db, hub, "activity", mode: null));
+        var unassociated = await InsertTask(db, hub, "__workflow__", mode: null, workflowReference: false);
+        if (!usePins) expected.Add(unassociated);
+        expected.Add(await InsertTask(db, hub, "activity", mode: "inline"));
 
         await using var store = new HubTaskStore(database, enableUnconstrainedBatchClaims: false);
         HubWorkflowCapability[]? pins = usePins ? [new(hub, "candidate", 1)] : null;

@@ -21,6 +21,8 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
     private T Get<T>() where T:notnull => services.GetRequiredService<T>();
     private static void Authenticate(ServerCallContext context)
     {
+        if (HubTenantIsolation.Enabled)
+            throw new RpcException(new Status(StatusCode.FailedPrecondition, "gRPC is not qualified for tenant isolation"));
         var token=context.GetHttpContext().Connection.LocalPort==5102
             ?Environment.GetEnvironmentVariable("WFC_HUB_WORKER_TOKEN"):Environment.GetEnvironmentVariable("WFC_HUB_AUTH_TOKEN");
         if(string.IsNullOrEmpty(token)||token.Length<24)throw new RpcException(new Status(StatusCode.Unauthenticated,"Worker token unavailable"));
@@ -53,7 +55,7 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
         HubMultiplexedPush.Session? session;
         try
         {
-            session=Push.Enabled?Push.Register(registration, context.RequestHeaders.GetValue("x-wfc-processor-topology-key")):null;
+            session=Push.Enabled?await Push.RegisterAsync(registration, context.CancellationToken, context.RequestHeaders.GetValue("x-wfc-processor-topology-key")):null;
         }
         catch (ArgumentException ex) { throw Reject(ex.Message); }
         catch (UnauthorizedAccessException) { throw new RpcException(new Status(StatusCode.PermissionDenied,"Invalid processor topology credential")); }

@@ -11,6 +11,8 @@ public sealed class HubMatchingPeerService(IServiceProvider services) : Matching
 {
     public override async Task<Frame> Invoke(Frame request,ServerCallContext context)
     {
+        if (HubTenantIsolation.Enabled)
+            throw new RpcException(new Status(StatusCode.FailedPrecondition, "Matching peer transport is not qualified for tenant isolation"));
         var token=Environment.GetEnvironmentVariable("WFC_HUB_PEER_TOKEN");
         if(!HubConnectivityRouter.Enabled||context.GetHttpContext().Connection.LocalPort!=5103||
             string.IsNullOrEmpty(token)||token.Length<24||
