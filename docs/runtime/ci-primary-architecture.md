@@ -3,29 +3,48 @@
 The selected golden state is distributed gRPC connectivity, bounded
 partition-owned candidate matching, PostgreSQL-fenced admission and direct
 continuation. See [golden state](golden-state.md).
-CI run 47653601267 passed all nine jobs. Older SSE gates remain regression
-controls, not the current golden transport.
+SSE remains a regression control for owner-directed delivery.
 
-## Continuous gates
+## Pull request checks
 
-| GitHub Actions file | Role |
+Each workflow selects changes by path. New revisions cancel older runs of the
+same check on that PR. Manual runs remain independent.
+
+| Workflow | Coverage |
 | --- | --- |
-| `distributed-connectivity-experiment.yml` | Primary golden gate: Make/PowerShell defaults, 4/16 processors, network isolation, mTLS, local/remote admission, direct continuation and six lifecycle faults |
-| `distributed-runtime.yml` | Compile .NET / PostgreSQL runtime, integration tests, Next.js monitor and 1,000 native workflow end-to-end |
-| `workflow-hub-candidate-sse-failover.yml` | Crash owner before claim, after COMMIT before send and during execution; assert fencing, no duplicates, credit cleanup and recovery |
-| `workflow-hub-sse-push-e2e.yml` | Two Hubs / four matching partitions, eight workers, both routed workflow types and post-crash worker reuse using the owner-directed SSE control |
-| `workflow-hub-observability.yml` | Candidate registry Prometheus metrics, Grafana, Next.js live proxy and SSE worker registrations |
+| `distributed-connectivity-experiment.yml` | Golden gRPC profile with 4 and 16 processors, mTLS, network isolation, local and remote admission, direct continuation and six lifecycle faults |
+| `distributed-runtime.yml` | PostgreSQL integration, native crash recovery, local bootstrap, Windows script validation and the Vite monitor build. Changes select affected jobs. Manual dispatch runs all four. |
+| `go-remote-worker-experiment.yml` | Generated bindings, Go race tests, mixed-language execution and worker failover |
+| `workflow-hub-candidate-sse-failover.yml` | Hub and worker crashes, fencing, credit cleanup and recovery |
+| `workflow-hub-processor-affinity-failover.yml` | Required and preferred placement, crash and graceful shutdown |
+| `workflow-hub-sse-push-e2e.yml` | Owner-directed push on two Hubs and four matching partitions, routed workflows and post-crash worker reuse |
+| `workflow-hub-observability.yml` | Prometheus metrics, Grafana, live monitor API and SSE worker registration |
+| `dotnet.yml` | Eight core and provider suites on affected PRs, merge queue checks and all pushes to master |
+| `docs-pages.yml` | Build and validate documentation on affected PRs. Deploy only on master pushes affecting documentation or manual runs on master. |
+| `workflow-lint.yml` | Validate workflow and composite action changes |
 
-The upstream `dotnet.yml` validates legacy Workflow Core libraries on
-`master` PRs; `nuget-publish.yml` is retained for releases.
+NuGet publishing stays manual in `nuget-publish.yml`.
 
-## Deliberate performance run
+## Manual benchmark runs
 
-`workflow-hub-sse-stress-1000-16.yml` is **manual (`workflow_dispatch`)**:
-1,000 native workflows with two Hubs, four matching shards and **16 processor
-replicas**, including CPU/PostgreSQL evidence and workflow p95/p99. Run it
-after correctness gates pass. GitHub runner throughput is not a reliable
-production capacity prediction; compare identical runner configurations.
+For performance-sensitive changes, run the relevant scenario after correctness
+checks pass. Select the PR branch in Actions and verify the run's commit matches
+the revision under review. Attach the run link and comparison artifacts to the PR.
+Compare identical runner configurations. Shared-runner throughput varies.
+
+| Workflow | Values for `scenario` | Optional inputs |
+| --- | --- | --- |
+| `benchmark-native-commit.yml` | `phase-A`, `phase-B`, `phase-C`, `phase-D`, `task-commit`, `golden-prep`, `abcd-1000` | Each phase runs its own correctness checks and OFF/ON/ON/OFF comparison. |
+| `benchmark-continuation.yml` | `direct-ab`, `make-smoke`, `observability-smoke`, `direct-runtime`, `dual-stream`, `sse-failover`, `grpc-failover` | `direct-ab` accepts `count` from 32 to 16000, default 1000. Historical transport controls use owner mode. |
+| `benchmark-hub.yml` | `load-1000`, `affinity`, `sse-stress` | `affinity` accepts `processors` of 4 or 16 and `workflows` of 1000 or 16000. Defaults are 4 and 1000. |
+
+To reproduce the two-mode Hub load check or the 16-processor SSE stress run,
+replace `my-branch` with the branch under review.
+
+```sh
+gh workflow run benchmark-hub.yml --ref my-branch -f scenario=load-1000
+gh workflow run benchmark-hub.yml --ref my-branch -f scenario=sse-stress
+```
 
 ## Superseded CI
 
@@ -42,6 +61,3 @@ modes are independently controlled by `WFC_HUB_TASK_SSE_PUSH` and
 `WFC_HUB_WORKER_CAPACITY_FANOUT`; task SSE wins if both are enabled. CI checks `candidateEnabled`,
 actual connected SSE sessions, durable completions and fencing rather than
 searching for legacy startup log messages.
-
-Correctness and performance must be validated on the **same commit** before
-merging. Passing an older PR head is not acceptance of newer changes.

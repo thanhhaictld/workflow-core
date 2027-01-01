@@ -34,9 +34,19 @@ recommendation, and does nothing further.
 
 ## Definition of "green CI"
 
-Every job in the `.NET` workflow (`dotnet.yml`) must have succeeded on the PR's **latest head
-commit**: Unit, Integration, Redis, PostgreSQL, SQLServer, MySQL, MongoDB and Azure. "Failures match master" and "it's flaky" do **not** count as green. Re-running is
-allowed (at most 2 re-runs), and every flake found must get an issue labelled `type:bug` + `flaky`.
+All applicable checks must pass on the latest PR revision. The path filters in
+each workflow define which checks apply. A docs-only PR can pass with the docs
+build alone. A workflow or local action change also requires workflow validation.
+
+Core, core test, core sample and shared build changes run all eight `.NET` suites
+on PRs targeting `master` or `feat/processor-affinity*`. Unit, Integration,
+Redis, PostgreSQL, SQLServer, MySQL, MongoDB and Azure must all pass. The merge
+queue and pushes to `master` also run all eight.
+
+See the [runtime CI guide](../docs/runtime/ci-primary-architecture.md) for
+distributed checks and same-commit performance evidence. Existing failures on
+master and flaky failures still block acceptance. Allow at most two reruns and
+file an issue labelled `type:bug` and `flaky` for every flake.
 
 ## Labels
 

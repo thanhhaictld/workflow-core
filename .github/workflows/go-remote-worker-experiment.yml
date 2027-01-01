@@ -1,26 +1,37 @@
 name: Go Hub worker SDK interoperability
+
 on:
-  push:
-    branches:
-      - experiment/go-remote-worker
-      - experiment/portable-execution-contracts
-      - experiment/portable-execution-mixed-go
   pull_request:
-    branches:
-      - experiment/portable-execution-*
     paths:
-      - sdk/go/**
-      - samples/offboarding/go/**
-      - samples/multi-language/**
-      - src/protocol/**
-      - deploy/observability/**
-      - src/core/WorkflowCore/**
-      - scripts/**
-      - Makefile
-      - .github/workflows/go-remote-worker-experiment.yml
+      - 'sdk/go/**'
+      - 'samples/offboarding/go/**'
+      - 'samples/multi-language/**'
+      - 'src/protocol/**'
+      - 'src/runtime/WorkflowCore.Hub.Gateway/**'
+      - 'deploy/observability/compose.go-offboarding.yaml'
+      - 'deploy/observability/compose.yaml'
+      - 'deploy/observability/compose.matching-ha.yaml'
+      - 'deploy/observability/compose.matching-shards.yaml'
+      - 'deploy/observability/Dockerfile.app*'
+      - 'deploy/observability/.env.example'
+      - 'deploy/observability/nginx.matching-ha.conf'
+      - 'deploy/observability/compose.owner-recovery.yaml'
+      - 'deploy/observability/compose.connectivity.yaml'
+      - 'deploy/observability/haproxy.connectivity.cfg'
+      - 'deploy/observability/golden.mk'
+      - 'deploy/observability/benchmark/connectivity_certs.py'
+      - 'scripts/owner-recovery.ps1'
+      - 'Makefile'
+      - '.github/workflows/go-remote-worker-experiment.yml'
   workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   interoperability:
     runs-on: ubuntu-latest

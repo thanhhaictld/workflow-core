@@ -12,11 +12,17 @@ on:
       - 'deploy/observability/nginx.matching-ha.conf'
       - 'deploy/observability/compose.yaml'
       - 'Makefile'
+      - 'deploy/observability/compose.matching-*.yaml'
+      - 'samples/offboarding/dotnet/**'
+      - 'src/protocol/**'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
-  group: workflow-hub-sse-push-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   push-e2e:
