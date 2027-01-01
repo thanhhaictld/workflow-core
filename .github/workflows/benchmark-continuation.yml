@@ -1,0 +1,300 @@
+name: Continuation benchmarks
+run-name: Continuation benchmarks / ${{ inputs.scenario }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: Scenario to run
+        type: choice
+        required: true
+        options: [direct-ab, make-smoke, observability-smoke, direct-runtime, dual-stream, sse-failover, grpc-failover]
+      count:
+        description: Workflows per arm for direct-ab (32 to 16000)
+        type: number
+        default: 1000
+
+permissions:
+  contents: read
+
+# These controls predate the distributed gRPC default.
+env:
+  WFC_HUB_CONNECTIVITY_MODE: owner
+
+jobs:
+  direct-continuation:
+    if: inputs.scenario == 'direct-ab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: workflow
+          POSTGRES_PASSWORD: workflow_dev_only
+          POSTGRES_DB: workflow
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U workflow -d workflow"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      WFC_TEST_PG: Host=localhost;Port=5432;Database=workflow;Username=workflow;Password=workflow_dev_only
+      PGPASSWORD: workflow_dev_only
+      BENCH_COUNT: ${{ inputs.count || '1000' }}
+      BENCH_CONCURRENCY: '16'
+      BENCH_REPORT: results/direct-continuation.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Apply database schema
+        uses: ./.github/actions/migrate-postgres
+        with:
+          container: ${{ job.services.postgres.id }}
+      - name: Build experiment
+        run: dotnet build tools/perf/native-direct-continuation/NativeDirectContinuation.csproj -c Release --nologo
+      - name: Run correctness probes and ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          export BENCH_POSTGRES_CONTAINER="${{ job.services.postgres.id }}"
+          test -n "$BENCH_POSTGRES_CONTAINER"
+          dotnet run --no-build -c Release --project tools/perf/native-direct-continuation/NativeDirectContinuation.csproj | tee results/benchmark.log
+      - name: Compare measured paths
+        run: |
+          python3 - <<'PY'
+          import json,os,statistics
+          r=json.load(open('results/direct-continuation.json'))
+          rows=r['results']; n=int(os.environ['BENCH_COUNT'])
+          assert [x['mode'] for x in rows]==['control','direct','direct','control']
+          assert all(x['completed']==n and all(v==n for v in x['verified']) for x in rows)
+          assert all(x['granted']==n and x['fallback']==0 for x in rows if x['mode']=='direct')
+          a=[x for x in rows if x['mode']=='control']; b=[x for x in rows if x['mode']=='direct']
+          lines=['# Direct continuation persistence A/B','',f'{n:,} workflows per arm; 16 callers; two warmups; ABBA.','', '| Metric | Control | Direct | Change |','|---|---:|---:|---:|']
+          for k in ['throughputPerSecond','p50Ms','p95Ms','p99Ms','pgCpuMsPerWorkflow','walBytesPerWorkflow','pgTransactionsPerWorkflow','pgBlockHitsPerWorkflow']:
+              x=statistics.mean(i[k] for i in a);y=statistics.mean(i[k] for i in b)
+              lines.append(f'| {k} | {x:.3f} | {y:.3f} | {(y/x-1)*100:+.1f}% |' if x else f'| {k} | {x:.3f} | {y:.3f} | n/a |')
+          lines+=['','Prototype only: no live SSE, network, real worker capacity, matching-owner integration or business activity execution. Baseline uses ordinary DB claim with one synthetic hub per workflow.']
+          summary='\n'.join(lines)+'\n'
+          open('results/summary.md','w').write(summary)
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:f.write(summary)
+          print(summary)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: direct-continuation-ab
+          path: results/
+  local-make-smoke:
+    if: inputs.scenario == 'make-smoke'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify local Make runner with disposable PostgreSQL
+        run: make fast-path-test-light
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: direct-continuation-make-smoke
+          path: artifacts/perf/native-direct-continuation/
+  observability-smoke:
+    if: inputs.scenario == 'observability-smoke'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Start isolated observability stack
+        run: make fast-path-ups
+      - name: Run repeated observed scenarios
+        run: make fast-path-obs-test FAST_PATH_COUNT=32 FAST_PATH_REPEAT=2 FAST_PATH_SCENARIO=ci-smoke
+      - name: Check persisted arm results
+        run: |
+          count=$(docker exec "$(docker ps -q --filter label=com.docker.compose.project=wfc-fast-path --filter label=com.docker.compose.service=postgres)" psql -U workflow -d workflow -Atc "SELECT count(*) FROM fast_path_bench.arm_result WHERE scenario='ci-smoke'")
+          test "$count" = 8
+      - name: Capture stack logs
+        if: always()
+        run: make fast-path-logs
+      - name: Cleanup isolated stack
+        if: always()
+        run: make fast-path-clean
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: direct-continuation-observability-smoke
+          path: artifacts/perf/native-direct-continuation/
+
+  compile:
+    if: inputs.scenario == 'dual-stream' || inputs.scenario == 'direct-runtime'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: |
+          dotnet build src/runtime/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release
+          dotnet build samples/offboarding/dotnet/WorkflowCore.Offboarding.Processor/WorkflowCore.Offboarding.Processor.csproj -c Release
+
+  golden-runtime:
+    if: inputs.scenario == 'direct-runtime'
+    needs: compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        enabled: ['false', 'true']
+    env:
+      WFC_HUB_TRANSPORT: sse
+      WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION: ${{ matrix.enabled }}
+      OWNER_PROJECT: wfc-direct-runtime
+      OBS_ENV_FILE: deploy/observability/.env.example
+      OWNER_PYTHON: python3
+      OWNER_RESULTS: artifacts/direct-runtime
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start complete golden stack (16 processors)
+        run: make ups-16 WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION="$WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION"
+      - name: Verify actual container flags and replica counts
+        run: |
+          set -euo pipefail
+          for service in hub hub-2 processor; do
+            ids=$(docker ps -q --filter "label=com.docker.compose.project=$OWNER_PROJECT" --filter "label=com.docker.compose.service=$service")
+            test -n "$ids"
+            if [ "$service" = processor ]; then test "$(wc -w <<<"$ids")" -eq 16; fi
+            for id in $ids; do
+              docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$id" | grep -Fx "WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=$WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION"
+            done
+          done
+      - name: Execute golden SSE workflow load and durable audit
+        run: make obs-test-light WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION="$WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION"
+      - name: Require real direct workflow leases only when enabled
+        run: |
+          set -euo pipefail
+          pg=$(docker ps -q --filter "label=com.docker.compose.project=$OWNER_PROJECT" --filter label=com.docker.compose.service=postgres)
+          count=$(docker exec "$pg" psql -U workflow -d workflow -Atc "SELECT count(*) FROM wfc_scale.hub_task WHERE task_type='__native_workflow__' AND state=2 AND last_owner LIKE 'direct:%'")
+          echo "Completed direct continuation tasks: $count"
+          if [ "$WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION" = true ]; then test "$count" -gt 0; else test "$count" = 0; fi
+          mkdir -p artifacts/direct-runtime
+          echo "$count" > artifacts/direct-runtime/direct-grants.txt
+      - name: Print diagnostics
+        if: failure()
+        run: make obs-logs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: direct-runtime-${{ matrix.enabled }}
+          path: artifacts/direct-runtime/
+      - name: Cleanup
+        if: always()
+        run: make obs-clean
+
+  golden:
+    if: inputs.scenario == 'dual-stream'
+    needs: compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        transport: [sse, grpc]
+    env:
+      WFC_HUB_TRANSPORT: ${{ matrix.transport }}
+      WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION: 'true'
+      OWNER_PROJECT: wfc-grpc-experiment
+      OBS_ENV_FILE: deploy/observability/.env.example
+      OWNER_PYTHON: python3
+      OWNER_RESULTS: artifacts/grpc-runtime
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start actual golden stack
+        run: make ups-16 WFC_HUB_TRANSPORT="$WFC_HUB_TRANSPORT" WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true
+      - name: Run 100 workflow durable audit
+        run: make obs-test-light WFC_HUB_TRANSPORT="$WFC_HUB_TRANSPORT" WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true
+      - name: Prove actual streaming delivery and operations
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/grpc-runtime
+          collector=$(docker ps -q --filter label=com.docker.compose.project=$OWNER_PROJECT --filter label=com.docker.compose.service=otel-collector)
+          test -n "$collector"
+          port=$(docker port "$collector" 9464/tcp | head -1 | cut -d: -f2)
+          for i in {1..30}; do
+            curl -fsS "http://127.0.0.1:$port/metrics" > artifacts/grpc-runtime/transport.prom
+            if [ "$WFC_HUB_TRANSPORT" = sse ] || grep -q '^workflow_hub_grpc_worker_direct_grants_total{' artifacts/grpc-runtime/transport.prom; then break; fi
+            sleep 2
+          done
+          if [ "$WFC_HUB_TRANSPORT" = grpc ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          lines=Path("artifacts/grpc-runtime/transport.prom").read_text().splitlines()
+          for operation in ["runtime","complete","commit"]:
+              vals=[float(s.split()[-1]) for s in lines if s.startswith("workflow_hub_grpc_worker_operations_total{") and f'operation="{operation}"' in s and 'outcome="success"' in s]
+              assert sum(vals)>0,(operation,vals)
+          vals=[float(s.split()[-1]) for s in lines if s.startswith("workflow_hub_grpc_worker_assignments_total{")]
+          assert sum(vals)>0,vals
+          vals=[float(s.split()[-1]) for s in lines if s.startswith("workflow_hub_grpc_worker_direct_grants_total{")]
+          assert sum(vals)>0,("no direct continuation returned by gRPC",vals)
+          for lane in ("control","execution"):
+              vals=[float(s.split()[-1]) for s in lines if s.startswith("workflow_hub_grpc_worker_streams{") and f'lane="{lane}"' in s]
+              assert sum(vals)>0,(lane,vals)
+          PY
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dual-stream-${{ matrix.transport }}
+          path: artifacts/grpc-runtime/
+      - name: Logs
+        if: failure()
+        run: make obs-logs
+      - name: Cleanup
+        if: always()
+        run: make obs-clean
+
+  failover:
+    if: inputs.scenario == 'grpc-failover' || inputs.scenario == 'sse-failover'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        window: [hub-before-ack, processor-after-ack]
+    env:
+      WFC_HUB_TRANSPORT: ${{ inputs.scenario == 'grpc-failover' && 'grpc' || 'sse' }}
+      WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION: 'true'
+      WFC_HUB_DIRECT_TEST_FAULT_WINDOW: ${{ matrix.window }}
+      OWNER_PROJECT: wfc-direct-fault-${{ github.run_id }}
+      OBS_ENV_FILE: deploy/observability/.env.example
+      OWNER_PYTHON: python3
+      OWNER_RESULTS: artifacts/direct-fault
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start owner stack
+        run: make ups-16 WFC_HUB_TRANSPORT="$WFC_HUB_TRANSPORT" WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true
+      - name: Verify durable continuation survives the crash window
+        run: |
+          python3 deploy/observability/benchmark/direct_continuation_failover.py \
+            --project "$OWNER_PROJECT" --window "$WFC_HUB_DIRECT_TEST_FAULT_WINDOW" --transport "$WFC_HUB_TRANSPORT" \
+            --env-file "$OBS_ENV_FILE" --output "artifacts/direct-fault/$WFC_HUB_DIRECT_TEST_FAULT_WINDOW"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ inputs.scenario == 'grpc-failover' && 'grpc-failover' || 'direct-fault' }}-${{ matrix.window }}
+          path: artifacts/direct-fault/
+      - name: Logs
+        if: failure()
+        run: make obs-logs
+      - name: Cleanup
+        if: always()
+        run: make obs-clean

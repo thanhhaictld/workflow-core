@@ -1,0 +1,16 @@
+name: Migrate PostgreSQL
+description: Apply forward migrations to the disposable PostgreSQL service
+inputs:
+  container:
+    description: ID of the job's PostgreSQL service container
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PG_CONTAINER: ${{ inputs.container }}
+      run: |
+        docker run --rm --network "container:$PG_CONTAINER" \
+          -v "$GITHUB_WORKSPACE/migrations:/migrations:ro" migrate/migrate:v4.20.1 \
+          -path=/migrations -database "postgres://workflow:workflow_dev_only@127.0.0.1:5432/workflow?sslmode=disable" up

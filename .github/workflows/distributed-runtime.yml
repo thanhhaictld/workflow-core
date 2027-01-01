@@ -1,38 +1,95 @@
 name: Distributed PostgreSQL Runtime
+
 on:
-  push:
-    branches: [feat/distributed-postgres-runtime, feat/distributed-postgres-execution-journal, feat/workflow-monitor-dashboard, feat/workflow-definition-version-management, feat/workflow-hub-gateway-concurrency, feat/workflow-hub-otel-observability, refactor/scaling-project-layout, feat/hub-remote-processor-scheduler]
   pull_request:
     paths:
-      - 'src/runtime/WorkflowCore.Scaling.PostgreSQL/**'
-      - 'src/runtime/WorkflowCore.Hub/**'
-      - 'src/runtime/WorkflowCore.Hub.Gateway/**'
-      - 'src/runtime/WorkflowCore.Hub.Telemetry/**'
-      - 'src/runtime/WorkflowCore.Hub.Server/**'
+      - 'src/runtime/**'
       - 'src/core/WorkflowCore/**'
-      - 'monitor/api/**'
-      - 'samples/onboarding/dotnet/WorkflowCore.Scaling.Samples/**'
-      - 'samples/onboarding/dotnet/WorkflowCore.Scaling.Worker/**'
-      - 'monitor/**'
       - 'src/protocol/**'
+      - 'src/Directory.Build.*'
       - 'sdk/dotnet/**'
-      - 'sdk/go/**'
       - 'samples/onboarding/**'
-      - 'samples/offboarding/**'
-      - 'samples/multi-language/**'
-      - 'deploy/**'
+      - 'samples/offboarding/dotnet/**'
+      - 'tests/runtime/**'
+      - 'monitor/**'
+      - '!monitor/**/*.md'
       - 'migrations/**'
-      - 'benchmarks/**'
-      - 'tools/perf/**'
-      - 'Makefile'
-      - 'scripts/**'
       - 'deploy/compose.monitor.yaml'
-      - 'tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/**'
+      - 'scripts/dev.ps1'
+      - 'scripts/test-hub-native.ps1'
+      - 'scripts/test-onboarding.ps1'
+      - 'scripts/test-definition-management.ps1'
+      - 'scripts/test-hub-gateway.ps1'
+      - 'Makefile'
+      - 'WorkflowCore.slnx'
+      - 'global.json'
+      - 'Directory.*'
+      - '.github/actions/migrate-postgres/**'
       - '.github/workflows/distributed-runtime.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      all: ${{ steps.filter.outputs.all }}
+      runtime: ${{ steps.filter.outputs.backend == 'true' || steps.filter.outputs.runtime == 'true' }}
+      monitor: ${{ steps.filter.outputs.monitor }}
+      bootstrap: ${{ steps.filter.outputs.backend == 'true' || steps.filter.outputs.bootstrap == 'true' }}
+      windows: ${{ steps.filter.outputs.windows }}
+    steps:
+      - uses: dorny/paths-filter@v3
+        id: filter
+        if: github.event_name == 'pull_request'
+        with:
+          filters: |
+            all:
+              - '.github/workflows/distributed-runtime.yml'
+            backend:
+              - 'src/runtime/**'
+              - 'src/core/WorkflowCore/**'
+              - 'src/protocol/**'
+              - 'src/Directory.Build.*'
+              - 'sdk/dotnet/**'
+              - 'samples/onboarding/**'
+              - 'monitor/api/**'
+              - 'migrations/**'
+              - 'WorkflowCore.slnx'
+              - 'global.json'
+              - 'Directory.*'
+            runtime:
+              - 'samples/offboarding/dotnet/**'
+              - 'tests/runtime/**'
+              - 'scripts/test-hub-native.ps1'
+              - '.github/actions/migrate-postgres/**'
+            monitor:
+              - 'monitor/src/**'
+              - 'monitor/public/**'
+              - 'monitor/*.{json,yaml,ts,mjs,html,css}'
+              - 'monitor/.env*'
+            bootstrap:
+              - 'deploy/compose.monitor.yaml'
+              - 'scripts/dev.ps1'
+              - 'scripts/test-onboarding.ps1'
+              - 'scripts/test-definition-management.ps1'
+              - 'scripts/test-hub-gateway.ps1'
+              - 'Makefile'
+            windows:
+              - 'scripts/dev.ps1'
+              - 'global.json'
+
   distributed-tests:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.all == 'true' || needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -55,33 +112,22 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.23.x'
       - name: Apply database schema
-        run: |
-          docker run --rm --network host -v "$PWD/migrations:/migrations:ro" migrate/migrate:v4.20.1 -path=/migrations -database "postgres://workflow:workflow_dev_only@localhost:5432/workflow?sslmode=disable" up      - name: Build dedicated scaling solution
+        uses: ./.github/actions/migrate-postgres
+        with:
+          container: ${{ job.services.postgres.id }}
+      - name: Build solution
         run: dotnet build WorkflowCore.slnx -c Release
-      - name: Build OTEL library
-        run: dotnet build src/runtime/WorkflowCore.Hub.Telemetry/WorkflowCore.Hub.Telemetry.csproj -c Release
-      - name: Build native-only offboarding processor
-        run: dotnet build samples/offboarding/dotnet/WorkflowCore.Offboarding.Processor/WorkflowCore.Offboarding.Processor.csproj -c Release
-      - name: Build standalone Hub gateway
-        run: dotnet build src/runtime/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release
-      - name: Build benchmark API
-        run: dotnet build monitor/api/WorkflowCore.Scaling.Api.csproj -c Release
-      - name: Build standalone sample worker
-        run: dotnet build samples/onboarding/dotnet/WorkflowCore.Scaling.Worker/WorkflowCore.Scaling.Worker.csproj -c Release
-      - name: Restore and test
-        run: dotnet test tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release --logger "console;verbosity=normal"
-      - name: Test Go SDK conformance and public API
-        run: go -C sdk/go test -race ./...
+      - name: Run PostgreSQL integration tests
+        run: dotnet test tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests -c Release --no-build --logger "console;verbosity=normal"
       - name: Native combined-host crash recovery
         env:
           WFC_HUB_AUTH_TOKEN: ci-native-hub-secret-please-change-2026
         run: pwsh -NoProfile -File scripts/test-hub-native.ps1 -ManageHosts -ApiUrl http://127.0.0.1:5102
 
   monitor-build:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.all == 'true' || needs.changes.outputs.monitor == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -101,6 +147,8 @@ jobs:
         run: corepack pnpm run test:topology
 
   bootstrap-smoke:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.all == 'true' || needs.changes.outputs.bootstrap == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -186,6 +234,8 @@ jobs:
         run: pwsh -NoProfile -File scripts/dev.ps1 db-down
 
   powershell-windows-check:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.all == 'true' || needs.changes.outputs.windows == 'true'
     name: PowerShell 7 validation (Windows)
     runs-on: windows-latest
     steps:
@@ -211,135 +261,3 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pwsh -NoProfile -File scripts/dev.ps1 check-tools -SkipDocker
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-  hub-load-1000:
-    name: Hub — 1000 concurrent 4-step workflows (${{ matrix.mode }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [legacy, candidate]
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: workflow
-          POSTGRES_PASSWORD: workflow_dev_only
-          POSTGRES_DB: workflow
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U workflow -d workflow"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 15
-    env:
-      WFC_PG: Host=127.0.0.1;Port=5432;Database=workflow;Username=workflow;Password=workflow_dev_only;Timeout=45
-      WFC_HUB_URL: http://127.0.0.1:5100
-      WFC_HUB_AUTH_TOKEN: ci-hub-performance-token-very-long-2026
-      WFC_HUB_DB_POOL: '12'
-      # Both arms use push sessions; the candidate arm enables candidate matching.
-      WFC_HUB_MATCHING_ENABLED: 'true'
-      WFC_HUB_MATCHING_CANDIDATES_ENABLED: ${{ matrix.mode == 'candidate' }}
-      WFC_HUB_PUSH_ENABLED: 'true'
-      WFC_HUB_MATCHING_PARTITIONS: '4'
-      WFC_HUB_MATCHING_NODE_ID: 'hub-load-1000'
-      WFC_HUB_MATCHING_ADVERTISE_URL: 'http://127.0.0.1:5100'
-      WFC_HUB_MATCHING_PEERS: 'http://127.0.0.1:5100'
-      WFC_HUB_PUSH_TRUSTED_OWNERS: 'http://127.0.0.1:5100'
-      WFC_HUB_BATCH_UNCONSTRAINED_CLAIMS: 'true'
-      WFC_HUB_CLAIM_ADMISSION_ENABLED: 'true'
-      WFC_HUB_CLAIM_ADMISSION_MODE: 'demand'
-      WFC_HUB_CANDIDATE_BACKPRESSURE: 'true'
-      WFC_HUB_CANDIDATE_CROSS_WORKER_BATCH: 'true'
-      WFC_HUB_CANDIDATE_CONCURRENT_ADMISSION: 'true'
-      WFC_HUB_CANDIDATE_ADMISSION_CONCURRENCY: '3'
-      WFC_HUB_CANDIDATE_ADMISSION_PER_PARTITION: '2'
-      WFC_HUB_CANDIDATE_DISCOVERY_PARALLELISM: '4'
-      WFC_LOAD_COUNT: '1000'
-      WFC_LOAD_VERSION: '5'
-      WFC_LOAD_SUBMISSION_CONCURRENCY: '200'
-      WFC_LOAD_RUN_ID: ci-hub-1000-perf
-      WFC_LOAD_REPORT: /tmp/workflow-hub-1000.json
-      WFC_LOAD_TIMEOUT_SECONDS: '360'
-      PGPASSWORD: workflow_dev_only
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-      - name: Apply database schema
-        run: |
-          docker run --rm --network host -v "$PWD/migrations:/migrations:ro" migrate/migrate:v4.20.1 -path=/migrations -database "postgres://workflow:workflow_dev_only@localhost:5432/workflow?sslmode=disable" up      - name: Build Hub, remote worker and performance harness
-        run: |
-          dotnet build src/runtime/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release
-          dotnet build samples/onboarding/dotnet/WorkflowCore.Scaling.Worker/WorkflowCore.Scaling.Worker.csproj -c Release
-          dotnet build samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj -c Release
-          dotnet build samples/onboarding/dotnet/WorkflowCore.Hub.LoadTest/WorkflowCore.Hub.LoadTest.csproj -c Release
-      - name: Stage 1000 workflows, then execute all via DB-free workers
-        shell: bash
-        run: |
-          set -euo pipefail
-          dotnet run --no-build -c Release \
-            --project src/runtime/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj \
-            --urls http://127.0.0.1:5100 > /tmp/perf-hub.log 2>&1 &
-          hub_pid=$!
-          worker_pids=''
-          cleanup() {
-            kill "$hub_pid" 2>/dev/null || true
-            for p in $worker_pids; do kill "$p" 2>/dev/null || true; done
-          }
-          trap cleanup EXIT
-          for i in {1..60}; do
-            if curl -fsS http://127.0.0.1:5100/health/ready >/dev/null; then break; fi
-            sleep 1
-          done
-          curl -fsS http://127.0.0.1:5100/health/ready
-          # Publish immutable workflow/activity metadata without starting the Provisioner lanes.
-          env -u WFC_PG dotnet run --no-build -c Release \
-            --project samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj \
-            -- --register-only
-          # No workflow lanes yet: all 1000 workflow instances must be durably pending.
-          if ! WFC_LOAD_PHASE=submit dotnet run --no-build -c Release \
-            --project samples/onboarding/dotnet/WorkflowCore.Hub.LoadTest/WorkflowCore.Hub.LoadTest.csproj; then
-            tail -150 /tmp/perf-hub.log
-            exit 1
-          fi
-          for i in 1 2 3 4; do
-            # Stateless worker processes share no files or PostgreSQL credentials.
-            env -u WFC_PG \
-              WORKFLOW_WORKERS=16 ACTIVITY_WORKERS=32 dotnet run --no-build -c Release \
-              --project samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj \
-              > "/tmp/perf-worker-$i.log" 2>&1 &
-            worker_pids="$worker_pids $!"
-          done
-          if ! WFC_LOAD_PHASE=verify dotnet run --no-build -c Release \
-            --project samples/onboarding/dotnet/WorkflowCore.Hub.LoadTest/WorkflowCore.Hub.LoadTest.csproj; then
-            tail -150 /tmp/perf-hub.log
-            for i in 1 2 3 4; do tail -100 "/tmp/perf-worker-$i.log"; done
-            exit 1
-          fi
-          python3 - <<'PY'
-          import json
-          report = json.load(open('/tmp/workflow-hub-1000.json'))
-          assert report['valid'] and report['completedWorkflows'] == 1000
-          assert report['expectedActivitySteps'] == 4000
-          assert report['peakSimultaneousPending'] == 1000
-          assert report['verifiedWorkflowHistories'] >= 10
-          # A 12-connection Hub pool plus diagnostic and PostgreSQL service overhead.
-          assert report['peakDatabaseConnections'] <= 24, report
-          print('PASS: 1000 complete code-first remote workflows; 4000 steps; bounded DB pool')
-          print('Throughput:', report['processingThroughputWorkflowsPerSecond'])
-          print('Workflow p95 (ms):', report['completionLatencyP95Ms'])
-          print('Peak DB sessions:', report['peakDatabaseConnections'])
-          PY
-      - name: Upload reproducible benchmark result
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: workflow-hub-1000-performance-${{ matrix.mode }}
-          path: |
-            /tmp/workflow-hub-1000.json
-            /tmp/perf-hub.log
-            /tmp/perf-worker-*.log
-          if-no-files-found: warn
