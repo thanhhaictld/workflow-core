@@ -34,7 +34,8 @@ internal static class HubMultiplexedPushEndpoints
             if (!push.Enabled) return Results.NotFound();
             try
             {
-                var session = push.Register(registration, context.Request.Headers["X-WFC-Processor-Topology-Key"].FirstOrDefault());
+                var session = push.Register(registration, context.Request.Headers["X-WFC-Processor-Topology-Key"].FirstOrDefault(),
+                    HubTenantIsolation.Access(context));
                 return session is null ? Results.Conflict() : Results.Ok(session.Identity);
             }
             catch (UnauthorizedAccessException) { HubTelemetry.RecordTopologyRegistration(false, rejected:true); return Results.Unauthorized(); }
@@ -47,10 +48,17 @@ internal static class HubMultiplexedPushEndpoints
             push.Close(id);
             return Results.Accepted();
         });
-        routes.MapPost("/retired", async (HubPushGrantRecovery recovery, HubMultiplexedPush push, HubConnectivityRouter router, CancellationToken ct) =>
+        routes.MapPost("/retired", async (HubPushGrantRecovery recovery, HubMultiplexedPush push,
+            HubConnectivityRouter router, HttpContext context, CancellationToken ct) =>
         {
             if (!push.Enabled) return Results.NotFound();
-            try { return Results.Ok(await (HubConnectivityRouter.Enabled?router.RetiredAsync(recovery,ct):push.IsRetiredAsync(recovery, ct))); }
+            try
+            {
+                var access = HubTenantIsolation.Access(context);
+                return Results.Ok(await (access is null && HubConnectivityRouter.Enabled
+                    ? router.RetiredAsync(recovery, ct) : push.IsRetiredAsync(recovery, ct, access)));
+            }
+            catch (UnauthorizedAccessException) { return Results.StatusCode(403); }
             catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
         });
         routes.MapGet("/sessions/{id:guid}/events", StreamAsync);
