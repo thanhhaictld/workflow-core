@@ -15,14 +15,11 @@
     <Project Path="src/core/providers/WorkflowCore.Persistence.EntityFramework/WorkflowCore.Persistence.EntityFramework.csproj" />
     <Project Path="src/core/providers/WorkflowCore.Persistence.MongoDB/WorkflowCore.Persistence.MongoDB.csproj" />
     <Project Path="src/core/providers/WorkflowCore.Persistence.MySQL/WorkflowCore.Persistence.MySQL.csproj" />
-    <Project Path="src/core/providers/WorkflowCore.Persistence.Oracle/WorkflowCore.Persistence.Oracle.csproj" />
     <Project Path="src/core/providers/WorkflowCore.Persistence.PostgreSQL/WorkflowCore.Persistence.PostgreSQL.csproj" />
-    <Project Path="src/core/providers/WorkflowCore.Persistence.RavenDB/WorkflowCore.Persistence.RavenDB.csproj" />
     <Project Path="src/core/providers/WorkflowCore.Persistence.Sqlite/WorkflowCore.Persistence.Sqlite.csproj" />
     <Project Path="src/core/providers/WorkflowCore.Persistence.SqlServer/WorkflowCore.Persistence.SqlServer.csproj" />
     <Project Path="src/core/providers/WorkflowCore.Providers.AWS/WorkflowCore.Providers.AWS.csproj" />
     <Project Path="src/core/providers/WorkflowCore.Providers.Azure/WorkflowCore.Providers.Azure.csproj" />
-    <Project Path="src/core/providers/WorkflowCore.Providers.Elasticsearch/WorkflowCore.Providers.Elasticsearch.csproj" />
     <Project Path="src/core/providers/WorkflowCore.Providers.Redis/WorkflowCore.Providers.Redis.csproj" />
     <Project Path="src/core/providers/WorkflowCore.QueueProviders.RabbitMQ/WorkflowCore.QueueProviders.RabbitMQ.csproj" />
     <Project Path="src/core/providers/WorkflowCore.QueueProviders.SqlServer/WorkflowCore.QueueProviders.SqlServer.csproj" />
@@ -89,10 +86,8 @@
     <Project Path="tests/core/WorkflowCore.TestAssets/WorkflowCore.TestAssets.csproj" />
     <Project Path="tests/core/WorkflowCore.Tests.Azure/WorkflowCore.Tests.Azure.csproj" />
     <Project Path="tests/core/WorkflowCore.Tests.DynamoDB/WorkflowCore.Tests.DynamoDB.csproj" />
-    <Project Path="tests/core/WorkflowCore.Tests.Elasticsearch/WorkflowCore.Tests.Elasticsearch.csproj" />
     <Project Path="tests/core/WorkflowCore.Tests.MongoDB/WorkflowCore.Tests.MongoDB.csproj" />
     <Project Path="tests/core/WorkflowCore.Tests.MySQL/WorkflowCore.Tests.MySQL.csproj" />
-    <Project Path="tests/core/WorkflowCore.Tests.Oracle/WorkflowCore.Tests.Oracle.csproj" />
     <Project Path="tests/core/WorkflowCore.Tests.PostgreSQL/WorkflowCore.Tests.PostgreSQL.csproj" />
     <Project Path="tests/core/WorkflowCore.Tests.QueueProviders.RabbitMQ/WorkflowCore.Tests.QueueProviders.RabbitMQ.csproj" />
     <Project Path="tests/core/WorkflowCore.Tests.Redis/WorkflowCore.Tests.Redis.csproj" />

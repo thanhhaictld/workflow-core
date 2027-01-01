@@ -35,8 +35,7 @@ recommendation, and does nothing further.
 ## Definition of "green CI"
 
 Every job in the `.NET` workflow (`dotnet.yml`) must have succeeded on the PR's **latest head
-commit**: Unit, Integration, Redis, PostgreSQL, SQLServer, MySQL, MongoDB, Elasticsearch, Azure
-and Oracle. "Failures match master" and "it's flaky" do **not** count as green. Re-running is
+commit**: Unit, Integration, Redis, PostgreSQL, SQLServer, MySQL, MongoDB and Azure. "Failures match master" and "it's flaky" do **not** count as green. Re-running is
 allowed (at most 2 re-runs), and every flake found must get an issue labelled `type:bug` + `flaky`.
 
 ## Labels
@@ -44,7 +43,7 @@ allowed (at most 2 re-runs), and every flake found must get an issue labelled `t
 | Label | Meaning |
 |---|---|
 | `type:bug` / `type:feature` / `type:question` / `type:docs` | Kind of item |
-| `area:redis`, `area:postgres`, `area:sqlserver`, `area:mysql`, `area:mongodb`, `area:elasticsearch`, `area:azure`, `area:oracle`, `area:ef`, `area:dsl` | Affected provider or area |
+| `area:redis`, `area:postgres`, `area:sqlserver`, `area:mysql`, `area:mongodb`, `area:azure`, `area:ef`, `area:dsl` | Affected provider or area |
 | `flaky` | Intermittently failing test or CI job |
 | `needs-repro` | Waiting on the reporter for a minimal repro |
 | `needs-daniel` | A Daniel-tier decision is required |

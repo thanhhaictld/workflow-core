@@ -172,13 +172,11 @@ There are several persistence providers available as separate Nuget packages.
 * [Sqlite](src/core/providers/WorkflowCore.Persistence.Sqlite)
 * [MySQL](src/core/providers/WorkflowCore.Persistence.MySQL)
 * [Redis](src/core/providers/WorkflowCore.Providers.Redis)
-* [Oracle](src/core/providers/WorkflowCore.Persistence.Oracle)
 
 ## Search
 
 A search index provider can be plugged in to Workflow Core, enabling you to index your workflows and search against the data and state of them.
-These are also available as separate Nuget packages.
-* [Elasticsearch](src/core/providers/WorkflowCore.Providers.Elasticsearch)
+Applications can supply an implementation of `ISearchIndex`. Elasticsearch, Oracle, and RavenDB providers have been retired; existing deployments must migrate their data and integrations before upgrading.
 
 ## Extensions
 
