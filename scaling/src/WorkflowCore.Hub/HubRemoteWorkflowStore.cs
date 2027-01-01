@@ -116,7 +116,11 @@ public sealed class HubRemoteWorkflowStore(HubTaskStore tasks, HubDefinitionStor
         return await ReadRuntimeAsync(cmd, id, ct);
     }
 
-    internal async Task<HubWorkflowRuntime?> GetRuntimeForLeaseAsync(Guid id, string hub, string ownerPrefix,
+    internal Task<HubWorkflowRuntime?> GetRuntimeForLeaseAsync(Guid id, string hub, string ownerPrefix,
+        CancellationToken ct) =>
+        HubTaskStore.ReadScopedRuntimeAsync(() => ReadScopedRuntimeAsync(id, hub, ownerPrefix, ct));
+
+    private async Task<HubWorkflowRuntime?> ReadScopedRuntimeAsync(Guid id, string hub, string ownerPrefix,
         CancellationToken ct)
     {
         await using var db = await Source.OpenConnectionAsync(ct);
@@ -126,14 +130,9 @@ public sealed class HubRemoteWorkflowStore(HubTaskStore tasks, HubDefinitionStor
         cmd.Parameters.AddWithValue("hub", hub);
         cmd.Parameters.AddWithValue("prefix", ownerPrefix);
         cmd.Parameters.AddWithValue("task_type", "__workflow__");
-        try
-        {
-            var runtime = await ReadRuntimeAsync(cmd, id, ct);
-            await tx.CommitAsync(ct);
-            return runtime;
-        }
-        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.SerializationFailure)
-        { return null; }
+        var runtime = await ReadRuntimeAsync(cmd, id, ct);
+        await tx.CommitAsync(ct);
+        return runtime;
     }
 
     private static async Task<HubWorkflowRuntime?> ReadRuntimeAsync(NpgsqlCommand cmd, Guid id, CancellationToken ct)

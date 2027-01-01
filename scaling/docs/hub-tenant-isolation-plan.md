@@ -147,7 +147,8 @@ Scoped mode checks the requested Hub/operation, resource ownership, and
 workflow-runtime lease access. Direct task and workflow detail reads also
 use Hub-scoped store methods. Runtime reads verify the Hub, principal and
 active workflow-task lease within the runtime read transaction. The native
-workflow snapshot and unread inbox use the same PostgreSQL snapshot. Pull
+workflow snapshot and unread inbox use the same PostgreSQL snapshot. A
+concurrent lease write can trigger one recheck using a fresh snapshot. Pull
 and multiplexed SSE claims hash the
 verified principal together with the protocol worker/lease-owner identifier;
 result and recovery requests use the same mapping. The session gate binds
