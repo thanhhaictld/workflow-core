@@ -9,6 +9,10 @@ namespace WorkflowCore.Hub.Gateway;
 internal static class HubTenantIsolation
 {
     private static readonly object AccessKey = new();
+    private static readonly object ResourceHubKey = new();
+
+    internal static string? ResourceScope(HttpContext context) =>
+        context.Items.TryGetValue(ResourceHubKey, out var value) ? value as string : null;
 
     internal static HubAccessContext? Access(HttpContext context) =>
         context.Items.TryGetValue(AccessKey, out var value) ? value as HubAccessContext : null;
@@ -44,7 +48,9 @@ internal static class HubTenantIsolation
         {
             if (!Guid.TryParse(RouteValue("id"), out var id)) return null;
             var hub = await store.ResolveResourceHubAsync(id, workflow, ct);
-            return Allowed(hub, permission) ? hub : null;
+            if (!Allowed(hub, permission)) return null;
+            http.Items[ResourceHubKey] = hub;
+            return hub;
         }
         async Task<bool> EnqueueAllowed(string hub, Guid? workflowId) =>
             Allowed(hub, HubPermissions.TaskEnqueue) &&
