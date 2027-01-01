@@ -1,12 +1,11 @@
 # Workflow Core Monitor
 
-> The workflow list, trace, and definition registry now read Hub data only. The legacy onboarding playground and legacy monitor API views have been removed from the UI. Use the k6 Hub workload in `deploy/observability/k6/hub-workflows.js` to create runs. The legacy local development commands and API descriptions below have not yet been updated and do not describe the current monitor UI.
-
 Read-only monitoring UI for the distributed PostgreSQL Workflow Core runtime.
 
-The monitor and its .NET API host live under `monitor/`. The API host
-also registers the onboarding and benchmark sample workflows and exposes demo
-endpoints. It remains a development host and is not a production-ready API.
+The monitor and its .NET API host live under `monitor/`. The API exposes
+read-only monitoring and definition metadata endpoints. Onboarding sample
+workflows remain available to provisioner and runtime tests; the monitor does
+not expose demo endpoints to start or approve them.
 
 - **Admin shell:** React 19, Vite, Tailwind CSS v4, Lucide, and
   a focused adaptation of the MIT-licensed [Shadcn Studio AdminCN Free](
@@ -56,8 +55,6 @@ Windows, macOS, or Linux. GNU Make is optional.
 ```powershell
 pwsh -NoProfile -File ./scripts/dev.ps1 bootstrap
 pwsh -NoProfile -File ./scripts/dev.ps1 up
-# In a second terminal after the API starts:
-pwsh -NoProfile -File ./scripts/dev.ps1 seed
 ```
 
 Use the PowerShell runner for these tasks:
@@ -66,8 +63,6 @@ Use the PowerShell runner for these tasks:
 ```bash
 pwsh -NoProfile -File ./scripts/dev.ps1 bootstrap   # PostgreSQL 17 + EF and golden schema migrations + pnpm packages
 pwsh -NoProfile -File ./scripts/dev.ps1 dev         # API on 127.0.0.1:5000, dashboard on 127.0.0.1:3000
-# In another terminal, optionally create example executions:
-pwsh -NoProfile -File ./scripts/dev.ps1 seed
 ```
 
 The root [Makefile](../Makefile) is reserved for the observability owner-recovery stack. Use `pwsh ./scripts/dev.ps1 help` to list local development commands and pass settings as script parameters, for example `pwsh ./scripts/dev.ps1 up -PgPort 55433 -ApiPort 5001 -UiPort 3001`.
@@ -148,13 +143,14 @@ pwsh ./scripts/dev.ps1 up      # PostgreSQL, control-plane API, separate worker,
 
 The launcher starts **three distinct processes**: the .NET API
 (`WFC_EMBEDDED_WORKER=false`), the standalone worker executable, and the
-React monitor. The API is responsible for workflow starts and approval events;
-the worker claims fenced PostgreSQL work and executes the steps. Both register
+React monitor. The API and worker register
 the same workflow definitions from
 [`WorkflowCore.Scaling.Samples`](../samples/onboarding/dotnet/WorkflowCore.Scaling.Samples/TenantOnboarding.cs).
 
-Open [the monitoring dashboard](http://127.0.0.1:3000/workflows)
-and use **Onboarding workflow playground** to create three types of instances:
+Onboarding workflows are retained as provisioner and runtime test samples.
+The monitor UI is read-only and does not provide a sample workflow playground.
+Open [the monitoring dashboard](http://127.0.0.1:3000/workflows) to inspect
+workflow runs created by supported runtime workloads.
 
 | Scenario | Workflow definition | Expected trace |
 | --- | --- | --- |
@@ -163,38 +159,13 @@ and use **Onboarding workflow playground** to create three types of instances:
 | Manual approval | `tenant-onboarding-approval` | Steps → WaitFor `OnboardingApproved` → approval signal → resume → Complete |
 | Parallel fork/join | `tenant-onboarding-parallel` | Validate → three nested infrastructure/identity/billing lanes → Join → Activate → Welcome |
 
-All steps are simulated in persisted workflow data. They intentionally **do
-not create cloud resources, identities, tenants, or send emails**. The
-artificial 120ms step latency makes the execution waterfall easier to review.
-Each new playground run uses a unique tenant ID as its approval correlation key.
-
-You can also create samples from a second terminal once the API is running:
-
-```powershell
-pwsh ./scripts/dev.ps1 seed
-# For an approval-gated workflow, copy its UUID from the seed output:
-pwsh ./scripts/dev.ps1 approve -WorkflowId <uuid>
-# Verify the end-to-end paths, including immutable history and signal delivery:
-pwsh ./scripts/test-onboarding.ps1
-```
+All sample steps are simulated in persisted workflow data. They intentionally
+do not create cloud resources, identities, tenants, or send emails.
 
 To develop independently, start `pwsh ./scripts/dev.ps1 api`,
 `pwsh ./scripts/dev.ps1 worker`, and `pwsh ./scripts/dev.ps1 ui` in
 three terminals. Multiple worker processes can use the same PostgreSQL queue
 to demonstrate distributed claims and gating.
-
-**Demo API endpoints** (private workstation only):
-
-- `POST /api/demo/onboardings`: request JSON `tenantId`,
-  `organizationName`, `requiresApproval`, `simulateTransientFailure`
-- `POST /api/demo/onboardings/{workflowId}/approve`: publish a durable
-  `OnboardingApproved` event keyed by the example's tenant ID
-
-The monitor itself remains read-only for non-demo workflows. Demo start and
-approve buttons are not a general-purpose administrative API. The sample API
-has no authentication; never expose it to the public internet. Use unique
-tenant IDs: approvals are keyed by tenant ID and would resume multiple waiting
-samples if that key is shared.
 
 ### Interactive workflow flow diagram
 

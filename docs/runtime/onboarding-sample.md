@@ -127,37 +127,10 @@ The k6 check validates branch completion, activation, and welcome in the
 persisted native snapshot. Hub trace rendering uses recorded activities; it
 does not currently provide the legacy topology fork/join view.
 
-## Run
+## Inspecting a run
 
-```powershell
-pwsh ./scripts/dev.ps1 up
-# A second terminal:
-pwsh ./scripts/dev.ps1 seed
-# Copy the approval workflow UUID from the output:
-pwsh ./scripts/dev.ps1 approve -WorkflowId 00000000-0000-0000-0000-000000000000
-```
-
-Replace the UUID with the printed value; the example zero UUID is not a real
-workflow. Or use the dashboard's **Onboarding workflow playground** to create
-and approve workflows without a CLI.
-
-To verify durable history automatically (API and worker must be running):
-
-```powershell
-pwsh ./scripts/test-onboarding.ps1
-```
-
-## Reviewing the UI
-
-1. Create a Happy path run, select its row and inspect the step waterfall.
-2. Create a Transient retry run. Open its *Event history*: a thrown attempt
-   should be followed by a second attempt to provision the workspace.
-3. Create an Approval run. Observe the waiting pointer and lack of
-   `WorkflowCompleted`; click *Approve sample onboarding* in the trace.
-4. Observe `SignalDelivered`, renewed step activity and completion.
-5. Run multiple `worker` processes and inspect work queue lease owners.
-
-The elapsed bars cover the demo's artificial step delays, not network traces.
-The history is *append only*, not an executable deterministic replay log. All
-control endpoints are **development-only and unauthenticated**; do not deploy
-the demo API to a public or multi-tenant environment.
+Create an onboarding workload with the k6 command above, then open the Hub
+workflow list and select the new run to inspect its persisted trace. Run
+multiple workers when checking lease ownership. The elapsed bars cover the
+sample's artificial step delays, not network traces. The history is append
+only, not an executable deterministic replay log.

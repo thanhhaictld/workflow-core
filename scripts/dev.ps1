@@ -15,7 +15,7 @@ param(
     [Parameter(Position = 0)]
     [ValidateSet('help', 'check-tools', 'bootstrap', 'setup', 'up', 'dev',
         'api', 'worker', 'hub', 'remote-worker', 'provisioner', 'ui', 'install', 'db-up', 'db-ef', 'db-schema', 'db-undo', 'db-down',
-        'db-logs', 'db-reset', 'seed', 'approve', 'test', 'build', 'check', 'clean')]
+        'db-logs', 'db-reset', 'test', 'build', 'check', 'clean')]
     [string] $Task = 'help',
     [ValidateRange(0, 65535)][int] $PgPort = 0,
     [ValidateRange(0, 65535)][int] $ApiPort = 0,
@@ -25,7 +25,6 @@ param(
     [string] $PgPassword,
     [string] $PgDatabase,
     [switch] $ConfirmReset,
-    [Guid] $WorkflowId = [Guid]::Empty,
     # CI runs on macOS/Windows where Docker is not always available.
     [switch] $SkipDocker
 )
@@ -255,8 +254,6 @@ Workflow Core Monitor — PowerShell 7+ (Windows, macOS, Linux)
   pwsh ./scripts/dev.ps1 remote-worker  Run legacy Hub activity worker without PostgreSQL
   pwsh ./scripts/dev.ps1 provisioner  Run native workflow/activity Provisioner (no DB)
   pwsh ./scripts/dev.ps1 ui          Run monitor dashboard only
-  pwsh ./scripts/dev.ps1 seed        Create happy, retry, approval and parallel runs
-  pwsh ./scripts/dev.ps1 approve -WorkflowId UUID   Signal onboarding approval
   pwsh ./scripts/dev.ps1 test        PostgreSQL integration tests
   pwsh ./scripts/dev.ps1 build       Build API, worker and monitor
   pwsh ./scripts/dev.ps1 check       Type-check monitor
@@ -300,35 +297,6 @@ try {
             Invoke-External -Executable 'dotnet' -Arguments @('run', '--no-launch-profile', '--project', $ProvisionerProject)
         }
         'ui'          { Start-Ui }
-        'seed' {
-            foreach ($scenario in @(
-                @{ Name = 'complete'; Approval = $false; Retry = $false; Parallel = $false },
-                @{ Name = 'retry'; Approval = $false; Retry = $true; Parallel = $false },
-                @{ Name = 'await-approval'; Approval = $true; Retry = $false; Parallel = $false },
-                @{ Name = 'parallel'; Approval = $false; Retry = $false; Parallel = $true }
-            )) {
-                $tenant = "demo-$($scenario.Name)-$([Guid]::NewGuid().ToString('N').Substring(0, 8))"
-                $payload = @{
-                    tenantId = $tenant
-                    organizationName = "Sample $($scenario.Name) organization"
-                    requiresApproval = $scenario.Approval
-                    simulateTransientFailure = $scenario.Retry
-                    parallel = $scenario.Parallel
-                } | ConvertTo-Json -Compress
-                $created = Invoke-RestMethod -Uri "http://127.0.0.1:$ApiPort/api/demo/onboardings" -Method Post -ContentType 'application/json' -Body $payload
-                Write-Host "$($scenario.Name) | $tenant | Workflow: $($created.workflowId)"
-                if ($scenario.Approval) {
-                    Write-Host "Approve with: pwsh ./scripts/dev.ps1 approve -WorkflowId $($created.workflowId)"
-                }
-            }
-        }
-        'approve' {
-            if ($WorkflowId -eq [Guid]::Empty) {
-                throw 'Provide -WorkflowId with the onboarding workflow UUID.'
-            }
-            $result = Invoke-RestMethod -Uri "http://127.0.0.1:$ApiPort/api/demo/onboardings/$WorkflowId/approve" -Method Post -ContentType 'application/json'
-            Write-Host "Approval submitted for $($result.workflowId) (event $($result.eventId))"
-        }
         'test' {
             Apply-DatabaseSchema
             $env:WFC_TEST_PG = $LocalConnection
