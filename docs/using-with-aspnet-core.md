@@ -18,7 +18,6 @@ public class Startup
         services.AddWorkflow(cfg =>
         {
             cfg.UseMongoDB(@"mongodb://mongo:27017", "workflow");
-            cfg.UseElasticsearch(new ConnectionSettings(new Uri("http://elastic:9200")), "workflows");
         });
     }
 
@@ -43,5 +42,4 @@ public class Startup
 Now simply inject the services you require into your controllers
 * IWorkflowController
 * IWorkflowHost
-* ISearchIndex
 * IPersistenceProvider

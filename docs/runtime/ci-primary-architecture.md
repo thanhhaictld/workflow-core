@@ -19,7 +19,7 @@ same check on that PR. Manual runs remain independent.
 | `workflow-hub-processor-affinity-failover.yml` | Required and preferred placement, crash and graceful shutdown |
 | `workflow-hub-sse-push-e2e.yml` | Owner-directed push on two Hubs and four matching partitions, routed workflows and post-crash worker reuse |
 | `workflow-hub-observability.yml` | Prometheus metrics, Grafana, live monitor API and SSE worker registration |
-| `dotnet.yml` | Ten core and provider suites on affected PRs, merge queue checks and all pushes to master |
+| `dotnet.yml` | Eight core and provider suites on affected PRs, merge queue checks and all pushes to master |
 | `docs-pages.yml` | Build and validate documentation on affected PRs. Deploy only on master pushes affecting documentation or manual runs on master. |
 | `workflow-lint.yml` | Validate workflow and composite action changes |
 

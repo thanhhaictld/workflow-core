@@ -12,11 +12,12 @@ There are several persistence providers available as separate Nuget packages.
 * [Cosmos DB](https://github.com/danielgerlag/workflow-core/tree/master/src/core/providers/WorkflowCore.Providers.Azure)
 * [Azure Table Storage](https://github.com/danielgerlag/workflow-core/tree/master/src/core/providers/WorkflowCore.Providers.Azure)
 * [Redis](redis.md)
-* [Oracle](https://github.com/danielgerlag/workflow-core/tree/master/src/core/providers/WorkflowCore.Persistence.Oracle)
+
+Oracle and RavenDB persistence providers have been retired. Migrate existing data and integrations before upgrading.
 
 ## Restricting deserialized types (Entity Framework providers)
 
-The Entity Framework based providers (SQL Server, PostgreSQL, MySQL, Sqlite, Oracle) store workflow data as JSON with `TypeNameHandling.All`, so the type of each object is read from the stored data.
+The Entity Framework based providers (SQL Server, PostgreSQL, MySQL, Sqlite) store workflow data as JSON with `TypeNameHandling.All`, so the type of each object is read from the stored data.
 As a defense-in-depth measure, you can supply a `SerializationBinder` that only allows the types your workflows use, so that a tampered row cannot instantiate arbitrary types.
 
 ```csharp

@@ -41,8 +41,6 @@ jobs:
           - { suite: PostgreSQL, project: WorkflowCore.Tests.PostgreSQL, artifact: postgresql }
           - { suite: Redis, project: WorkflowCore.Tests.Redis, artifact: redis }
           - { suite: SQLServer, project: WorkflowCore.Tests.SqlServer, artifact: sqlserver, sdks: "8.0.x\n9.0.x" }
-          - { suite: Elasticsearch, project: WorkflowCore.Tests.Elasticsearch, artifact: elasticsearch }
-          - { suite: Oracle, project: WorkflowCore.Tests.Oracle, artifact: oracle, sdks: "6.0.x\n8.0.x" }
           - { suite: Azure, project: WorkflowCore.Tests.Azure, artifact: azure }
     steps:
       - uses: actions/checkout@v4
@@ -55,9 +53,6 @@ jobs:
       - name: Build solution
         if: matrix.suite == 'Unit'
         run: dotnet build WorkflowCore.slnx -c Release
-      - name: Allow Elasticsearch mmap
-        if: matrix.suite == 'Elasticsearch'
-        run: sudo sysctl -w vm.max_map_count=262144
       - name: Run ${{ matrix.suite }} tests
         run: >-
           dotnet test tests/core/${{ matrix.project }} -c Release

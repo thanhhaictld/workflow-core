@@ -12,9 +12,7 @@
 - {name: "area:sqlserver", color: 1d76db}
 - {name: "area:mysql", color: 1d76db}
 - {name: "area:mongodb", color: 1d76db}
-- {name: "area:elasticsearch", color: 1d76db}
 - {name: "area:azure", color: 1d76db}
-- {name: "area:oracle", color: 1d76db}
 - {name: "area:ef", color: 1d76db}
 - {name: "area:dsl", color: 1d76db}
 - {name: flaky, color: e99695}

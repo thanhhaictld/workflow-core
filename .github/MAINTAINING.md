@@ -38,10 +38,10 @@ All applicable checks must pass on the latest PR revision. The path filters in
 each workflow define which checks apply. A docs-only PR can pass with the docs
 build alone. A workflow or local action change also requires workflow validation.
 
-Core, core test, core sample and shared build changes run all ten `.NET` suites
+Core, core test, core sample and shared build changes run all eight `.NET` suites
 on PRs targeting `master` or `feat/processor-affinity*`. Unit, Integration,
-Redis, PostgreSQL, SQLServer, MySQL, MongoDB, Elasticsearch, Azure and Oracle
-must all pass. The merge queue and pushes to `master` also run all ten.
+Redis, PostgreSQL, SQLServer, MySQL, MongoDB and Azure must all pass. The merge
+queue and pushes to `master` also run all eight.
 
 See the [runtime CI guide](../docs/runtime/ci-primary-architecture.md) for
 distributed checks and same-commit performance evidence. Existing failures on
@@ -53,7 +53,7 @@ file an issue labelled `type:bug` and `flaky` for every flake.
 | Label | Meaning |
 |---|---|
 | `type:bug` / `type:feature` / `type:question` / `type:docs` | Kind of item |
-| `area:redis`, `area:postgres`, `area:sqlserver`, `area:mysql`, `area:mongodb`, `area:elasticsearch`, `area:azure`, `area:oracle`, `area:ef`, `area:dsl` | Affected provider or area |
+| `area:redis`, `area:postgres`, `area:sqlserver`, `area:mysql`, `area:mongodb`, `area:azure`, `area:ef`, `area:dsl` | Affected provider or area |
 | `flaky` | Intermittently failing test or CI job |
 | `needs-repro` | Waiting on the reporter for a minimal repro |
 | `needs-daniel` | A Daniel-tier decision is required |

@@ -80,8 +80,6 @@ Each test job now produces downloadable artifacts:
 - `postgresql-test-results`: PostgreSQL-specific test results
 - `redis-test-results`: Redis-specific test results
 - `sqlserver-test-results`: SQL Server-specific test results
-- `elasticsearch-test-results`: Elasticsearch-specific test results
-- `oracle-test-results`: Oracle-specific test results
 
 ## Benefits
 
@@ -103,9 +101,7 @@ test-results/
 ├── MySQLTests.trx
 ├── PostgreSQLTests.trx
 ├── RedisTests.trx
-├── SQLServerTests.trx
-├── ElasticsearchTests.trx
-└── OracleTests.trx
+└── SQLServerTests.trx
 ```
 
 Each TRX file contains detailed XML data about the test execution results that can be consumed by various reporting tools and integrated development environments.
