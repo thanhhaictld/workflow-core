@@ -12,6 +12,14 @@ using WorkflowCore.Hub.Telemetry;
 using WorkflowCore.Scaling.Samples;
 
 var builder = WebApplication.CreateBuilder(args);
+if (Environment.GetEnvironmentVariable("WFC_MONITOR_ONLY") == "true")
+{
+    var monitor = builder.Build();
+    monitor.MapMonitorEndpoints();
+    monitor.UseMonitorSpa();
+    monitor.Run();
+    return;
+}
 var connectionString = builder.Configuration.GetConnectionString("Workflow")
     ?? Environment.GetEnvironmentVariable("WFC_PG")
     ?? throw new InvalidOperationException("Set ConnectionStrings:Workflow or WFC_PG");
@@ -40,6 +48,7 @@ if (Environment.GetEnvironmentVariable("WFC_HUB_ENABLED") == "true")
     builder.Services.AddHubGateway(connectionString);
 builder.Services.AddHubManagement(connectionString);
 var app = builder.Build();
+app.MapMonitorEndpoints();
 if (Environment.GetEnvironmentVariable("WFC_HUB_ENABLED") == "true")
     app.MapHubGateway();
 
@@ -350,6 +359,7 @@ app.MapGet("/health/ready", async (FencedWorkQueue queue, CancellationToken ct) 
     catch { return Results.StatusCode(503); }
 });
 
+app.UseMonitorSpa();
 app.Run();
 
 public sealed record DemoOnboardingRequest(

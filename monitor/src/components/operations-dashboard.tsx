@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { Link } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle, BarChart3, GitBranch, History, Layers3,
@@ -193,7 +193,7 @@ function ProcessTelemetry({ metrics }: { metrics: OperationsSnapshot["processMet
 }
 
 export function OperationsDashboard() {
-  const pathname = usePathname();
+  const pathname = useLocation().pathname;
   const suffix = pathname.split("/")[2] || "overview";
   const section = sections.some(s => s.id === suffix) ? suffix : "overview";
   const [hub, setHub] = useState("");
@@ -269,7 +269,7 @@ export function OperationsDashboard() {
     {!prometheusOnly && <div className="flex flex-wrap gap-1 border-b border-border pb-2">
       {sections.map(s => {
         const Icon = s.icon;
-        return <Link key={s.id} href={"/operations" + (s.id === "overview" ? "" : "/" + s.id)}
+        return <Link key={s.id} to={"/operations" + (s.id === "overview" ? "" : "/" + s.id)}
           className={cn("flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium",
             section === s.id ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-muted")}>
           <Icon size={15} />{s.title}</Link>;
@@ -369,7 +369,7 @@ export function OperationsDashboard() {
         <Card className="p-5">
           <div className="flex items-center gap-3"><GitBranch size={20} /><p className="font-semibold">Durable execution history</p></div>
           <p className="mt-2 text-sm text-muted-foreground">Open the workflow run browser for per-instance activity attempts, retries, timeline, state transitions and persisted errors.</p>
-          <Link href="/workflows" className="mt-4 inline-block rounded-lg border border-border px-3 py-2 text-sm font-semibold hover:bg-muted">Browse workflow runs</Link>
+          <Link to="/workflows" className="mt-4 inline-block rounded-lg border border-border px-3 py-2 text-sm font-semibold hover:bg-muted">Browse workflow runs</Link>
         </Card>
       </>}
     </>}

@@ -8,7 +8,7 @@ The monitor and its .NET API host live under `monitor/`. The API host
 also registers the onboarding and benchmark sample workflows and exposes demo
 endpoints. It remains a development host and is not a production-ready API.
 
-- **Admin shell:** Next.js 16, React 19, Tailwind CSS v4, Lucide, and
+- **Admin shell:** React 19, Vite, Tailwind CSS v4, Lucide, and
   a focused adaptation of the MIT-licensed [Shadcn Studio AdminCN Free](
   https://github.com/shadcnstudio/shadcn-nextjs-admincn-admin-template-free)
   color tokens and dashboard layout. The full upstream template and its
@@ -95,9 +95,21 @@ corepack pnpm run dev
 ```
 
 Open **http://localhost:3000/workflows**. Set `WORKFLOW_API_URL` in
-`.env.local` if the .NET API is listening elsewhere. Next.js rewrites
-`/backend/*` to the .NET API's `/api/*`. It does not require a CORS policy
-during local development.
+`.env.local` if the .NET API is listening elsewhere. Vite forwards `/api/*`
+and `/backend/*` to the .NET host during development. The host maps
+`/backend/*` to its existing `/api/*` endpoints.
+
+For production, run `corepack pnpm run build` from `monitor/`, then
+`dotnet publish monitor/api/WorkflowCore.Scaling.Api.csproj -c Release` from
+the repository root. The published .NET host serves the built SPA and its
+same-origin endpoints. Set `WORKFLOW_HUB_URL`, `WORKFLOW_HUB_TOKEN`, and
+optional `WORKFLOW_PROMETHEUS_URL` and `WORKFLOW_HUB_QUERIES_ENABLED` on the
+.NET process. The Hub token must not be placed in a `VITE_` variable.
+
+The normal host retains its existing database and API behavior. Set
+`WFC_MONITOR_ONLY=true` to run just the SPA and Hub/Prometheus monitor
+endpoints without connecting the host to PostgreSQL, as the observability
+Compose deployment does.
 
 ## Code-first definition metadata review
 
@@ -131,12 +143,12 @@ See [code-first metadata review design](
 Use **PowerShell 7** (Windows/macOS/Linux) from the repository root:
 
 ```powershell
-pwsh ./scripts/dev.ps1 up      # PostgreSQL, control-plane API, separate worker, Next.js
+pwsh ./scripts/dev.ps1 up      # PostgreSQL, control-plane API, separate worker, React
 ```
 
 The launcher starts **three distinct processes**: the .NET API
 (`WFC_EMBEDDED_WORKER=false`), the standalone worker executable, and the
-Next.js monitor. The API is responsible for workflow starts and approval events;
+React monitor. The API is responsible for workflow starts and approval events;
 the worker claims fenced PostgreSQL work and executes the steps. Both register
 the same workflow definitions from
 [`WorkflowCore.Scaling.Samples`](../samples/onboarding/dotnet/WorkflowCore.Scaling.Samples/TenantOnboarding.cs).
@@ -258,7 +270,7 @@ information across workflows. Deploy only on a trusted development network.
 
 Before production:
 
-1. Protect the .NET endpoints and the Next.js proxy with your existing
+1. Protect the .NET endpoints and the monitor proxy with your existing
    identity provider; enforce authorization and tenant scoping at the
    query layer (not just in the frontend).
 2. Keep error messages redacted. Setting
@@ -316,7 +328,7 @@ event markers rather than fabricated duration bars. SQL migration 009 must
 run for new attempts to be recorded. Legacy rows keep the existing
 Temporal-style flow and paginated execution history.
 
-Next.js server-side routes /api/workflow-feed and
+Monitor server routes /api/workflow-feed and
 /api/hub-workflows/{id} protect the Hub bearer token. Search, status and
 pagination are resolved across the backends before merging. The current
 aggregator fetches a bounded prefix of both lists for global pagination;
@@ -336,7 +348,7 @@ Apply the scaling baseline and configure the
 monitor server with \`WORKFLOW_HUB_URL\` (Hub base URL) and
 \`WORKFLOW_HUB_TOKEN\` (equal to the Hub server's \`WFC_HUB_AUTH_TOKEN\`).
 Run the independent Hub Host with its PostgreSQL connection. The browser
-only talks to the Next.js API proxy and never sees the Hub token.
+only talks to the monitor API proxy and never sees the Hub token.
 
 The UI refreshes every 15 seconds, filters by business Hub, and offers
 1h/6h/24h ranges. One-minute aggregate backlog snapshots are kept for seven

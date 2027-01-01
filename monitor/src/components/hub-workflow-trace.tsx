@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Link } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import {
   Activity, AlertTriangle, ArrowLeft, CheckCircle2, ChevronRight,
@@ -124,7 +124,7 @@ export function HubWorkflowTrace({ workflowId }: { workflowId: string }) {
 
   return <div className="space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <Link href="/workflows?hub=hub"
+      <Link to="/workflows?hub=hub"
         className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft size={16}/> All workflow runs
       </Link>

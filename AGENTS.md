@@ -17,7 +17,7 @@ Workflow Core.
 - `tests/core/` contains Core and provider tests. `tests/runtime/` contains
   PostgreSQL runtime integration tests. `tests/e2e/` documents cross-component
   verification ownership.
-- `monitor/` contains the Next.js monitoring app and .NET API host.
+- `monitor/` contains the React monitoring app and .NET API host.
 - `migrations/` contains ordered PostgreSQL migrations. `deploy/` contains
   Compose files and observability configuration. `scripts/dev.ps1` manages
   the local development stack.

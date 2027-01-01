@@ -183,7 +183,7 @@ function Start-Ui {
     Install-Monitor
     $env:WORKFLOW_API_URL = "http://127.0.0.1:$ApiPort"
     Invoke-External -Executable $CorepackCommand -Arguments @('pnpm', 'run', 'dev',
-        '--hostname', '127.0.0.1', '--port', "$UiPort") -Directory $MonitorDir
+        '--host', '127.0.0.1', '--port', "$UiPort") -Directory $MonitorDir
 }
 
 # Start both programs without Unix shell operators or package-manager subprocesses.
@@ -228,9 +228,9 @@ function Start-Development {
             $ApiProject, '--urls', "http://127.0.0.1:$ApiPort") -Directory $RepoRoot
         $worker = Start-ChildProcess -Executable 'dotnet' -Arguments @('run', '--no-launch-profile', '--project',
             $WorkerProject) -Directory $RepoRoot
-        $nextCli = Join-Path $MonitorDir 'node_modules/next/dist/bin/next'
-        if (-not (Test-Path $nextCli)) { throw "Missing Next.js CLI: $nextCli" }
-        $ui = Start-ChildProcess -Executable 'node' -Arguments @($nextCli, 'dev', '--hostname', '127.0.0.1',
+        $viteCli = Join-Path $MonitorDir 'node_modules/vite/bin/vite.js'
+        if (-not (Test-Path $viteCli)) { throw "Missing Vite CLI: $viteCli" }
+        $ui = Start-ChildProcess -Executable 'node' -Arguments @($viteCli, '--host', '127.0.0.1',
             '--port', "$UiPort") -Directory $MonitorDir
         while (-not $api.HasExited -and -not $worker.HasExited -and -not $ui.HasExited) {
             Start-Sleep -Milliseconds 500
@@ -254,12 +254,12 @@ Workflow Core Monitor — PowerShell 7+ (Windows, macOS, Linux)
   pwsh ./scripts/dev.ps1 hub         Run standalone REST+SSE Hub gateway (set WFC_HUB_AUTH_TOKEN)
   pwsh ./scripts/dev.ps1 remote-worker  Run legacy Hub activity worker without PostgreSQL
   pwsh ./scripts/dev.ps1 provisioner  Run native workflow/activity Provisioner (no DB)
-  pwsh ./scripts/dev.ps1 ui          Run Next.js dashboard only
+  pwsh ./scripts/dev.ps1 ui          Run monitor dashboard only
   pwsh ./scripts/dev.ps1 seed        Create happy, retry, approval and parallel runs
   pwsh ./scripts/dev.ps1 approve -WorkflowId UUID   Signal onboarding approval
   pwsh ./scripts/dev.ps1 test        PostgreSQL integration tests
-  pwsh ./scripts/dev.ps1 build       Build API, worker and Next.js
-  pwsh ./scripts/dev.ps1 check       Type-check Next.js
+  pwsh ./scripts/dev.ps1 build       Build API, worker and monitor
+  pwsh ./scripts/dev.ps1 check       Type-check monitor
   pwsh ./scripts/dev.ps1 db-up       Start PostgreSQL 17
   pwsh ./scripts/dev.ps1 db-ef       Apply EF migrations
   pwsh ./scripts/dev.ps1 db-schema   Apply EF + golden scaling SQL baseline
@@ -267,7 +267,7 @@ Workflow Core Monitor — PowerShell 7+ (Windows, macOS, Linux)
   pwsh ./scripts/dev.ps1 db-down     Stop PostgreSQL (keep data)
   pwsh ./scripts/dev.ps1 db-logs     Tail PostgreSQL logs
   pwsh ./scripts/dev.ps1 db-reset -ConfirmReset    DELETE local DB volume
-  pwsh ./scripts/dev.ps1 clean       Delete Next.js build cache
+  pwsh ./scripts/dev.ps1 clean       Delete monitor build cache
 
 Port overrides: -PgPort 55433 -ApiPort 5001 -UiPort 3001 -HubPort 5101
 Environment overrides: PG_PORT, PG_USER, PG_PASSWORD, PG_DATABASE, API_PORT, UI_PORT.
@@ -355,7 +355,7 @@ try {
             Write-Host 'Local PostgreSQL data deleted.'
         }
         'clean' {
-            foreach ($generated in @('.next', 'tsconfig.tsbuildinfo')) {
+            foreach ($generated in @('dist', 'tsconfig.tsbuildinfo')) {
                 Remove-Item -LiteralPath (Join-Path $MonitorDir $generated) -Recurse -Force -ErrorAction SilentlyContinue
             }
         }

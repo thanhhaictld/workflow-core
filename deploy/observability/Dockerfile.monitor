@@ -1,22 +1,20 @@
-# Next.js workflow monitor, with its existing .NET monitor API reverse proxy.
 ARG NODE_IMAGE=node:22-alpine
-FROM ${NODE_IMAGE} AS build
+FROM ${NODE_IMAGE} AS frontend
 WORKDIR /app
 COPY monitor/package.json monitor/pnpm-lock.yaml ./
-RUN --mount=type=secret,id=build_dns,target=/etc/resolv.conf \
-    corepack pnpm install --frozen-lockfile
+RUN --mount=type=secret,id=build_dns,target=/etc/resolv.conf corepack pnpm install --frozen-lockfile
 COPY monitor/ ./
-# Next.js rewrites are resolved at build time: use Compose-internal DNS.
-ENV NEXT_TELEMETRY_DISABLED=1
-RUN --mount=type=secret,id=build_dns,target=/etc/resolv.conf \
-    corepack pnpm run build
+RUN corepack pnpm run build
 
-FROM ${NODE_IMAGE}
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+COPY . .
+COPY --from=frontend /app/dist ./monitor/dist
+RUN --mount=type=secret,id=build_dns,target=/etc/resolv.conf dotnet publish monitor/api/WorkflowCore.Scaling.Api.csproj -c Release -o /out /p:UseAppHost=false
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
-ENV NODE_ENV=production
-ENV NEXT_TELEMETRY_DISABLED=1
-COPY --from=build /app/.next/standalone ./
-COPY --from=build /app/.next/static ./.next/static
-USER node
+COPY --from=build /out ./
+USER app
 EXPOSE 3000
-CMD ["node", "server.js"]
+ENTRYPOINT ["dotnet", "WorkflowCore.Scaling.Api.dll"]

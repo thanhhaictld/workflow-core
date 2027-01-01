@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Link } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, GitCompareArrows,
   Layers3, LoaderCircle, RefreshCw, Search, ShieldCheck, Workflow } from "lucide-react";
@@ -83,7 +83,7 @@ export function DefinitionList() {
         {hubGroups.map(group => {
           const latest = group.versions[0];
           return <Link key={group.hubId + ":" + group.definitionId}
-            href={"/definitions/hub/" + encodeURIComponent(group.hubId) + "/" + encodeURIComponent(group.definitionId)}
+            to={"/definitions/hub/" + encodeURIComponent(group.hubId) + "/" + encodeURIComponent(group.definitionId)}
             className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 hover:bg-muted/40">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">

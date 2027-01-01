@@ -5,6 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="..\dist\**\*" Link="wwwroot\%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\runtime\WorkflowCore.Hub.Management\WorkflowCore.Hub.Management.csproj" />
     <ProjectReference Include="..\..\src\runtime\WorkflowCore.Scaling.PostgreSQL\WorkflowCore.Scaling.PostgreSQL.csproj" />
     <ProjectReference Include="..\..\src\runtime\WorkflowCore.Hub.Gateway\WorkflowCore.Hub.Gateway.csproj" />
