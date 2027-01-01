@@ -7,11 +7,6 @@ services:
       context: .
       dockerfile: WebApiSample/Dockerfile
 
-  elastic:
-    image: elasticsearch:6.5.4
-    expose:
-      - 9200    
-
   mongo:
     image: mongo:3.6
     expose: 
