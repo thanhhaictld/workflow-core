@@ -63,3 +63,45 @@ fail closed, and scoped mode without an adapter must not start.
 
 This plan is not a production-readiness claim. P1 and all unqualified
 transport paths remain release blockers.
+
+## Draft implementation and deployment gate
+
+The draft implements an explicit adapter contract `IHubAccessContextResolver`
+and `HubAccessContext`. It is not an OAuth implementation. A host must
+register a trusted adapter and apply migration 044 before setting
+`WFC_HUB_TENANT_ISOLATION_ENABLED=true`. Missing adapter or unvalidated schema
+fails startup. The standalone development host has no adapter by default.
+
+Apply migration on a dedicated test database first, using a migration role
+(not the restricted runtime role):
+
+```sh
+psql -v ON_ERROR_STOP=1 -f scaling/sql/044_hub_tenant_isolation.sql
+psql -v ON_ERROR_STOP=1 -f scaling/tests/hub-tenant-isolation.sql
+```
+
+Migration 044 is an explicit security cutover, not part of the legacy
+benchmark schema rollout. Existing tests that intentionally mutate hub_id
+must use the pre-cutover test schema or be adapted for the new invariant.
+Do not switch a running deployment between legacy and isolation modes, or
+mix modes across replicas; drain leases and deploy uniformly. Database
+runtime credentials must not be able to disable constraints or triggers.
+
+Scoped mode checks the requested Hub/operation, resource ownership, and
+workflow-runtime lease access. Direct task and workflow detail reads also
+use Hub-scoped store methods. Pull and multiplexed SSE claims hash the
+verified principal together with the protocol worker/lease-owner identifier;
+result and recovery requests use the same mapping. The session gate binds
+grants and stream attachment to the verified principal.
+
+The draft deliberately denies unreviewed global monitoring/catalog routes,
+legacy single-shard SSE and remote transitions instead of allowing unscoped
+access. Full per-route integration coverage, explicit scoping of remaining
+store APIs, workflow runtime read/lease transaction atomicity, affinity
+policy binding, continuous stream token expiry/revocation, transport and
+fast-path qualification (including the separate gRPC experiment) remain
+required. The existing shared-token development mode is not tenant safe.
+
+The separate schema CI job exercises the new relational constraints and
+idempotent replay on a minimal Hub schema. It does not substitute for full
+runtime/upgrade/adversarial integration tests or a performance benchmark.
