@@ -75,6 +75,16 @@ values, a missing resolver, and an unvalidated isolation schema fail startup
 even when a development token is configured. The standalone development host
 has no adapter by default.
 
+Master now includes the golden distributed gRPC/dual-stream and direct-continuation
+runtime. Its transport and peer RPCs still use shared credentials rather than the
+provider-neutral tenant principal. Scoped mode deliberately rejects startup with
+`WFC_HUB_TRANSPORT=grpc`, `WFC_HUB_CONNECTIVITY_MODE=distributed`, or
+`WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true`. Direct-continuation offers are
+also denied at the scoped completion endpoint. Use REST with pull or multiplexed
+SSE for scoped validation. Unscoped development/benchmark mode retains master’s
+gRPC, logical owner sessions and direct-continuation path. Qualify the golden
+transport separately before enabling it for tenant traffic.
+
 ### Preflight and cutover
 
 Use a migration role and rehearse on a dedicated copy. Inspect task and timer
@@ -164,8 +174,8 @@ remote transitions, legacy single-shard SSE, and unreviewed global monitoring
 and catalog routes. Development mode keeps its existing compatibility paths.
 Full per-route integration coverage, explicit scoping of remaining store
 APIs, affinity policy binding, continuous stream token expiry/revocation,
-and transport and fast-path qualification (including the separate gRPC
-experiment) remain required.
+and transport and fast-path qualification (including the now-merged golden gRPC
+and direct-continuation path) remain required.
 
 The schema CI job exercises upgrade rejection, retry, and replay on a minimal
 Hub schema. Distributed-runtime CI applies both cutover migrations to the full

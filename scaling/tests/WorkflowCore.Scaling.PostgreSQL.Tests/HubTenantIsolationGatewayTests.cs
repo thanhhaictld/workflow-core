@@ -37,6 +37,22 @@ public sealed class HubTenantIsolationGatewayTests
     }
 
     [Theory]
+    [InlineData("WFC_HUB_TRANSPORT", "grpc")]
+    [InlineData("WFC_HUB_CONNECTIVITY_MODE", "distributed")]
+    [InlineData("WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION", "True")]
+    public async Task UnqualifiedTransportsFailStartupBeforeDatabaseAccess(string key, string value)
+    {
+        var old = Environment.GetEnvironmentVariable(key);
+        try
+        {
+            Environment.SetEnvironmentVariable(key, value);
+            await using var host = new Host("Host=localhost;Database=unused", new Resolver("test"));
+            Assert.Contains("requires REST/SSE", Assert.Throws<InvalidOperationException>(() => host.Map("1")).Message);
+        }
+        finally { Environment.SetEnvironmentVariable(key, old); }
+    }
+
+    [Theory]
     [InlineData("invalid")]
     [InlineData("2")]
     public async Task InvalidModeFailsStartupEvenWithDevelopmentToken(string flag)

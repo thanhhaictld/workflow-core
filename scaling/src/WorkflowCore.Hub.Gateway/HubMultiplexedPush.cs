@@ -71,10 +71,11 @@ internal sealed class HubMultiplexedPush(
         registration.Topology?.Validate();
         var verifiedTopology = HubTopologyAuthorization.Verify(registration.Topology, credential,
             Environment.GetEnvironmentVariable("WFC_HUB_PROCESSOR_TOPOLOGY_CREDENTIALS"));
-        return RegisterVerified(registration, verifiedTopology, access);
+        return await RegisterVerifiedAsync(registration, verifiedTopology, ct, access);
     }
 
-    private Session? RegisterVerified(HubPushProcessorRegistration registration, HubProcessorTopology? verifiedTopology, HubAccessContext? access = null)
+    private async Task<Session?> RegisterVerifiedAsync(HubPushProcessorRegistration registration,
+        HubProcessorTopology? verifiedTopology, CancellationToken ct, HubAccessContext? access = null)
     {
         if (registration.ProcessorId == Guid.Empty || registration.PartitionCount != ownership.PartitionCount ||
             registration.ActivitySlots is < 0 or > 256 || registration.WorkflowSlots is < 0 or > 256 ||
@@ -145,9 +146,9 @@ internal sealed class HubMultiplexedPush(
     // An internal logical owner session uses the exact same sequence, candidate
     // demand and lease identity as the direct transport. No physical worker
     // connection or new DB transaction is needed.
-    internal HubPushOwnerSession OpenLogical(HubPushProcessorRegistration registration)
+    internal async Task<HubPushOwnerSession> OpenLogicalAsync(HubPushProcessorRegistration registration, CancellationToken ct)
     {
-        var s=RegisterVerified(registration with {ProcessorId=Guid.NewGuid()}, registration.Topology)??throw new InvalidOperationException("Logical owner session capacity exhausted");
+        var s=await RegisterVerifiedAsync(registration with {ProcessorId=Guid.NewGuid()}, registration.Topology, ct)??throw new InvalidOperationException("Logical owner session capacity exhausted");
         lock(_gate)s.Logical=true;
         if(Connect(s.Identity.SessionId) is null)throw new InvalidOperationException("Logical owner session expired");
         return s.Identity;

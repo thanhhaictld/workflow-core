@@ -11,6 +11,25 @@ internal static class HubTenantIsolation
     private static readonly object AccessKey = new();
     private static readonly object ResourceHubKey = new();
 
+    internal static bool Enabled => Environment.GetEnvironmentVariable("WFC_HUB_TENANT_ISOLATION_ENABLED") switch
+    {
+        null or "0" => false,
+        "1" => true,
+        var setting when bool.TryParse(setting, out var enabled) => enabled,
+        _ => throw new InvalidOperationException("WFC_HUB_TENANT_ISOLATION_ENABLED requires true, false, 1, or 0.")
+    };
+
+    // Master now ships gRPC and distributed logical sessions. They do not yet
+    // resolve a tenant principal or bind execution callbacks to that identity.
+    // Never expose them alongside scoped REST/SSE until that contract is tested.
+    internal static void EnsureCompatibleTransport()
+    {
+        if (string.Equals(Environment.GetEnvironmentVariable("WFC_HUB_TRANSPORT"), "grpc", StringComparison.OrdinalIgnoreCase)
+            || HubConnectivityRouter.Enabled
+            || string.Equals(Environment.GetEnvironmentVariable("WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION"), "true", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Tenant isolation currently requires REST/SSE without distributed gRPC or direct continuation.");
+    }
+
     internal static string? ResourceScope(HttpContext context) =>
         context.Items.TryGetValue(ResourceHubKey, out var value) ? value as string : null;
 
@@ -133,6 +152,7 @@ internal static class HubTenantIsolation
                 case ("POST", "api/hub/tasks/{id:guid}/complete"):
                     if (await ResourceHub(false, HubPermissions.TaskComplete) is null) return Missing();
                     if (Arg<HubTaskResultRequest>() is not { } result) return Results.BadRequest();
+                    if (result.DirectContinuation is not null) return Denied();
                     Replace(result, result with { WorkerId = access.BindWorker(result.WorkerId) });
                     break;
                 case ("POST", "api/hub/tasks/{id:guid}/fail"):

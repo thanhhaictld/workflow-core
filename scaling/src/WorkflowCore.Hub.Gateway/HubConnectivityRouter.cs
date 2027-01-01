@@ -63,7 +63,7 @@ internal sealed class HubConnectivityRouter(HubMatchingOwnership ownership,HubMu
                 var election=WorkerWire.Read<HubPeerElection>(frame);
                 return WorkerWire.Pack("reply",await ownership.AcquirePartitionAsync(election.HubId,election.Partition,ct));
             case "open":
-                return WorkerWire.Pack("reply",push.OpenLogical(WorkerWire.Read<HubPushProcessorRegistration>(frame)));
+                return WorkerWire.Pack("reply",await push.OpenLogicalAsync(WorkerWire.Read<HubPushProcessorRegistration>(frame), ct));
             case "touch":
                 return WorkerWire.Pack("reply",push.TouchLogical(WorkerWire.Read<HubPushOwnerSession>(frame)));
             case "close":

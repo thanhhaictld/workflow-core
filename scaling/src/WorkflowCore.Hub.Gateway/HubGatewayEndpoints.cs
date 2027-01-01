@@ -69,19 +69,13 @@ public static class HubGatewayEndpoints
 
     public static WebApplication MapHubGateway(this WebApplication app)
     {
-        var isolationSetting = Environment.GetEnvironmentVariable("WFC_HUB_TENANT_ISOLATION_ENABLED");
-        var isolation = isolationSetting switch
-        {
-            null or "0" => false,
-            "1" => true,
-            _ when bool.TryParse(isolationSetting, out var enabled) => enabled,
-            _ => throw new InvalidOperationException("WFC_HUB_TENANT_ISOLATION_ENABLED requires true, false, 1, or 0.")
-        };
+        var isolation = HubTenantIsolation.Enabled;
         var token = Environment.GetEnvironmentVariable("WFC_HUB_AUTH_TOKEN");
         if (isolation)
         {
             using var scope = app.Services.CreateScope();
             _ = scope.ServiceProvider.GetRequiredService<IHubAccessContextResolver>();
+            HubTenantIsolation.EnsureCompatibleTransport();
             using var startupTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             scope.ServiceProvider.GetRequiredService<HubTaskStore>()
                 .EnsureTenantIsolationSchemaAsync(startupTimeout.Token).GetAwaiter().GetResult();
