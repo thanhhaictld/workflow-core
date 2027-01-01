@@ -84,9 +84,9 @@ on each Hub roughly every two seconds; matching recovery hints are throttled
 to avoid claim storms. A listener reconnect
 also requests reconciliation. Timers, lost notifications, retry and lease
 expiry can all require rediscovery. Sweeps also do other maintenance, including
-dead-letter/reconciliation work. See [HubReadinessBroadcaster.cs](../../src/runtime/WorkflowCore.Hub.Gateway/HubReadinessBroadcaster.cs),
-[PostgresHubNotificationListener.cs](../../src/runtime/WorkflowCore.Hub.Gateway/PostgresHubNotificationListener.cs),
-and [HubEventGatedClaimDispatcher.cs](../../src/runtime/WorkflowCore.Hub.Gateway/HubEventGatedClaimDispatcher.cs).
+dead-letter/reconciliation work. See [HubReadinessBroadcaster.cs](../../src/runtime/WorkflowCore.Hub.Gateway/Readiness/HubReadinessBroadcaster.cs),
+[PostgresHubNotificationListener.cs](../../src/runtime/WorkflowCore.Hub.Gateway/Readiness/PostgresHubNotificationListener.cs),
+and [HubEventGatedClaimDispatcher.cs](../../src/runtime/WorkflowCore.Hub.Gateway/Matching/HubEventGatedClaimDispatcher.cs).
 
 ## Current claim: where scans and writes occur
 
@@ -153,7 +153,7 @@ admission. An experimental task-store argument can lock and validate a captured
 matching owner generation in the batch transaction, but the gateway does not
 currently pass it. Task lease fencing remains separate. See
 [HubTaskStore.cs](../../src/runtime/WorkflowCore.Hub/HubTaskStore.cs),
-[HubTaskMatcher.cs](../../src/runtime/WorkflowCore.Hub.Gateway/HubTaskMatcher.cs), and
+[HubTaskMatcher.cs](../../src/runtime/WorkflowCore.Hub.Gateway/Matching/HubTaskMatcher.cs), and
 [HubMatchingPartitionLeaseStore.cs](../../src/runtime/WorkflowCore.Hub/HubMatchingPartitionLeaseStore.cs).
 
 ## Other paths and recovery

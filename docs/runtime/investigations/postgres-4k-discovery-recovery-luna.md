@@ -43,7 +43,7 @@ query before scanning its streams. The loop runs at 50 ms and allows up to 16
 turns after an activation. Sources: [`HubCandidateReader.cs`](../../../src/runtime/WorkflowCore.Hub/HubCandidateReader.cs#L29),
 [`HubPartitionCandidateRegistry.cs`](../../../src/runtime/WorkflowCore.Hub/HubPartitionCandidateRegistry.cs#L4),
 especially stream construction/scheduling/end-of-sweep at lines 370–490 and
-the `EndSweepLocked` recovery deadline at lines 525–528; [`HubCandidateAcquisition.cs`](../../../src/runtime/WorkflowCore.Hub.Gateway/HubCandidateAcquisition.cs#L228).
+the `EndSweepLocked` recovery deadline at lines 525–528; [`HubCandidateAcquisition.cs`](../../../src/runtime/WorkflowCore.Hub.Gateway/Matching/HubCandidateAcquisition.cs#L228).
 
 **Measured:** the window and cumulative call/row counts above show repeated
 discovery and empty expired probes. They do not establish that all empty calls
@@ -91,9 +91,9 @@ only a way to find post-horizon inserts. Notifications do not reset the live
 horizon/cursor. Once the sweep ends, `Dirty` can cause a new capture, subject to
 the current demand gate. A fresh task whose sequence is above the current
 horizon cannot appear in the same-horizon head query. Sources:
-[`PostgresHubNotificationListener.cs`](../../../src/runtime/WorkflowCore.Hub.Gateway/PostgresHubNotificationListener.cs#L42),
-[`HubReadinessBroadcaster.cs`](../../../src/runtime/WorkflowCore.Hub.Gateway/HubReadinessBroadcaster.cs#L84),
-[`HubCandidateAcquisition.cs`](../../../src/runtime/WorkflowCore.Hub.Gateway/HubCandidateAcquisition.cs#L86),
+[`PostgresHubNotificationListener.cs`](../../../src/runtime/WorkflowCore.Hub.Gateway/Readiness/PostgresHubNotificationListener.cs#L42),
+[`HubReadinessBroadcaster.cs`](../../../src/runtime/WorkflowCore.Hub.Gateway/Readiness/HubReadinessBroadcaster.cs#L84),
+[`HubCandidateAcquisition.cs`](../../../src/runtime/WorkflowCore.Hub.Gateway/Matching/HubCandidateAcquisition.cs#L86),
 and [`HubPartitionCandidateRegistry.cs`](../../../src/runtime/WorkflowCore.Hub/HubPartitionCandidateRegistry.cs#L366),
 [`HubCandidateReader.cs`](../../../src/runtime/WorkflowCore.Hub/HubCandidateReader.cs#L29).
 
