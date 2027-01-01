@@ -1,6 +1,6 @@
 """Paired pre-affinity/affinity native SSE benchmark on the same Linux runner.
 
-Build both scaling solutions before running. Uses only disposable PostgreSQL
+Build both checkout solutions before running. Uses only disposable PostgreSQL
 databases on the supplied CI service. Never target production PostgreSQL.
 """
 import argparse
@@ -67,9 +67,9 @@ def sql(db, statement):
                                    env=pg_env, text=True).strip()
 
 
-def prepare(db, root):
+def prepare(db, migration_dir):
     sql("postgres", f"CREATE DATABASE {db}")
-    for path in sorted((root / "migrations").glob("[0-9][0-9][0-9]_*.sql")):
+    for path in sorted(migration_dir.glob("[0-9][0-9][0-9]_*.sql")):
         if path.name[:3] in {"023", "025", "026", "027"}:
             continue
         subprocess.run(pg_base + ["-d", db, "-f", str(path)], env=pg_env,
@@ -107,6 +107,15 @@ def wait_until(fn, timeout, label, processes):
 
 def run_stage(stage, root, mode):
     root = root.resolve()
+    # The pinned pre-affinity checkout predates the repository restructure.
+    if (root / "scaling/WorkflowCore.Scaling.slnx").is_file():
+        migration_dir = root / "scaling/sql"
+        runtime_dir = "scaling/src"
+        onboarding_dir = "scaling/sample/onboarding"
+    else:
+        migration_dir = root / "migrations"
+        runtime_dir = "src/runtime"
+        onboarding_dir = "samples/onboarding/dotnet"
     db = "wfc_affinity_" + secrets.token_hex(5)
     run_prefix = "affinity-" + stage + "-" + secrets.token_hex(4)
     processes, handles = [], []
@@ -164,8 +173,8 @@ def run_stage(stage, root, mode):
         return summary, elapsed, durable
 
     try:
-        prepare(db, root)
-        hub = launch("hub", "src/runtime/WorkflowCore.Hub.Server/bin/Release/net10.0/WorkflowCore.Hub.Server.dll", env)
+        prepare(db, migration_dir)
+        hub = launch("hub", f"{runtime_dir}/WorkflowCore.Hub.Server/bin/Release/net10.0/WorkflowCore.Hub.Server.dll", env)
         wait_until(lambda: request("/health/ready").get("status") == "ready", 60, "Hub ready", processes)
         for i in range(args.processors):
             worker_env = dict(env, WORKFLOW_WORKERS="8", ACTIVITY_WORKERS="8",
@@ -177,7 +186,7 @@ def run_stage(stage, root, mode):
                     "WFC_PROCESSOR_LABELS": json.dumps(topology["labels"]),
                     "WFC_PROCESSOR_TOPOLOGY_KEY": key})
                 worker_env.pop("WFC_HUB_PROCESSOR_TOPOLOGY_CREDENTIALS", None)
-            launch(f"worker-{i}", "samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/bin/Release/net10.0/WorkflowCore.Provisioner.Host.dll", worker_env)
+            launch(f"worker-{i}", f"{onboarding_dir}/WorkflowCore.Provisioner.Host/bin/Release/net10.0/WorkflowCore.Provisioner.Host.dll", worker_env)
         def ready():
             d = request("/api/hub/workers/transport-diagnostics")
             return d if d["candidateEnabled"] and d["pushConnected"] >= args.processors else None

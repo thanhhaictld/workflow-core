@@ -21,6 +21,6 @@ runs:
     - name: Build MkDocs site
       shell: bash
       run: mkdocs build --clean
-    - name: Verify static architecture PNGs and historical Mermaid
+    - name: Verify architecture SVGs, rendered PNGs and historical Mermaid
       shell: bash
       run: python scripts/check_mermaid_output.py
