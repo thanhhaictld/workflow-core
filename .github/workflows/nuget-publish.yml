@@ -28,7 +28,41 @@ jobs:
         run: dotnet build --no-restore -c Release
 
       - name: Pack
-        run: dotnet pack --no-build -c Release -o ./nupkgs
+        shell: bash
+        run: |
+          rm -rf ./nupkgs
+          mkdir -p ./nupkgs
+
+          projects=(
+            src/core/WorkflowCore/WorkflowCore.csproj
+            src/core/WorkflowCore.DSL/WorkflowCore.DSL.csproj
+            src/core/WorkflowCore.Testing/WorkflowCore.Testing.csproj
+            src/core/extensions/WorkflowCore.AI/WorkflowCore.AI.csproj
+            src/core/extensions/WorkflowCore.AI.AzureFoundry/WorkflowCore.AI.AzureFoundry.csproj
+            src/core/extensions/WorkflowCore.Users/WorkflowCore.Users.csproj
+            src/core/extensions/WorkflowCore.WebAPI/WorkflowCore.WebAPI.csproj
+            src/core/providers/WorkflowCore.LockProviders.SqlServer/WorkflowCore.LockProviders.SqlServer.csproj
+            src/core/providers/WorkflowCore.Persistence.EntityFramework/WorkflowCore.Persistence.EntityFramework.csproj
+            src/core/providers/WorkflowCore.Persistence.MongoDB/WorkflowCore.Persistence.MongoDB.csproj
+            src/core/providers/WorkflowCore.Persistence.MySQL/WorkflowCore.Persistence.MySQL.csproj
+            src/core/providers/WorkflowCore.Persistence.Oracle/WorkflowCore.Persistence.Oracle.csproj
+            src/core/providers/WorkflowCore.Persistence.PostgreSQL/WorkflowCore.Persistence.PostgreSQL.csproj
+            src/core/providers/WorkflowCore.Persistence.RavenDB/WorkflowCore.Persistence.RavenDB.csproj
+            src/core/providers/WorkflowCore.Persistence.Sqlite/WorkflowCore.Persistence.Sqlite.csproj
+            src/core/providers/WorkflowCore.Persistence.SqlServer/WorkflowCore.Persistence.SqlServer.csproj
+            src/core/providers/WorkflowCore.Providers.AWS/WorkflowCore.Providers.AWS.csproj
+            src/core/providers/WorkflowCore.Providers.Azure/WorkflowCore.Providers.Azure.csproj
+            src/core/providers/WorkflowCore.Providers.Elasticsearch/WorkflowCore.Providers.Elasticsearch.csproj
+            src/core/providers/WorkflowCore.Providers.Redis/WorkflowCore.Providers.Redis.csproj
+            src/core/providers/WorkflowCore.QueueProviders.RabbitMQ/WorkflowCore.QueueProviders.RabbitMQ.csproj
+            src/core/providers/WorkflowCore.QueueProviders.SqlServer/WorkflowCore.QueueProviders.SqlServer.csproj
+          )
+
+          for project in "${projects[@]}"; do
+            dotnet pack "$project" --no-build -c Release -o ./nupkgs
+          done
+
+          python scripts/verify-nuget-package-set.py ./nupkgs
 
       - name: NuGet login (OIDC → temp API key)
         uses: NuGet/login@v1

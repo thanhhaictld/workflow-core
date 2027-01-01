@@ -3,12 +3,12 @@ name: Hub Processor Affinity Performance
 on:
   pull_request:
     paths:
-      - 'scaling/src/WorkflowCore.Hub/**'
-      - 'scaling/src/WorkflowCore.Hub.Gateway/**'
-      - 'scaling/src/WorkflowCore.RemoteExecution/**'
-      - 'scaling/sample/onboarding/WorkflowCore.Provisioner.Host/**'
-      - 'scaling/benchmarks/hub-affinity-abba.py'
-      - 'scaling/sql/**'
+      - 'src/runtime/WorkflowCore.Hub/**'
+      - 'src/runtime/WorkflowCore.Hub.Gateway/**'
+      - 'src/runtime/WorkflowCore.RemoteExecution/**'
+      - 'samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/**'
+      - 'benchmarks/hub-affinity-abba.py'
+      - 'migrations/**'
       - '.github/workflows/workflow-hub-affinity-performance.yml'
   workflow_dispatch:
     inputs:
@@ -67,8 +67,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          dotnet build .affinity-baseline/scaling/WorkflowCore.Scaling.slnx -c Release
-          dotnet build scaling/WorkflowCore.Scaling.slnx -c Release
+          dotnet build .affinity-baseline/WorkflowCore.slnx -c Release
+          dotnet build WorkflowCore.slnx -c Release
       - name: Compare durable throughput and latency on a single runner
         env:
           PROCESSORS: ${{ inputs.processors || '4' }}
@@ -76,23 +76,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          OUT=scaling/benchmarks/results/affinity-abba
+          OUT=benchmarks/results/affinity-abba
           mkdir -p "$OUT"
           (nproc; free -h; dotnet --info; docker version) > "$OUT/runner.txt"
-          python3 scaling/benchmarks/hub-affinity-abba.py \
+          python3 benchmarks/hub-affinity-abba.py \
             --baseline .affinity-baseline --candidate . --output "$OUT" \
             --count "$WORKFLOWS" --processors "$PROCESSORS"
       - name: Publish benchmark summary
         if: always()
         shell: bash
         run: |
-          OUT=scaling/benchmarks/results/affinity-abba
+          OUT=benchmarks/results/affinity-abba
           if test -f "$OUT/report.md"; then cat "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Upload raw per-arm evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: processor-affinity-performance
-          path: scaling/benchmarks/results/affinity-abba/
+          path: benchmarks/results/affinity-abba/
           if-no-files-found: warn
           retention-days: 14

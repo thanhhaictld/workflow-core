@@ -4,15 +4,15 @@ Since workflows are typically long running processes, they will need to be persi
 There are several persistence providers available as separate Nuget packages.
 
 * MemoryPersistenceProvider *(Default provider, for demo and testing purposes)*
-* [MongoDB](https://github.com/danielgerlag/workflow-core/tree/master/src/providers/WorkflowCore.Persistence.MongoDB)
-* [SQL Server](https://github.com/danielgerlag/workflow-core/tree/master/src/providers/WorkflowCore.Persistence.SqlServer)
-* [PostgreSQL](https://github.com/danielgerlag/workflow-core/tree/master/src/providers/WorkflowCore.Persistence.PostgreSQL)
-* [Sqlite](https://github.com/danielgerlag/workflow-core/tree/master/src/providers/WorkflowCore.Persistence.Sqlite)
-* [Amazon DynamoDB](https://github.com/danielgerlag/workflow-core/tree/master/src/providers/WorkflowCore.Providers.AWS)
-* [Cosmos DB](https://github.com/danielgerlag/workflow-core/tree/master/src/providers/WorkflowCore.Providers.Azure)
-* [Azure Table Storage](https://github.com/danielgerlag/workflow-core/tree/master/src/providers/WorkflowCore.Providers.Azure)
+* [MongoDB](https://github.com/danielgerlag/workflow-core/tree/master/src/core/providers/WorkflowCore.Persistence.MongoDB)
+* [SQL Server](https://github.com/danielgerlag/workflow-core/tree/master/src/core/providers/WorkflowCore.Persistence.SqlServer)
+* [PostgreSQL](https://github.com/danielgerlag/workflow-core/tree/master/src/core/providers/WorkflowCore.Persistence.PostgreSQL)
+* [Sqlite](https://github.com/danielgerlag/workflow-core/tree/master/src/core/providers/WorkflowCore.Persistence.Sqlite)
+* [Amazon DynamoDB](https://github.com/danielgerlag/workflow-core/tree/master/src/core/providers/WorkflowCore.Providers.AWS)
+* [Cosmos DB](https://github.com/danielgerlag/workflow-core/tree/master/src/core/providers/WorkflowCore.Providers.Azure)
+* [Azure Table Storage](https://github.com/danielgerlag/workflow-core/tree/master/src/core/providers/WorkflowCore.Providers.Azure)
 * [Redis](redis.md)
-* [Oracle](https://github.com/danielgerlag/workflow-core/tree/master/src/providers/WorkflowCore.Persistence.Oracle)
+* [Oracle](https://github.com/danielgerlag/workflow-core/tree/master/src/core/providers/WorkflowCore.Persistence.Oracle)
 
 ## Restricting deserialized types (Entity Framework providers)
 

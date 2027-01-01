@@ -4,13 +4,13 @@ on:
   pull_request:
     paths:
       - '.github/workflows/workflow-hub-sse-push-e2e.yml'
-      - 'scaling/src/WorkflowCore.Hub.Gateway/**'
-      - 'scaling/sdk/dotnet/src/WorkflowCore.RemoteExecution/**'
-      - 'scaling/src/WorkflowCore.Hub/HubTelemetry.cs'
-      - 'scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/HubPushSessionTests.cs'
-      - 'scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/HubNativeTransportTests.cs'
-      - 'scaling/observability/nginx.matching-ha.conf'
-      - 'scaling/observability/compose.yaml'
+      - 'src/runtime/WorkflowCore.Hub.Gateway/**'
+      - 'sdk/dotnet/src/WorkflowCore.RemoteExecution/**'
+      - 'src/runtime/WorkflowCore.Hub/HubTelemetry.cs'
+      - 'tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/HubPushSessionTests.cs'
+      - 'tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/HubNativeTransportTests.cs'
+      - 'deploy/observability/nginx.matching-ha.conf'
+      - 'deploy/observability/compose.yaml'
       - 'Makefile'
   workflow_dispatch:
 
@@ -23,10 +23,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      COMPOSE: scaling/observability/compose.yaml
-      HA: scaling/observability/compose.matching-ha.yaml
-      SHARDS: scaling/observability/compose.matching-shards.yaml
-      ENVFILE: scaling/observability/.env.example
+      COMPOSE: deploy/observability/compose.yaml
+      HA: deploy/observability/compose.matching-ha.yaml
+      SHARDS: deploy/observability/compose.matching-shards.yaml
+      ENVFILE: deploy/observability/.env.example
       POLICY_BENCHMARK_ENABLED: 'true'
       POLICY_BENCHMARK_ONLY: 'true'
       POLICY_BENCH_ACTIVITY_WORKERS: '8'
@@ -53,7 +53,7 @@ jobs:
           grep -Fq 'Processors 16' /tmp/make-targets.txt
       - name: Build and test the native push protocol
         run: |
-          dotnet test scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj \
+          dotnet test tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj \
             -c Release --filter "FullyQualifiedName~HubPushSessionTests|FullyQualifiedName~HubNativeTransportTests" --verbosity minimal
       - name: Start PostgreSQL and two fenced matching Hubs
         run: |
@@ -94,8 +94,8 @@ jobs:
       - name: Run real 100-workflow E2E for both routed workflows
         run: |
           set -euo pipefail
-          mkdir -p scaling/observability/results/sse-push
-          chmod 0777 scaling/observability/results scaling/observability/results/sse-push
+          mkdir -p deploy/observability/results/sse-push
+          chmod 0777 deploy/observability/results deploy/observability/results/sse-push
           for mode in unordered partition; do
             run="sse-push-$mode-$GITHUB_RUN_ID"
             docker compose -f "$COMPOSE" -f "$HA" -f "$SHARDS" \
@@ -103,9 +103,9 @@ jobs:
               -e K6_POLICY_MODE="$mode" -e K6_POLICY_COUNT=100 \
               -e K6_POLICY_VUS=40 -e K6_POLICY_TIMEOUT_SECONDS=360 \
               -e K6_POLICY_RUN_ID="$run" k6-policy
-            python3 scaling/observability/benchmark/verify_ordering.py \
+            python3 deploy/observability/benchmark/verify_ordering.py \
               --mode "$mode" --run-id "$run" --count 100 \
-              --output "scaling/observability/results/sse-push/$mode.json"
+              --output "deploy/observability/results/sse-push/$mode.json"
           done
       - name: Kill original Hub and verify SSE owner failover under real workload
         run: |
@@ -123,9 +123,9 @@ jobs:
             -e K6_POLICY_MODE=unordered -e K6_POLICY_COUNT=100 \
             -e K6_POLICY_VUS=40 -e K6_POLICY_TIMEOUT_SECONDS=360 \
             -e K6_POLICY_RUN_ID="$run" k6-policy
-          python3 scaling/observability/benchmark/verify_ordering.py \
+          python3 deploy/observability/benchmark/verify_ordering.py \
             --mode unordered --run-id "$run" --count 100 \
-            --output "scaling/observability/results/sse-push/failover-unordered.json"
+            --output "deploy/observability/results/sse-push/failover-unordered.json"
           docker compose -f "$COMPOSE" -f "$HA" -f "$SHARDS" --env-file "$ENVFILE" up -d hub
           echo 'PASS: SSE worker reconnection and matching-shard takeover after Hub A failure'
       - name: Upload durable workflow evidence
@@ -133,7 +133,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: workflow-hub-sse-task-push
-          path: scaling/observability/results/sse-push/
+          path: deploy/observability/results/sse-push/
           if-no-files-found: warn
       - name: Print logs on failure
         if: failure()

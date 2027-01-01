@@ -1,0 +1,17 @@
+# The monitor Dockerfile only copies this directory from the build context.
+*
+!monitor/
+!monitor/**
+
+**/bin/
+**/obj/
+**/node_modules/
+**/.next/
+**/tests/core/
+**/tests/
+**/*.test.mjs
+**/*.tsbuildinfo
+**/*.md
+**/.env
+**/.env.*
+monitor/api/

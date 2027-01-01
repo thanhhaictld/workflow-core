@@ -16,7 +16,7 @@ cd workflow-core
 git fetch origin
 git switch experiment/distributed-connectivity
 make obs-setup
-# Review local database/admin credentials in scaling/observability/.env.
+# Review local database/admin credentials in deploy/observability/.env.
 make ups-4
 ```
 
@@ -38,7 +38,7 @@ Use PowerShell 7 in a separate terminal:
 
 ```powershell
 $base = 'http://127.0.0.1:5110'
-$token = (Get-Content scaling/observability/.env |
+$token = (Get-Content deploy/observability/.env |
   Where-Object { $_ -match '^WFC_HUB_AUTH_TOKEN=' }) -replace '^WFC_HUB_AUTH_TOKEN=', ''
 $headers = @{ Authorization = "Bearer $token" }
 
@@ -68,7 +68,7 @@ HTTP 202 means the start was durably accepted, not that the workflow has finishe
 
 ## 3. Follow the fast path
 
-[![Workflow execution waterfall](../../assets/architecture/fast-path-waterfall.png)](../../assets/architecture/fast-path-waterfall.png)
+[![Workflow execution waterfall](../../assets/architecture/fast-path-waterfall.svg)](../../assets/architecture/fast-path-waterfall.svg)
 
 The first workflow turn schedules the routed activity. The matching owner commits its activity lease; the processor executes it. When a workflow slot is reserved and eligibility checks succeed, completion can atomically lease the next workflow turn and return it in the ACK. Otherwise normal matching resumes.
 
@@ -76,7 +76,7 @@ Open [Grafana](http://localhost:3001) and the [workflow monitor](http://localhos
 
 ## 4. Author your own workflow
 
-Use the actual [policy workflow](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/sample/offboarding/WorkflowCore.Offboarding.Processor/PolicyBenchmarkWorkflows.cs) and [processor host](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/sample/offboarding/WorkflowCore.Offboarding.Processor/Program.cs) as templates. Register the C# definition and routed activity using `AddHubWorkflowRuntime`, keep definition/activity versions consistent, and publish compatible capabilities. The processor needs the worker endpoint and certificate, not PostgreSQL.
+Use the actual [policy workflow](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/samples/offboarding/dotnet/WorkflowCore.Offboarding.Processor/PolicyBenchmarkWorkflows.cs) and [processor host](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/samples/offboarding/dotnet/WorkflowCore.Offboarding.Processor/Program.cs) as templates. Register the C# definition and routed activity using `AddHubWorkflowRuntime`, keep definition/activity versions consistent, and publish compatible capabilities. The processor needs the worker endpoint and certificate, not PostgreSQL.
 
 For example, the sample fluent definition:
 
@@ -92,7 +92,7 @@ public sealed class PolicyUnorderedWorkflow : IWorkflow<PolicyBenchmarkData>
 }
 ```
 
-This excerpt uses the existing sample types; it is not a standalone project scaffold. See the [native authoring contract](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/docs/hub-native-fluent-runtime.md).
+This excerpt uses the existing sample types; it is not a standalone project scaffold. See the [native authoring contract](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/docs/runtime/hub-native-fluent-runtime.md).
 
 ## Checkpoint and cleanup
 

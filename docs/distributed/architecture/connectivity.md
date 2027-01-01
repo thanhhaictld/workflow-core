@@ -1,6 +1,6 @@
 # Distributed worker connectivity and mTLS
 
-[![Golden distributed gRPC topology](../../assets/architecture/golden-topology.png)](../../assets/architecture/golden-topology.png)
+[![Golden distributed gRPC topology](../../assets/architecture/golden-topology.svg)](../../assets/architecture/golden-topology.svg)
 
 ## One public worker endpoint
 
@@ -48,4 +48,4 @@ The hostname is illustrative; the repository does not provision public DNS or a 
 
 The disposable lab uses a shared worker credential, shared peer certificate and fixed test tokens. It does not enforce production per-worker identity, namespace-level authorization, revocation or automatic certificate rotation. Use independent credentials, scoped authorization, managed secrets, HA ingress and certificate lifecycle controls before exposing production. The one HAProxy container and PostgreSQL primary are not HA services.
 
-[Golden overlay](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/observability/compose.connectivity.yaml) · [Implementation details](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/docs/distributed-connectivity-experiment.md) · [Recovery tests](../operations/failover.md)
+[Golden overlay](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/deploy/observability/compose.connectivity.yaml) · [Implementation details](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/docs/runtime/distributed-connectivity-experiment.md) · [Recovery tests](../operations/failover.md)

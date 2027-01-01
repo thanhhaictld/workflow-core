@@ -1,0 +1,406 @@
+# Distributed Hub architecture — primary execution path
+
+> **Selected golden state:** distributed dual-stream gRPC connectivity,
+> partition-owned candidate matching and atomic direct continuation.
+> [Golden state](golden-state.md) is the configuration and evidence record.
+> Both `make ups-4` and `make ups-16` select this state by default.
+> PostgreSQL remains authoritative for leases, workflow history and results.
+> The previous owner-directed SSE transport is an explicit A/B control.
+
+## Architecture at a glance
+
+```mermaid
+flowchart LR
+    API[Clients and monitor] -->|Private REST| GW[Hub A or B]
+    PR[Remote processor] <-->|"Two duplex RPCs, restricted HTTPS, mTLS"| LB[L4 worker ingress]
+    LB --> GW
+    GW -->|Local call or private peer gRPC| OWN[Matching owner]
+    OWN --> BUF[Bounded candidate metadata]
+    BUF --> MATCH[Match capability to credits]
+    MATCH --> ADMIT[Concurrent fenced admission]
+    ADMIT -->|Atomic lease and history| PG[(PostgreSQL)]
+    ADMIT -->|Committed assignments| GW
+    GW -->|Fenced completion / commit| PG
+    TIMER[Embedded scheduler] -->|Durable readiness| PG
+    PG -.->|Notifications and reconciliation| OWN
+```
+
+The Hub hosts generic infrastructure, not business workflow handlers.
+Processors register versioned definitions and activities, open one logical
+channel with two duplex streams to the public worker endpoint, and never
+resolve private owner addresses. The control stream handles credits and
+assignments; the execution stream handles snapshot load, completion and
+commit. Remaining operations use restricted HTTPS. Both streams share one
+session and global slot ledger. Each Hub can route local or remote admission.
+
+### Clear ownership boundary
+
+| Component | Authoritative for | Not authoritative for |
+| --- | --- | --- |
+| PostgreSQL | Task state, owner/lease epoch, attempts, workflow revisions, history | Worker connections |
+| Matching owner `(hub, partition, owner epoch)` | Live demand, advisory candidates, bounded reservations, logical owner sessions | Durable task existence or permission to execute |
+| Processor | Independent activity and workflow credit budgets, side-effect idempotency, heartbeat progress | Task scheduling or overriding a stale lease |
+| Scheduler | Making persisted timers and workflow work eligible | Worker matching or delivery |
+
+Every matching owner is itself elected and fenced in PostgreSQL. Partition
+assignment uses `task.partition_id % matchingPartitionCount`; candidate
+discovery requires a matching count that divides 64. A partition routes tasks
+to an owner. Multiple workers can hold leases in the same partition. Activity
+registration declares identity, version, partition count and its optional
+contract. Worker credits indicate available execution slots. The PostgreSQL claim
+gate bounds concurrent admission SQL. Hub quotas and strict ordering are retired.
+
+## End-to-end assignment
+
+1. **Task becomes ready:** the workflow engine or timer scheduler commits the
+   durable task. When experimental task-ID hints are enabled, migration 032
+   emits a transaction-committed exact-ID hint for
+   immediately ready inserts and task state/epoch/readiness changes. The owner
+   hydrates current task metadata in bounded ID batches; hints are advisory and
+   may be duplicated, reordered, or lost. The indexed candidate reader still
+   reconciles startup, ownership takeover, overflow, eviction, missed hints,
+   due tasks and expired leases.
+2. **Discover once, share across workers:** the current owner reads paginated,
+   index-backed task identity, routing and deadlines, with cached workflow pins. It holds bounded candidate buffers and cursors per
+   owner generation. No task is leased just for appearing in memory.
+3. **Match to available demand:** each connected worker control stream advertises
+   sequenced free-slot credits. The matcher pairs a compatible buffered
+   candidate with **one** credit. Capability and workflow-definition version
+   checks are repeated in PostgreSQL. Sequence is a preference across currently
+   buffered, compatible candidates. Earlier waiting credits get the first match.
+4. **Claim authoritatively:** a bounded, concurrent admission worker locks and
+   validates matching ownership and task eligibility in PostgreSQL. A batch of
+   one or more selected task IDs is claimed atomically. The transaction writes
+   the new task lease epoch, attempts and workflow history before committing.
+5. **Deliver committed leases:** the owner returns grant results through the
+   connectivity gateway, using in-process dispatch or batched private gRPC.
+   The gateway forwards assignments over the control stream. The processor
+   retains opaque owner-session and grant-sequence identities for recovery.
+   Uncertain grants retain reservations until retirement is proven.
+6. **Execute and complete:** the processor deduplicates task ID/epoch, runs
+   business code and submits fenced operations on the execution stream.
+   Heartbeats remain restricted HTTPS. Completion can atomically lease the
+   next native workflow task (direct continuation) and return it in the
+   same acknowledgment, otherwise normal matching resumes. A lost response
+   is reconciled or retried with the frozen request, never by replaying the
+   business body in the same attempt.
+
+The candidate reader runs independently of bounded admission workers and the
+uncertainty reaper. The admission path and discovery each have bounded concurrency. `WFC_HUB_CANDIDATE_ADMISSION_CONCURRENCY`
+controls the maximum number of local admission groups (default 2). The
+existing PostgreSQL claim gate still applies and should not be configured
+higher than the available connection budget.
+
+The established candidate matcher remains enabled in the normal presets via
+`WFC_HUB_MATCHING_CANDIDATES_ENABLED=true`. Its indexed discovery query pages
+bounded task identity and routing fields; the registry accounts for page
+memory. The reader batches uncached workflow-pin lookups.
+The independent experimental `WFC_HUB_CANDIDATE_TASK_ID_HINTS_ENABLED` remains
+false by default.
+
+### Task-ID hint coverage and recovery
+
+Migrations 032 and 035 install the task notification function. It tracks
+task state, due time and lease epoch. The existing partition-owned in-memory matcher remains the normal
+architecture and is controlled by `WFC_HUB_MATCHING_CANDIDATES_ENABLED`.
+Exact task-ID payloads and hydration are a separate experimental opt-in through
+`WFC_HUB_CANDIDATE_TASK_ID_HINTS_ENABLED=true`; Hub task-writer connections set
+the corresponding PostgreSQL session flag. When this new flag is disabled,
+the trigger emits coarse readiness payloads for ready inserts and transitions
+to readiness. A mixed-version
+exact-ID payload is conservatively converted to the existing coarse candidate
+rescan. Exact hints route by hub, task ID and task partition; each owner reads
+the row's current state and bounded workflow-pin metadata before adding,
+updating or safely removing the advisory entry. Lease-heartbeat updates do not
+emit hints. Future tasks becoming due and leases expiring without a task-row
+update remain indexed PostgreSQL discovery streams; no future-task timer heap
+or sequence-watermark feed is used. Deletes rely on authoritative admission and periodic recovery.
+
+In exact-ID opt-in mode, an exact hint is emitted per immediately ready insert and
+relevant state/epoch transition, so workflow fan-out, claims, retries and
+completions produce per-task notifications.
+Outbox
+mode stores each notification separately and the dispatcher deletes those rows
+in the notification transaction. Heartbeats do not add event rows. The bounded
+`workflow_hub_candidate_task_hints_received`, `..._deduped`, `..._dropped`,
+`workflow_hub_candidate_hydration_calls`, and `..._rows` counters report the
+fast path without task or hub labels. Recovery requests carry only a bounded
+reason tag (`listener_overflow_or_invalid_payload`, `exact_queue_memory_pressure`
+or `hydration_failure`).
+
+Exact ID hints are deduplicated in bounded listener and owner queues. Queue
+overflow, malformed payloads and hydration failures request recovery; bounded
+periodic scans remain the fallback if even that recovery hint is lost. Local Gateway
+durable mutations publish a conservative candidate rescan after commit. The
+existing two-second ready-hub reconciliation also requests recovery for each
+currently ready hub, preserving the previous missed-hint and disabled-LISTEN
+wakeup envelope; it does not run for every exact ID event. The registry keeps
+recovery pages bounded and shares service between exact batches and indexed
+pages. Each sweep captures a database cutoff and checks for expired leases in
+its matching partition. When none are visible at capture, the registry skips
+expiry pages for that sweep. Its ten-second recovery cadence captures a fresh
+cutoff for later expiries, due-time passage and work missed between ready-hub
+reconciliations. The separate typed
+recovery hints continue to serve the legacy matcher. Old-schema coarse
+notifications can still request a candidate rescan, so metadata-discovery
+reduction depends on workload and rollout.
+
+The listener channel holds at most 512 hints and each coalescing pass reads at
+most 128 hints; matching JSON is capped at 512 UTF-8 bytes, so one pass holds
+at most 64 KiB of payload plus bounded set/object overhead. Overflow sets an
+atomic recovery flag; the publisher consumes it once at the pass
+boundary so concurrent overflow remains visible for the next pass. Invalid JSON
+and failed hydration also request recovery. Exact batch failures count toward
+the recovery turn budget, and if exact queue memory blocks a page reservation,
+advisory IDs are released to make room for indexed recovery. Existing reservations
+and uncertain claims remain pinned.
+
+Hydration probes the primary key for requested IDs. SQL suppresses oversized
+identity text before returning it. The reader deduplicates IDs and charges the
+ID array against the wire budget. Indexed discovery uses the same identity
+fields. A bounded workflow-definition LRU serves both discovery and hydration.
+Missing pins remain advisory and PostgreSQL checks the worker pins at admission.
+See [candidate metadata enrichment](hub-candidate-metadata-enrichment.md).
+
+With default coordinator limits, pending exact IDs are capped at 1,024 per
+owner and 32,768 process-wide, charged at 64 bytes each; one hydration batch is
+at most 128 IDs and 64 KiB of metadata. Persistent candidate entries remain
+under the existing 4 MiB per-partition and 64 MiB process budgets.
+
+The 030 notification outbox is transactionally populated and dispatches
+notifications while deleting rows in the same transaction. It is not a
+replayable task feed: a disconnected listener can miss an already-dispatched
+ID, so bootstrap/takeover and periodic indexed recovery remain required.
+The consolidated baseline includes the effective schema from migrations 032
+and 035. Old listeners ignore the added JSON field and fall back to typed
+readiness scans; the new listener accepts old coarse payloads. This fresh-install
+baseline does not provide an upgrade path for existing databases.
+
+## Distributed connectivity, capacity and failover
+
+The connectivity backend is embedded in each Hub. All remote processors use
+one worker-facing address, with control and execution streams bound to one
+session. Gateway topology exposes only logical owner IDs, partitions and
+epochs. The gateway maintains a cached directory, local logical sessions and
+one reusable mTLS gRPC channel per peer, not one physical connection per worker
+per remote owner. Remote admission batches are serialized per logical session.
+PostgreSQL fences every admission. Worker budget is global across owners and
+task kinds have separate capacities. Direct continuation reserves a workflow
+slot before an activity completes.
+
+On disconnect, unreceived grants remain uncertain; admitted leases survive.
+The processor reconnects to any surviving gateway and uses original opaque
+recovery identities to prove retirement. A Hub crash relies on owner expiry;
+SIGTERM releases owned matching partitions. An unfinished worker task relies
+on task-lease expiry, even when shutdown is cooperative. All six lifecycle
+faults passed the golden CI; observed recovery was roughly 51–68 seconds in
+the earlier run. At-least-once external effects require downstream idempotency.
+
+The owner-directed control retains the earlier SSE/REST protocol and
+owner-directed dual gRPC. See [distributed connectivity](distributed-connectivity-experiment.md),
+[dual-stream transport](grpc-dual-stream-experiment.md), and
+[historical SSE design](hub-multi-hub-sse-admission-mvp.md) for implementation history.
+
+## Standard development deployment
+
+Canonical settings: [golden.mk](../../deploy/observability/golden.mk).
+
+The primary launcher layers base, HA, matching shards, owner recovery and connectivity overlays; it provisions lab certificates automatically:
+
+```bash
+make obs-setup
+make ups-4
+# make ups-16  # same profile with sixteen processors
+```
+
+The standard preset configures two Hub replicas, four matching partitions,
+the existing in-memory candidate matcher, PostgreSQL claim admission and
+distributed dual-stream gRPC and direct continuation; experimental exact-ID hydration is off unless explicitly
+enabled. The
+important environment settings are:
+
+| Setting | Main preset |
+| --- | --- |
+| `WFC_HUB_MATCHING_ENABLED` | `true` on Hub replicas |
+| `WFC_HUB_MATCHING_CANDIDATES_ENABLED` | `true` (existing in-memory candidate matcher) |
+| `WFC_HUB_CANDIDATE_TASK_ID_HINTS_ENABLED` | `false` (experimental exact-ID hydration opt-in) |
+| `WFC_HUB_PUSH_ENABLED` | `true` on Hub replicas and workers |
+| `WFC_HUB_MATCHING_PARTITIONS` | `4`, consistent on Hub and worker |
+| `WFC_HUB_CANDIDATE_ADMISSION_CONCURRENCY` | `2` (per Hub) |
+| `WFC_HUB_CLAIM_ADMISSION_LIMIT` | `3`, DB-pool protection |
+| `WFC_HUB_MATCHING_ADVERTISE_URL`, `WFC_HUB_MATCHING_PEERS` | Private trusted peer URLs (not worker endpoints) |
+| `WFC_HUB_PUSH_TRUSTED_OWNERS` | Empty for isolated workers; used only by owner-directed controls |
+| `WFC_HUB_TRANSPORT` / `WFC_HUB_CONNECTIVITY_MODE` | `grpc` / `distributed` |
+| `WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION` | `true` |
+| `WORKFLOW_WORKERS` / `ACTIVITY_WORKERS` | `8` / `8` |
+| `WFC_HUB_TASK_SSE_PUSH`, `WFC_HUB_WORKER_CAPACITY_FANOUT` | `false` in the primary preset; retained worker modes are independent, with SSE taking precedence |
+| `WFC_HUB_PG_OPTIONS` | `-c wfc.hub_notification_outbox=on` on both Hubs |
+| `WFC_HUB_OUTBOX_ENABLED` | `true` (dispatcher on both Hubs) |
+
+For a two-Hub stack, verify both instances have the same partition count,
+migration 029 is installed, processors can reach only the worker ingress,
+and both duplex streams connect to the same gateway. `WFC_HUB_AUTH_TOKEN` and database
+secrets remain necessary for local setup; production authentication and
+tenant isolation require separate security review.
+
+### Monitoring
+
+The authenticated `GET /api/hub/workers/transport-diagnostics` reports
+`candidateEnabled`, `candidateCredits`, `candidateReservations`,
+`candidateUncertain`, `candidateBuffered`, `candidateAdmissionsActive`,
+connected push sessions and claim/delivery counters. A processor can offer
+credits to multiple shards on one connected session. Compare connected
+gRPC control/execution streams to processor count and candidate credits to offered execution capacity. Failover tests verify bounded credits and sessions after completion.
+
+Track workflow/task backlog, schedule-to-start p95/p99, actual lease
+expiries, attempt exhaustion, owner epoch changes, admission wait, active PostgreSQL connections and activity completion p95/p99. Avoid
+treating reduced HTTP calls alone as throughput proof.
+
+Candidate matcher attribution is available through
+`workflow_hub_candidate_match_lock_duration_seconds`,
+`workflow_hub_candidate_match_entries_checked`,
+`workflow_hub_candidate_match_compatibility_checks` and
+`workflow_hub_candidate_match_unmatched_credits`. These describe work in
+indexed task-type/version queues, including workflow-pin, reservation and
+admission-deferral checks. Both ordinary and backpressured credit allocation
+use the same indexed search. Demand-to-admission latency and batch fill are recorded separately
+from PostgreSQL claim duration. The repeatable in-memory 400/4,000
+lane profile is `HubCandidateMatcherProfileTests`; its timings are diagnostic,
+not unit-test thresholds. SQL discovery and admission remain competing costs;
+see the [15 November PostgreSQL review](postgresql-4k-review-2026-11-15.md).
+
+One local Release profile run (16 credits against one indexed workflow task
+type/version queue; no PostgreSQL) recorded:
+
+| Candidate entries | Workflow pins | Matching time | Reservations |
+| ---: | --- | ---: | ---: |
+| 400 | compatible | 0.09 ms | 16 |
+| 400 | mismatched | 7.89 ms | 0 |
+| 4,000 | compatible | 4.68 ms | 16 |
+| 4,000 | mismatched | 87.05 ms | 0 |
+
+This is a single synthetic sample, sensitive to JIT and cache state. It
+confirms that mismatched workflow-pin work can grow with entries in a shared
+type/version queue; it is not a production workload comparison or evidence of
+an end-to-end throughput gain. Repeat with warmup and multiple samples when
+using it to compare matcher changes.
+
+The golden preset baseline has candidate backpressure, concurrent admission,
+and cross-worker batching enabled, admission concurrency 2 per Hub, and batch
+cap 32. Vary cross-worker batching separately from admission concurrency when
+profiling. The fact that one partition admits at a time and its owner row is
+locked through commit leaves a testable admission-ceiling hypothesis, not a
+proven bottleneck. Four admission groups are not four executing tasks: each
+group can contain multiple leases, and task execution continues after commit.
+Any experiment with concurrent admission for one partition must be opt-in and
+retain owner fencing, SQL claim gating, renewal/takeover safety, cancellation and uncertain-commit quarantine. No such concurrency
+change is enabled by this instrumentation.
+
+For a controlled follow-up, use an isolated PostgreSQL 17 database and compare
+the unchanged golden preset against `WFC_HUB_CANDIDATE_ADMISSION_CONCURRENCY=1`
+and `=2` with the same fixed workflow/task mix, pool 12, claim gate 3, batch cap
+32 and cross-worker batching enabled. Repeat with cross-worker batching
+disabled as a separate factor, with warmup and multiple measured runs. Capture
+completed tasks/s, queue and admission p95/p99, claim-gate wait, matcher lock
+and scan histograms, SQL statement calls/time/buffer hits, lease uncertainty,
+attempt and history conservation. Compare SQL discovery
+and admission costs because the 15 November review found them to be competing
+cost explanations. If these runs still indicate per-partition owner-row
+serialization, prototype a concurrent-per-partition owner-fenced variant only
+in a separate opt-in branch. Include owner renewal during admission, takeover
+at expiry, lock order, cancellation and ambiguous commit tests before any
+performance comparison; `FOR SHARE` is only a candidate lock-mode experiment
+if those cases prove it safe. No isolated per-partition variant has been
+measured or qualified here, so the admission ceiling remains unresolved.
+
+### Delivery-attempt accounting follow-up
+
+PostgreSQL currently increments `attempts` and persists attempt history when it
+grants a lease, before SSE delivery. A failed send or missing receipt is an
+unknown outcome: the worker may have received and started the task. Do not
+refund the attempt or treat a missing acknowledgement as proof of non-execution.
+The follow-up protocol should add separate bounded delivery and execution
+observability while retaining the lease and stale-worker fencing:
+
+1. Persist an append-only delivery record tied to `(task_id, lease_epoch)` with
+   `Pending`, `Sent`, `Received`, `Started`, `RejectedBeforeStart`,
+   `LeaseExpired` or `Unknown` transitions. Keep task attempt/history rows as
+   the execution lease-grant record for backwards compatibility.
+2. Add idempotent, epoch-fenced `received` and `started` receipts. `received`
+   is diagnostic only; `started` records worker intent but cannot prove that
+   external side effects did or did not happen. Completion remains the durable
+   execution outcome.
+3. Bound resend to the same live `(task_id, epoch)` and delivery ID while its
+   lease remains valid. Never create a new epoch just because a send or receipt
+   timed out. After lease expiry, the existing authoritative reaper/takeover
+   decides whether the task is retryable; keep a separate bounded delivery
+   churn limit for operator visibility rather than consuming execution retry
+   budget silently.
+4. On ambiguous send, disconnect, cancellation or lost acknowledgement, mark
+   delivery outcome `Unknown`, quarantine the matching credit until durable
+   lease retirement is confirmed, and expose both delivery uncertainty and
+   execution attempts. A fenced explicit `RejectedBeforeStart` may be recorded
+   but must not bypass the authoritative lease/owner checks.
+
+This needs an additive migration and failure-injection tests for lost SSE,
+lost receipts, duplicate receipts, same-epoch resend, expiry, takeover,
+attempt/history conservation and stale completion. It is a protocol design
+follow-up, not a counter-only adjustment.
+
+### Task index cleanup
+
+Migration `031_hub_retire_compatibility_claim_indexes.sql` drops these five
+non-unique compatibility claim indexes with `DROP INDEX CONCURRENTLY IF EXISTS`:
+
+- `ix_hub_task_claim_hub_sequence`
+- `ix_hub_task_claim_capability_sequence`
+- `ix_hub_task_claim_capability_bucket_sequence`
+- `ix_hub_task_ready_capability_sequence`
+- `ix_hub_task_ready_capability_bucket_sequence`
+
+The golden baseline retains the candidate discovery, claim, readiness/expiry,
+and reconciliation indexes that serve current queries. The down migration
+reverses the full schema and is intended for local development only; there is no
+per-index rollback path or old-database upgrade path in this fresh-install setup.
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_hub_task_operations
+    ON wfc_scale.hub_task (hub_id, partition_id, task_type, state, due_at);
+```
+
+### Verification
+
+```bash
+dotnet build WorkflowCore.slnx -c Release
+pwsh -NoProfile -File ./scripts/dev.ps1 test
+# Requires the local PostgreSQL container and Release binaries:
+make obs-matcher-failover
+```
+
+The failover suite runs **before-claim**, **after-claim/pre-send**, and
+**during-execution** owner failures against isolated test databases. It asserts
+owner takeover, candidate mode active on both Hubs, reconnected SSE sessions,
+bounded reconnect latency, eventual completion, partition routing, side-effect
+observations, stale heartbeat rejection and matching-credit conservation.
+The PostgreSQL suite also covers ambiguous admission and processor accounting.
+
+The [14 November SSE benchmark](hub-push-benchmark-2026-11-14.md) did
+**not** enable the candidate-matching feature flag: its 4,000-lane result
+is evidence about the SSE transport, not a combined candidate+push p95 claim.
+
+## Other code paths and historical work
+
+Adaptive HTTP claims remain for fenced pull fallback and mixed-capability
+lanes; the former single rotating long-poll worker mode has been removed.
+Multi-Hub-capability lanes use the supported adaptive fallback until per-Hub
+session fan-out is implemented. The original
+upstream engine and direct-PostgreSQL `DistributedWorkPump` are separate
+projects and are not part of this Hub-native architecture. Do not run legacy
+background consumers against the same workflow state.
+
+For implementation details see [native workflow contracts](hub-native-fluent-runtime.md),
+[task store](../../src/runtime/WorkflowCore.Hub/HubTaskStore.cs),
+[matcher](../../src/runtime/WorkflowCore.Hub.Gateway/HubCandidateAcquisition.cs),
+[multiplexed push](../../src/runtime/WorkflowCore.Hub.Gateway/HubMultiplexedPush.cs),
+[processor credits](../../sdk/dotnet/src/WorkflowCore.RemoteExecution/HubPushProcessor.cs)
+and the [documentation index](README.md).

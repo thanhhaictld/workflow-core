@@ -2,7 +2,10 @@
 
 [<img src="https://api.gitsponsors.com/api/badge/img?id=73864802" height="20">](https://api.gitsponsors.com/api/badge/link?p=xj6mObb7nZAJGyuABfd8nD5XWf3SE4oUfw0vmCgSiJeIfNlzJAej0FWX8oFdYm6D7bvZpCf6qANVBNPWid4dRQ==)
 
-Workflow Core is a light weight embeddable workflow engine targeting .NET Standard.  Think: long running processes with multiple tasks that need to track state.  It supports pluggable persistence and concurrency providers to allow for multi-node clusters.
+Workflow Core is a distributed workflow platform built from the embeddable
+Workflow Core engine. Core models and evaluates workflows. The distributed
+runtime durably coordinates scheduling and execution across remote processors,
+with .NET and Go SDKs for application workflows and workers.
 
 ### Announcements
 
@@ -15,33 +18,33 @@ https://github.com/danielgerlag/conductor
 
 ### Distributed Workflow Core (this fork)
 
-**New developers:** Start with the [Day 1–Day 2 development guide](scaling/docs/developer-guide.md) for the data model, scheduling, matching, admission, execution, debugging and first-change exercises.
+**New developers:** Start with the [Day 1–Day 2 development guide](docs/runtime/developer-guide.md) for the data model, scheduling, matching, admission, execution, debugging and first-change exercises.
 
 **Golden distributed architecture:** [Distributed gRPC connectivity, fenced
-candidate matching and direct continuation](scaling/docs/golden-state.md).
+candidate matching and direct continuation](docs/runtime/golden-state.md).
 Start the complete local lab with `make obs-setup` and `make ups-4`
 (or `make ups-16` for sixteen processors). See the
-[current runtime guide](scaling/docs/current-runtime.md).
+[current runtime guide](docs/runtime/current-runtime.md).
 
 The Hub owns transient, partition-scoped worker matching; PostgreSQL remains
 authoritative for task leases, concurrency permits, FIFO, workflow history and
 results. Processors register C# workflows/typed activities and execute without
 PostgreSQL credentials. The scheduler remains an internal Hub module.
 
-Use [scaling/README.md](scaling/README.md) for the development preset,
-[the documentation index](scaling/docs/README.md) for contracts and operations,
-and [native workflow contracts](scaling/docs/hub-native-fluent-runtime.md) for
+Use [docs/runtime/overview.md](docs/runtime/overview.md) for the development preset,
+[the documentation index](docs/runtime/README.md) for contracts and operations,
+and [native workflow contracts](docs/runtime/hub-native-fluent-runtime.md) for
 the programmer API. The legacy direct-PostgreSQL worker implementation is
 retained for reference, not a second recommended Hub design.
 
 The distributed runtime is under validation; developer credentials and
 historical benchmarks are not evidence of production readiness.
 
-### Upstream Workflow Core
+### Workflow Core engine
 
-The tutorial and API examples below describe the original engine in `src/` and
-`test/`. Distributed runtime submission and host APIs differ; use the selected
-runtime guide when developing under `scaling/`.
+The workflow engine and its original samples live under `src/core/` and
+`samples/core/`. Distributed workflow submission and host APIs use the runtime
+and SDKs described in `docs/runtime/`.
 
 See [Tutorial here.](https://workflow-core.readthedocs.io)
 
@@ -161,68 +164,68 @@ Since workflows are typically long running processes, they will need to be persi
 There are several persistence providers available as separate Nuget packages.
 
 * MemoryPersistenceProvider *(Default provider, for demo and testing purposes)*
-* [MongoDB](src/providers/WorkflowCore.Persistence.MongoDB)
-* [Cosmos DB](src/providers/WorkflowCore.Providers.Azure)
-* [Amazon DynamoDB](src/providers/WorkflowCore.Providers.AWS)
-* [SQL Server](src/providers/WorkflowCore.Persistence.SqlServer)
-* [PostgreSQL](src/providers/WorkflowCore.Persistence.PostgreSQL)
-* [Sqlite](src/providers/WorkflowCore.Persistence.Sqlite)
-* [MySQL](src/providers/WorkflowCore.Persistence.MySQL)
-* [Redis](src/providers/WorkflowCore.Providers.Redis)
-* [Oracle](src/providers/WorkflowCore.Persistence.Oracle)
+* [MongoDB](src/core/providers/WorkflowCore.Persistence.MongoDB)
+* [Cosmos DB](src/core/providers/WorkflowCore.Providers.Azure)
+* [Amazon DynamoDB](src/core/providers/WorkflowCore.Providers.AWS)
+* [SQL Server](src/core/providers/WorkflowCore.Persistence.SqlServer)
+* [PostgreSQL](src/core/providers/WorkflowCore.Persistence.PostgreSQL)
+* [Sqlite](src/core/providers/WorkflowCore.Persistence.Sqlite)
+* [MySQL](src/core/providers/WorkflowCore.Persistence.MySQL)
+* [Redis](src/core/providers/WorkflowCore.Providers.Redis)
+* [Oracle](src/core/providers/WorkflowCore.Persistence.Oracle)
 
 ## Search
 
 A search index provider can be plugged in to Workflow Core, enabling you to index your workflows and search against the data and state of them.
 These are also available as separate Nuget packages.
-* [Elasticsearch](src/providers/WorkflowCore.Providers.Elasticsearch)
+* [Elasticsearch](src/core/providers/WorkflowCore.Providers.Elasticsearch)
 
 ## Extensions
 
-* [Microsoft.Extensions.AI (IChatClient)](src/extensions/WorkflowCore.AI)
-* [Azure AI Foundry](src/extensions/WorkflowCore.AI.AzureFoundry)
-* [User (human) workflows](src/extensions/WorkflowCore.Users)
+* [Microsoft.Extensions.AI (IChatClient)](src/core/extensions/WorkflowCore.AI)
+* [Azure AI Foundry](src/core/extensions/WorkflowCore.AI.AzureFoundry)
+* [User (human) workflows](src/core/extensions/WorkflowCore.Users)
 
 
 ## Samples
 
-* [Hello World](src/samples/WorkflowCore.Sample01)
+* [Hello World](samples/core/WorkflowCore.Sample01)
 
-* [Multiple outcomes](src/samples/WorkflowCore.Sample12)
+* [Multiple outcomes](samples/core/WorkflowCore.Sample12)
 
-* [Passing Data](src/samples/WorkflowCore.Sample03)
+* [Passing Data](samples/core/WorkflowCore.Sample03)
 
-* [Parallel ForEach](src/samples/WorkflowCore.Sample09)
+* [Parallel ForEach](samples/core/WorkflowCore.Sample09)
 
-* [Sync ForEach](src/samples/WorkflowCore.Sample09s)
+* [Sync ForEach](samples/core/WorkflowCore.Sample09s)
 
-* [While Loop](src/samples/WorkflowCore.Sample10)
+* [While Loop](samples/core/WorkflowCore.Sample10)
 
-* [If Statement](src/samples/WorkflowCore.Sample11)
+* [If Statement](samples/core/WorkflowCore.Sample11)
 
-* [Events](src/samples/WorkflowCore.Sample04)
+* [Events](samples/core/WorkflowCore.Sample04)
 
-* [Activity Workers](src/samples/WorkflowCore.Sample18)
+* [Activity Workers](samples/core/WorkflowCore.Sample18)
 
-* [Parallel Tasks](src/samples/WorkflowCore.Sample13)
+* [Parallel Tasks](samples/core/WorkflowCore.Sample13)
 
-* [Saga Transactions (with compensation)](src/samples/WorkflowCore.Sample17)
+* [Saga Transactions (with compensation)](samples/core/WorkflowCore.Sample17)
 
-* [Scheduled Background Tasks](src/samples/WorkflowCore.Sample16)
+* [Scheduled Background Tasks](samples/core/WorkflowCore.Sample16)
 
-* [Recurring Background Tasks](src/samples/WorkflowCore.Sample14)
+* [Recurring Background Tasks](samples/core/WorkflowCore.Sample14)
 
-* [Dependency Injection](src/samples/WorkflowCore.Sample15)
+* [Dependency Injection](samples/core/WorkflowCore.Sample15)
 
-* [Deferred execution & re-entrant steps](src/samples/WorkflowCore.Sample05)
+* [Deferred execution & re-entrant steps](samples/core/WorkflowCore.Sample05)
 
-* [Human(User) Workflow](src/samples/WorkflowCore.Sample08)
+* [Human(User) Workflow](samples/core/WorkflowCore.Sample08)
 
-* [Looping](src/samples/WorkflowCore.Sample02)
+* [Looping](samples/core/WorkflowCore.Sample02)
 
-* [Exposing a REST API](src/samples/WebApiSample)
+* [Exposing a REST API](samples/core/WebApiSample)
 
-* [Testing](src/samples/WorkflowCore.TestSample01)
+* [Testing](samples/core/WorkflowCore.TestSample01)
 
 
 ## Contributors

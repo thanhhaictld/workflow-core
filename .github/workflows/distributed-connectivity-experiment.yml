@@ -9,7 +9,7 @@ env:
   WFC_HUB_TRANSPORT: grpc
   WFC_HUB_CONNECTIVITY_MODE: distributed
   WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION: 'true'
-  OBS_ENV_FILE: scaling/observability/.env.example
+  OBS_ENV_FILE: deploy/observability/.env.example
   OWNER_PYTHON: python3
 jobs:
   compile:
@@ -20,9 +20,9 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: |
-          dotnet build scaling/src/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release
-          dotnet build scaling/sample/offboarding/WorkflowCore.Offboarding.Processor/WorkflowCore.Offboarding.Processor.csproj -c Release
-          python3 -m py_compile scaling/observability/benchmark/connectivity_*.py scaling/observability/benchmark/direct_continuation_failover.py
+          dotnet build src/runtime/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release
+          dotnet build samples/offboarding/dotnet/WorkflowCore.Offboarding.Processor/WorkflowCore.Offboarding.Processor.csproj -c Release
+          python3 -m py_compile deploy/observability/benchmark/connectivity_*.py deploy/observability/benchmark/direct_continuation_failover.py
   isolated:
     needs: compile
     runs-on: ubuntu-latest
@@ -47,7 +47,7 @@ jobs:
       - name: Start baseline without explicit transport flags
         run: env -u WFC_HUB_TRANSPORT -u WFC_HUB_CONNECTIVITY_MODE -u WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION make ups-${{ matrix.processors }}
       - name: Verify private network isolation and mTLS
-        run: python3 scaling/observability/benchmark/connectivity_probe.py --project "$OWNER_PROJECT" --processors "$OBS_PROCESSOR_COUNT" --output artifacts/connectivity-runtime/network.json
+        run: python3 deploy/observability/benchmark/connectivity_probe.py --project "$OWNER_PROJECT" --processors "$OBS_PROCESSOR_COUNT" --output artifacts/connectivity-runtime/network.json
       - name: Real durable workload
         run: env -u WFC_HUB_TRANSPORT -u WFC_HUB_CONNECTIVITY_MODE -u WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION make obs-test-light
       - name: Verify both dispatch paths and direct continuation
@@ -102,7 +102,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: make ups-16
       - name: Gateway stops after a remote lease commits
-        run: python3 scaling/observability/benchmark/connectivity_admission_failover.py --project "$OWNER_PROJECT" --env-file "$OBS_ENV_FILE" --output artifacts/connectivity-fault/evidence.json --stop-mode "$STOP_MODE"
+        run: python3 deploy/observability/benchmark/connectivity_admission_failover.py --project "$OWNER_PROJECT" --env-file "$OBS_ENV_FILE" --output artifacts/connectivity-fault/evidence.json --stop-mode "$STOP_MODE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -130,7 +130,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: make ups-16
       - name: Stop Hub or processor in direct continuation window
-        run: python3 scaling/observability/benchmark/direct_continuation_failover.py --project "$OWNER_PROJECT" --env-file "$OBS_ENV_FILE" --output artifacts/connectivity-direct --transport grpc --connectivity distributed --window "$WFC_HUB_DIRECT_TEST_FAULT_WINDOW" --stop-mode "$STOP_MODE"
+        run: python3 deploy/observability/benchmark/direct_continuation_failover.py --project "$OWNER_PROJECT" --env-file "$OBS_ENV_FILE" --output artifacts/connectivity-direct --transport grpc --connectivity distributed --window "$WFC_HUB_DIRECT_TEST_FAULT_WINDOW" --stop-mode "$STOP_MODE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

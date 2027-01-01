@@ -24,7 +24,7 @@ CairoSVG requires Cairo on some local platforms. The generated golden topology a
 3. Merge only after required checks. The master push runs the build and deploy jobs.
 4. Confirm the deployment succeeded, then open [the published site](https://thanhhaictld.github.io/workflow-core/).
 
-The [golden runtime CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47668157066) is separate from documentation deployment. Keep current guides aligned with the validated branch and canonical profile. Preserve historical reports in scaling/docs and link them from the engineering archive.
+The [golden runtime CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47668157066) is separate from documentation deployment. Keep current guides aligned with the validated branch and canonical profile. Preserve historical reports in docs/runtime and link them from the engineering archive.
 
 [Architecture](../architecture/index.md) · [Configuration](../reference/configuration.md)
 

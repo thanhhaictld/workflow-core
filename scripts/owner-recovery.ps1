@@ -5,8 +5,8 @@ param(
     [string]$Task = 'help',
     [string]$Project = '',
     [ValidateSet('dotnet','go')][string]$ProcessorMode = 'dotnet',
-    [string]$ComposeFile = 'scaling/observability/compose.yaml',
-    [string]$EnvFile = 'scaling/observability/.env',
+    [string]$ComposeFile = 'deploy/observability/compose.yaml',
+    [string]$EnvFile = 'deploy/observability/.env',
     [ValidateRange(0,65200)][int]$PortBase = 0,
     [ValidateRange(1,64)][int]$Processors = 4,
     [string]$Results = 'artifacts/owner-recovery',
@@ -48,14 +48,14 @@ Set-Location -LiteralPath $root
 if ($Task -eq 'setup') {
     if (Test-Path -LiteralPath $EnvFile) { Write-Host "Keeping existing $EnvFile" }
     else {
-        Copy-Item -LiteralPath scaling/observability/.env.example -Destination $EnvFile
+        Copy-Item -LiteralPath deploy/observability/.env.example -Destination $EnvFile
         Write-Host "Created $EnvFile with local development defaults."
     }
     exit 0
 }
 if (!(Test-Path -LiteralPath $EnvFile)) { throw 'Run make obs-setup first' }
 # Same literal defaults as GNU Make. Preserve explicit environment overrides.
-$profilePath = Join-Path $root 'scaling/observability/golden.mk'
+$profilePath = Join-Path $root 'deploy/observability/golden.mk'
 $profileCount = 0
 foreach ($line in Get-Content -LiteralPath $profilePath) {
     if ($line -match '^\$\(GOLDEN_TARGETS\): export ([A-Z0-9_]+) \?= (.*)$') {
@@ -70,7 +70,7 @@ foreach ($line in Get-Content -LiteralPath $profilePath) {
 if ($profileCount -lt 30) { throw 'Invalid or incomplete golden.mk profile' }
 $baseFile = (Resolve-Path -LiteralPath $ComposeFile).Path
 if (!$Project) {
-    # Same worktree identity as scaling/observability/compose.ps1: one runtime stack.
+    # Same worktree identity as deploy/observability/compose.ps1: one runtime stack.
     $identityPath = if ($IsWindows) { $root.ToLowerInvariant() } else { $root }
     $bytes = [Text.Encoding]::UTF8.GetBytes($identityPath)
     $suffix = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).Substring(0,16).ToLowerInvariant()
@@ -97,26 +97,26 @@ if ($PortBase) {
     $env:OTLP_HTTP_PORT = "$($PortBase + 50)"
     $env:OWNER_METRICS_PORT = "$($PortBase + 89)"
 }
-$files = @('-f',$baseFile,'-f','scaling/observability/compose.matching-ha.yaml',
-    '-f','scaling/observability/compose.matching-shards.yaml','-f','scaling/observability/compose.owner-recovery.yaml',
+$files = @('-f',$baseFile,'-f','deploy/observability/compose.matching-ha.yaml',
+    '-f','deploy/observability/compose.matching-shards.yaml','-f','deploy/observability/compose.owner-recovery.yaml',
     '--env-file',$EnvFile)
 if ($ProcessorMode -eq 'go') {
     if ($PortBase -lt 1024) { throw 'Go mode requires a distinct, explicit port base >=1024 (default: 15100)' }
     if ($env:WFC_HUB_CONNECTIVITY_MODE -ne 'distributed' -or $env:WFC_HUB_TRANSPORT -ne 'grpc') { throw 'Go mode requires distributed connectivity and gRPC transport' }
     if ($Project -notmatch '-go$') { throw 'Go mode requires a worktree-specific Go project name ending in -go; do not reuse the .NET project' }
     $env:WFC_CONNECTIVITY_CERT_DIR = (Join-Path $root "artifacts/connectivity-certs/$Project").Replace('\','/')
-    & $Python scaling/observability/benchmark/connectivity_certs.py $env:WFC_CONNECTIVITY_CERT_DIR
+    & $Python deploy/observability/benchmark/connectivity_certs.py $env:WFC_CONNECTIVITY_CERT_DIR
     if ($LASTEXITCODE) { throw 'Failed to prepare worker mTLS certificates (OpenSSL required)' }
-    $files += @('--profile','offboarding-k6','-f','scaling/observability/compose.connectivity.yaml','-f','scaling/observability/compose.go-offboarding.yaml')
+    $files += @('--profile','offboarding-k6','-f','deploy/observability/compose.connectivity.yaml','-f','deploy/observability/compose.go-offboarding.yaml')
 } else {
     $files += @('--profile','offboarding-load','--profile','policy-k6','--profile','owner-tests')
 }
 if ($ProcessorMode -eq 'dotnet' -and $env:WFC_HUB_CONNECTIVITY_MODE -eq 'distributed') {
     if ($env:WFC_HUB_TRANSPORT -ne 'grpc') { throw 'Distributed connectivity requires WFC_HUB_TRANSPORT=grpc' }
     $env:WFC_CONNECTIVITY_CERT_DIR = (Join-Path $root "artifacts/connectivity-certs/$Project").Replace('\','/')
-    & $Python scaling/observability/benchmark/connectivity_certs.py $env:WFC_CONNECTIVITY_CERT_DIR
+    & $Python deploy/observability/benchmark/connectivity_certs.py $env:WFC_CONNECTIVITY_CERT_DIR
     if ($LASTEXITCODE) { throw 'Failed to prepare isolated lab certificates (openssl required)' }
-    $files += @('-f','scaling/observability/compose.connectivity.yaml')
+    $files += @('-f','deploy/observability/compose.connectivity.yaml')
 }
 $composeArgs = @('compose','--project-name',$Project) + $files
 $testComposeArgs = @('compose','--project-name',$testProject) + $files
@@ -157,13 +157,13 @@ $pgUser = [string]$model.services.postgres.environment.POSTGRES_USER
 $pgDatabase = [string]$model.services.postgres.environment.POSTGRES_DB
 $env:OWNER_RECOVERY_TOKEN = [string]$model.services.hub.environment.WFC_HUB_AUTH_TOKEN
 function Invoke-Lab {
-    & $Python scaling/observability/benchmark/owner_recovery_lab.py @args --project $Project --compose-project $Project --observability --compose-base-file $baseFile `
+    & $Python deploy/observability/benchmark/owner_recovery_lab.py @args --project $Project --compose-project $Project --observability --compose-base-file $baseFile `
         --hub-port $hubPort --hub2-port $hub2Port --lb-port $lbPort --metrics-port $metricsPort `
         --db-user $pgUser --database $pgDatabase --evidence-dir $runPath
     if ($LASTEXITCODE) { throw "Ownership lab failed ($LASTEXITCODE): $args" }
 }
 function Audit-Lab {
-    & $Python scaling/observability/benchmark/analyze_owner_recovery.py --evidence-dir $runPath
+    & $Python deploy/observability/benchmark/analyze_owner_recovery.py --evidence-dir $runPath
     if ($LASTEXITCODE) { throw 'Durable workflow/fault audit failed' }
 }
 function Wait-LabReady {

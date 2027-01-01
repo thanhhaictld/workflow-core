@@ -23,7 +23,7 @@ $env:GRAFANA_PORT="$GrafanaPort"
 $env:PROMETHEUS_PORT="$PrometheusPort"
 $env:OTLP_HTTP_PORT="$OtlpPort"
 $env:TEMPO_PORT="$TempoPort"
-$compose=@('compose','-p',$Project,'--env-file',(Join-Path $root 'scaling/observability/fast-path.env'),'-f',(Join-Path $root 'scaling/observability/compose.fast-path.yaml'))
+$compose=@('compose','-p',$Project,'--env-file',(Join-Path $root 'deploy/observability/fast-path.env'),'-f',(Join-Path $root 'deploy/observability/compose.fast-path.yaml'))
 function Dc {
     & docker @compose @args
     if ($LASTEXITCODE -ne 0) { throw "Compose failed: $args" }
@@ -34,7 +34,7 @@ switch ($Action) {
     'up' {
         Dc up -d postgres
         Dc run --rm migrate
-        $sql=Get-Content -Raw -LiteralPath (Join-Path $root 'scaling/observability/fast-path-results.sql')
+        $sql=Get-Content -Raw -LiteralPath (Join-Path $root 'deploy/observability/fast-path-results.sql')
         $sql | & docker @compose exec -T postgres psql -U workflow -d workflow -v ON_ERROR_STOP=1
         if ($LASTEXITCODE -ne 0) { throw 'Result schema initialization failed' }
         Dc up -d otel-collector prometheus postgres-process-exporter tempo loki grafana
@@ -57,7 +57,7 @@ switch ($Action) {
         $env:BENCH_SCENARIO=$Scenario
         $env:BENCH_OBSERVABILITY_ENDPOINT="http://127.0.0.1:$OtlpPort"
         if (-not [IO.Path]::IsPathRooted($Results)) { $Results=Join-Path $root $Results }
-        $csproj=Join-Path $root 'scaling/benchmarks/native-direct-continuation/NativeDirectContinuation.csproj'
+        $csproj=Join-Path $root 'benchmarks/native-direct-continuation/NativeDirectContinuation.csproj'
         & dotnet build $csproj -c Release --nologo
         if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
         for ($iteration=1;$iteration -le $Repeat;$iteration++) {

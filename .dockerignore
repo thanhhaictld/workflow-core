@@ -15,8 +15,8 @@ docker-compose.*.yml
 **.md
 Makefile
 artifacts
-scaling/docs/cadence-inspired-evidence
-scaling/observability/results
+docs/runtime/cadence-inspired-evidence
+deploy/observability/results
 **/TestResults
 **/.env
 **/.env.*

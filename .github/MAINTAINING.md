@@ -12,7 +12,7 @@ maintainer bot (`wfcore-manager`) can do on its own and what needs @danielgerlag
   (workflow changes, secrets, network calls in tests).
 - Merge bug fixes, test fixes and doc fixes, but only when **all** of these are true:
   - CI is green (see the definition below).
-  - There is no public API or behavior change (nothing under `src/WorkflowCore/Interface/`,
+  - There is no public API or behavior change (nothing under `src/core/WorkflowCore/Interface/`,
     no changed public signatures, and no new config defaults).
   - Nothing is touched under `.github/`, `*.csproj` or `Directory.Build.props`.
   - At least one review approved it, from the bot or a human.
@@ -20,7 +20,7 @@ maintainer bot (`wfcore-manager`) can do on its own and what needs @danielgerlag
 
 ## Daniel tier (these need @danielgerlag)
 
-- Public API or behavior changes, and anything under `src/WorkflowCore/Interface/`.
+- Public API or behavior changes, and anything under `src/core/WorkflowCore/Interface/`.
 - Breaking changes of any kind.
 - New packages or providers.
 - Minor and major releases.

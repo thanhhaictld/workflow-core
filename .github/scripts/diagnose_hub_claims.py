@@ -20,11 +20,11 @@ import time
 import urllib.parse
 import urllib.request
 
-COMPOSE = ["docker", "compose", "-f", "scaling/observability/compose.yaml",
-           "-f", "scaling/observability/compose.matching-ha.yaml",
-           "-f", "scaling/observability/compose.matching-shards.yaml",
-           "-f", "scaling/observability/compose.claim-diagnostics.yaml",
-           "--env-file", "scaling/observability/.env.example"]
+COMPOSE = ["docker", "compose", "-f", "deploy/observability/compose.yaml",
+           "-f", "deploy/observability/compose.matching-ha.yaml",
+           "-f", "deploy/observability/compose.matching-shards.yaml",
+           "-f", "deploy/observability/compose.claim-diagnostics.yaml",
+           "--env-file", "deploy/observability/.env.example"]
 
 
 def psql(sql: str) -> str:

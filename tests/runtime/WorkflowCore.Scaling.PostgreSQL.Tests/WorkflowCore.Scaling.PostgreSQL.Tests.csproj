@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="../../../src/protocol/portable-contract.json"
+          Link="portable-contract.json" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="..\..\..\src\runtime\WorkflowCore.Scaling.PostgreSQL\WorkflowCore.Scaling.PostgreSQL.csproj" />
+    <ProjectReference Include="..\..\..\src\runtime\WorkflowCore.Hub\WorkflowCore.Hub.csproj" />
+    <ProjectReference Include="..\..\..\src\runtime\WorkflowCore.Hub.Gateway\WorkflowCore.Hub.Gateway.csproj" />
+    <ProjectReference Include="..\..\..\sdk\dotnet\src\WorkflowCore.RemoteExecution\WorkflowCore.RemoteExecution.csproj" />
+    <ProjectReference Include="..\..\..\samples\onboarding\dotnet\WorkflowCore.Provisioner.Workflows\WorkflowCore.Provisioner.Workflows.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.13.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.0.2" />
+  </ItemGroup>
+</Project>

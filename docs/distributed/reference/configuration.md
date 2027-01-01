@@ -1,6 +1,6 @@
 # Configuration reference — golden profile
 
-The effective golden launch configuration is [Canonical profile](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/observability/golden.mk) plus the [owner-recovery overlay](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/observability/compose.owner-recovery.yaml) and [connectivity overlay](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/observability/compose.connectivity.yaml). Make and PowerShell load the same profile; explicit environment or Make arguments can override it. These are development launch defaults, not generic library defaults.
+The effective golden launch configuration is [Canonical profile](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/deploy/observability/golden.mk) plus the [owner-recovery overlay](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/deploy/observability/compose.owner-recovery.yaml) and [connectivity overlay](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/deploy/observability/compose.connectivity.yaml). Make and PowerShell load the same profile; explicit environment or Make arguments can override it. These are development launch defaults, not generic library defaults.
 
 ## Complete shared profile
 
@@ -89,7 +89,7 @@ These settings belong to the master implementation, not the golden launch profil
 | --- | --- |
 | `make ups-4` / `make ups-16` | Actual processor replica count |
 | `OBS_PROCESSOR_COUNT` | Resolved obs command model, default 16; use 4 for smaller lab |
-| `OBS_ENV_FILE` | scaling/observability/.env |
+| `OBS_ENV_FILE` | deploy/observability/.env |
 | `OWNER_PROJECT` | Worktree-derived project unless explicitly set |
 | `OWNER_RESULTS` | artifacts/owner-recovery |
 | `OWNER_PYTHON` | python; choose python3 if needed |

@@ -5,12 +5,12 @@ name: Hub Candidate Matching + SSE Failover
 on:
   pull_request:
     paths:
-      - 'scaling/src/WorkflowCore.Hub/**'
-      - 'scaling/src/WorkflowCore.Hub.Gateway/**'
-      - 'scaling/sdk/dotnet/src/WorkflowCore.RemoteExecution/**'
-      - 'scaling/benchmarks/hub-*failover*'
-      - 'scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/**'
-      - 'scaling/observability/**'
+      - 'src/runtime/WorkflowCore.Hub/**'
+      - 'src/runtime/WorkflowCore.Hub.Gateway/**'
+      - 'sdk/dotnet/src/WorkflowCore.RemoteExecution/**'
+      - 'benchmarks/hub-*failover*'
+      - 'tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/**'
+      - 'deploy/observability/**'
       - '.github/workflows/workflow-hub-candidate-sse-failover.yml'
   workflow_dispatch:
 
@@ -49,26 +49,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for migration in scaling/sql/[0-9][0-9][0-9]_*.sql; do
+          for migration in migrations/[0-9][0-9][0-9]_*.sql; do
             case "$migration" in
-              scaling/sql/023_*|scaling/sql/025_*|scaling/sql/026_*|scaling/sql/027_*) continue ;;
+              migrations/023_*|migrations/025_*|migrations/026_*|migrations/027_*) continue ;;
             esac
             echo "Applying $migration"
             psql -h 127.0.0.1 -p 55432 -U workflow -d workflow -v ON_ERROR_STOP=1 -f "$migration"
           done
       - name: Build Hub and Provisioner
-        run: dotnet build scaling/WorkflowCore.Scaling.slnx -c Release
+        run: dotnet build WorkflowCore.slnx -c Release
       - name: Assert candidate matching and SSE ownership failover
         env:
           WFC_PUSH_FAILOVER_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
           WFC_PUSH_FAILOVER_PGPORT: '55432'
         shell: pwsh
         run: |
-          ./scaling/benchmarks/hub-matching-failover-suite.ps1
+          ./benchmarks/hub-matching-failover-suite.ps1
       - name: Upload failover evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: candidate-sse-failover-results
-          path: scaling/benchmarks/results/push-local/failover-suite/
+          path: benchmarks/results/push-local/failover-suite/
           if-no-files-found: warn

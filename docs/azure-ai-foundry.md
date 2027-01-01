@@ -429,7 +429,7 @@ public async Task<ToolResult> ExecuteAsync(...)
 
 ## Samples
 
-See the [sample project](https://github.com/danielgerlag/workflow-core/tree/master/src/samples/WorkflowCore.Sample.AzureFoundry) for complete working examples.
+See the [sample project](https://github.com/danielgerlag/workflow-core/tree/master/samples/core/WorkflowCore.Sample.AzureFoundry) for complete working examples.
 
 ## Troubleshooting
 

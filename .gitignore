@@ -252,17 +252,16 @@ riderModule.iml
 test-results/
 
 # Local Next.js monitor secrets and generated artifacts
-scaling/monitor/.env.local
-scaling/monitor/.env.*.local
-scaling/monitor/.next/
-scaling/monitor/*.tsbuildinfo
-scaling/observability/.build-resolv.conf
+monitor/.env.local
+monitor/.env.*.local
+monitor/.next/
+monitor/*.tsbuildinfo
+deploy/observability/.build-resolv.conf
 
-# Local benchmark run output (curated, already-tracked results remain tracked)
-/scaling/benchmarks/results/
-/scaling/benchmarks/hub-candidate-enrichment-stageB/
-/scaling/benchmarks/hub-candidate-enrichment-stageB/*
-/scaling/benchmarks/
+# Local benchmark run output
+/benchmarks/results/
+/benchmarks/hub-candidate-enrichment-stageB/
+/benchmarks/hub-candidate-enrichment-stageB/*
 
 # Generated MkDocs / GitHub Pages site and local Python environment
 /site/

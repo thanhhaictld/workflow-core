@@ -1,6 +1,6 @@
 # Direct continuation — the fast path
 
-[![Fast-path waterfall: matching, activity completion, direct continuation and fallback](../../assets/architecture/fast-path-waterfall.png)](../../assets/architecture/fast-path-waterfall.png)
+[![Fast-path waterfall: matching, activity completion, direct continuation and fallback](../../assets/architecture/fast-path-waterfall.svg)](../../assets/architecture/fast-path-waterfall.svg)
 
 ## What changes?
 
@@ -32,4 +32,4 @@ A successful database commit can precede a lost completion ACK. Do not re-execut
 
 Observe direct offers/outcomes, received direct grants, REST fallback and workflow latency. Compare against the same workload with the direct continuation flag false; see [batching tutorial](../tutorials/day-2-batching.md). Correctness and fault-window tests have passed; the full 16k comparative performance claim remains unmeasured in the golden evidence.
 
-[Original implementation report](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/docs/native-direct-continuation-experiment.md) · [Connectivity](connectivity.md)
+[Original implementation report](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/docs/runtime/native-direct-continuation-experiment.md) · [Connectivity](connectivity.md)

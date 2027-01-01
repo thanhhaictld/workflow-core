@@ -14,8 +14,8 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: |
-          dotnet build scaling/src/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release
-          dotnet build scaling/sample/offboarding/WorkflowCore.Offboarding.Processor/WorkflowCore.Offboarding.Processor.csproj -c Release
+          dotnet build src/runtime/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release
+          dotnet build samples/offboarding/dotnet/WorkflowCore.Offboarding.Processor/WorkflowCore.Offboarding.Processor.csproj -c Release
   golden:
     needs: compile
     runs-on: ubuntu-latest
@@ -28,7 +28,7 @@ jobs:
       WFC_HUB_TRANSPORT: ${{ matrix.transport }}
       WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION: 'true'
       OWNER_PROJECT: wfc-grpc-experiment
-      OBS_ENV_FILE: scaling/observability/.env.example
+      OBS_ENV_FILE: deploy/observability/.env.example
       OWNER_PYTHON: python3
       OWNER_RESULTS: artifacts/grpc-runtime
     steps:
@@ -90,7 +90,7 @@ jobs:
       WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION: 'true'
       WFC_HUB_DIRECT_TEST_FAULT_WINDOW: ${{ matrix.window }}
       OWNER_PROJECT: wfc-direct-fault-${{ github.run_id }}
-      OBS_ENV_FILE: scaling/observability/.env.example
+      OBS_ENV_FILE: deploy/observability/.env.example
       OWNER_PYTHON: python3
       OWNER_RESULTS: artifacts/grpc-failover
     steps:
@@ -99,7 +99,7 @@ jobs:
         run: make ups-16 WFC_HUB_TRANSPORT=grpc WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true
       - name: Verify durable continuation survives exact gRPC crash window
         run: |
-          python3 scaling/observability/benchmark/direct_continuation_failover.py \
+          python3 deploy/observability/benchmark/direct_continuation_failover.py \
             --project "$OWNER_PROJECT" --window "$WFC_HUB_DIRECT_TEST_FAULT_WINDOW" --transport grpc \
             --env-file "$OBS_ENV_FILE" --output "artifacts/grpc-failover/$WFC_HUB_DIRECT_TEST_FAULT_WINDOW"
       - uses: actions/upload-artifact@v4

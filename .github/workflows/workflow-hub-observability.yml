@@ -3,11 +3,11 @@ name: Workflow Hub Candidate + SSE Observability Smoke
 on:
   pull_request:
     paths:
-      - 'scaling/observability/**'
-      - 'scaling/src/WorkflowCore.Hub.Gateway/**'
-      - 'scaling/src/WorkflowCore.Hub.Telemetry/**'
-      - 'scaling/sdk/dotnet/src/WorkflowCore.RemoteExecution/**'
-      - 'scaling/monitor/**'
+      - 'deploy/observability/**'
+      - 'src/runtime/WorkflowCore.Hub.Gateway/**'
+      - 'src/runtime/WorkflowCore.Hub.Telemetry/**'
+      - 'sdk/dotnet/src/WorkflowCore.RemoteExecution/**'
+      - 'monitor/**'
       - '.github/workflows/workflow-hub-observability.yml'
   workflow_dispatch:
 
@@ -20,10 +20,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      COMPOSE: scaling/observability/compose.yaml
-      HA: scaling/observability/compose.matching-ha.yaml
-      SHARDS: scaling/observability/compose.matching-shards.yaml
-      ENVFILE: scaling/observability/.env.example
+      COMPOSE: deploy/observability/compose.yaml
+      HA: deploy/observability/compose.matching-ha.yaml
+      SHARDS: deploy/observability/compose.matching-shards.yaml
+      ENVFILE: deploy/observability/.env.example
       WFC_HUB_PUSH_ENABLED: 'true'
       WFC_HUB_MATCHING_CANDIDATES_ENABLED: 'true'
     steps:
@@ -32,10 +32,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node --input-type=module --check < scaling/observability/k6/offboarding-unconstrained.js
+          node --input-type=module --check < deploy/observability/k6/offboarding-unconstrained.js
           python3 - <<'PY'
           import json
-          p="scaling/observability/grafana/dashboards/workflow-hub-runtime.json"
+          p="deploy/observability/grafana/dashboards/workflow-hub-runtime.json"
           panels=json.load(open(p))["panels"]
           assert len(panels) >= 16
           metrics=json.dumps(panels)

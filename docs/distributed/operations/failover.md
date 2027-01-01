@@ -27,12 +27,12 @@ Do not run destructive tests against your ordinary lab or production. Stop any e
 
 ```bash
 export OWNER_PROJECT=wfc-direct-fault-local
-export OBS_ENV_FILE=scaling/observability/.env
+export OBS_ENV_FILE=deploy/observability/.env
 export OWNER_PYTHON=python3
 export WFC_HUB_DIRECT_TEST_FAULT_WINDOW=hub-before-ack
 make obs-setup
 make ups-16
-python3 scaling/observability/benchmark/direct_continuation_failover.py \
+python3 deploy/observability/benchmark/direct_continuation_failover.py \
   --project "$OWNER_PROJECT" --env-file "$OBS_ENV_FILE" \
   --window "$WFC_HUB_DIRECT_TEST_FAULT_WINDOW" \
   --transport grpc --connectivity distributed --stop-mode graceful \
@@ -42,7 +42,7 @@ make obs-clean
 unset WFC_HUB_DIRECT_TEST_FAULT_WINDOW OWNER_PROJECT
 ```
 
-Change window to `processor-after-ack` for a worker test, or stop mode to `crash` for true SIGKILL. Recreate the dedicated stack for each scenario. The remote-admission cases use [connectivity_admission_failover.py](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/observability/benchmark/connectivity_admission_failover.py) with a `wfc-connectivity-fault-*` project and `WFC_HUB_CONNECTIVITY_TEST_FAULT_WINDOW=remote-after-admit`. The [CI matrix](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/.github/workflows/distributed-connectivity-experiment.yml) is the authoritative reproduction recipe.
+Change window to `processor-after-ack` for a worker test, or stop mode to `crash` for true SIGKILL. Recreate the dedicated stack for each scenario. The remote-admission cases use [connectivity_admission_failover.py](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/deploy/observability/benchmark/connectivity_admission_failover.py) with a `wfc-connectivity-fault-*` project and `WFC_HUB_CONNECTIVITY_TEST_FAULT_WINDOW=remote-after-admit`. The [CI matrix](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/.github/workflows/distributed-connectivity-experiment.yml) is the authoritative reproduction recipe.
 
 ## Remaining production validation
 

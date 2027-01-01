@@ -13,7 +13,7 @@ cd workflow-core
 git fetch origin
 git switch experiment/distributed-connectivity
 make obs-setup
-# Review lab credentials in scaling/observability/.env.
+# Review lab credentials in deploy/observability/.env.
 make ups-4
 make obs-ps OBS_PROCESSOR_COUNT=4
 make obs-test-light OBS_PROCESSOR_COUNT=4
