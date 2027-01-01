@@ -25,6 +25,13 @@ internal static class HubTenantIsolation
         var method = http.Request.Method;
         var ct = http.RequestAborted;
         T? Arg<T>() where T : class => invocation.Arguments.OfType<T>().SingleOrDefault();
+        void Replace<T>(T original, T replacement) where T : class
+        {
+            for (var i = 0; i < invocation.Arguments.Count; i++)
+                if (ReferenceEquals(invocation.Arguments[i], original))
+                { invocation.Arguments[i] = replacement; return; }
+            throw new InvalidOperationException("Missing bound request");
+        }
         string? RouteValue(string key) => http.Request.RouteValues[key]?.ToString();
         string? QueryHub() => http.Request.Query.TryGetValue("hub", out var value) && value.Count == 1
             ? value[0] : null;
@@ -77,6 +84,18 @@ internal static class HubTenantIsolation
                 case ("POST", "api/hub/workflows/{id:guid}/status"):
                     if (await ResourceHub(true, HubPermissions.WorkflowStatus) is null) return Missing();
                     break;
+                case ("GET", "api/hub/workflows/{id:guid}/native-runtime"):
+                case ("GET", "api/hub/workflows/{id:guid}/runtime"):
+                    var runtimeHub = await ResourceHub(true, HubPermissions.WorkflowRuntime);
+                    if (runtimeHub is null || !Guid.TryParse(RouteValue("id"), out var workflowId) ||
+                        !await store.HasActiveWorkflowLeaseAsync(workflowId, runtimeHub, access.LeaseOwnerPrefix, ct))
+                        return Missing();
+                    break;
+                case ("POST", "api/hub/workflows/{id:guid}/native-commits"):
+                    if (await ResourceHub(true, HubPermissions.WorkflowCommit) is null) return Missing();
+                    if (Arg<HubNativeCommit>() is not { } commit) return Results.BadRequest();
+                    Replace(commit, commit with { WorkerId = access.BindWorker(commit.WorkerId) });
+                    break;
                 case ("POST", "api/hub/tasks"):
                     if (Arg<HubEnqueueRequest>() is not { } enqueue ||
                         !await EnqueueAllowed(enqueue.HubId, enqueue.WorkflowId)) return Denied();
@@ -88,6 +107,66 @@ internal static class HubTenantIsolation
                     break;
                 case ("GET", "api/hub/tasks/{id:guid}"):
                     if (await ResourceHub(false, HubPermissions.TaskRead) is null) return Missing();
+                    break;
+                case ("POST", "api/hub/workers/tasks:claim"):
+                    if (Arg<HubClaimRequest>() is not { } claim || claim.Hubs is not { Length: > 0 } ||
+                        claim.Capabilities is null ||
+                        claim.Hubs.Any(h => !Allowed(h, HubPermissions.TaskClaim)) ||
+                        claim.Capabilities.Any(c => c is null || !claim.Hubs.Contains(c.HubId, StringComparer.Ordinal)) ||
+                        claim.Workflows?.Any(w => w is null || !claim.Hubs.Contains(w.HubId, StringComparer.Ordinal)) == true)
+                        return Denied();
+                    Replace(claim, claim with { WorkerId = access.BindWorker(claim.WorkerId) });
+                    break;
+                case ("POST", "api/hub/tasks/{id:guid}/heartbeat"):
+                    if (await ResourceHub(false, HubPermissions.TaskHeartbeat) is null) return Missing();
+                    if (Arg<HubTaskHeartbeatRequest>() is not { } heartbeat) return Results.BadRequest();
+                    Replace(heartbeat, heartbeat with { WorkerId = access.BindWorker(heartbeat.WorkerId) });
+                    break;
+                case ("POST", "api/hub/tasks/{id:guid}/complete"):
+                    if (await ResourceHub(false, HubPermissions.TaskComplete) is null) return Missing();
+                    if (Arg<HubTaskResultRequest>() is not { } result) return Results.BadRequest();
+                    Replace(result, result with { WorkerId = access.BindWorker(result.WorkerId) });
+                    break;
+                case ("POST", "api/hub/tasks/{id:guid}/fail"):
+                    if (await ResourceHub(false, HubPermissions.TaskFail) is null) return Missing();
+                    if (Arg<HubTaskFailureRequest>() is not { } failure) return Results.BadRequest();
+                    Replace(failure, failure with { WorkerId = access.BindWorker(failure.WorkerId) });
+                    break;
+                case ("GET", "api/hub/matching/owner/{hub}"):
+                case ("GET", "api/hub/matching/partitions/{hub}"):
+                case ("GET", "api/hub/workers/push-owners/{hub}/{partition:int}"):
+                    if (!Allowed(RouteValue("hub"), HubPermissions.TaskClaim)) return Denied();
+                    break;
+                case ("GET", "api/hub/workers/events"):
+                    var requested = QueryHub()?.Split(',', StringSplitOptions.RemoveEmptyEntries |
+                        StringSplitOptions.TrimEntries);
+                    if (requested is not { Length: > 0 } ||
+                        requested.Any(h => !Allowed(h, HubPermissions.TaskClaim))) return Denied();
+                    break;
+                case ("GET", "api/hub/workers/multiplexed-push/topology"):
+                case ("POST", "api/hub/workers/multiplexed-push/topology/{partition:int}"):
+                    if (!Allowed(QueryHub(), HubPermissions.TaskClaim)) return Denied();
+                    break;
+                case ("POST", "api/hub/workers/multiplexed-push/sessions"):
+                    if (Arg<HubPushProcessorRegistration>() is not { } registration ||
+                        registration.Capabilities is not { Length: > 0 } ||
+                        registration.Capabilities.Any(c => c is null ||
+                            !Allowed(c.HubId, HubPermissions.TaskClaim))) return Denied();
+                    break;
+                case ("PUT", "api/hub/workers/multiplexed-push/sessions/{id:guid}/grants"):
+                case ("DELETE", "api/hub/workers/multiplexed-push/sessions/{id:guid}"):
+                case ("GET", "api/hub/workers/multiplexed-push/sessions/{id:guid}/events"):
+                    if (!Guid.TryParse(RouteValue("id"), out var sessionId) ||
+                        !http.RequestServices.GetRequiredService<HubMultiplexedPush>()
+                            .AllowsSession(sessionId, access)) return Missing();
+                    if (method == "PUT" && (Arg<HubPushGrant[]>() is not { } grants ||
+                        grants.Any(g => g is null || !Allowed(g.HubId, HubPermissions.TaskClaim))))
+                        return Denied();
+                    break;
+                case ("POST", "api/hub/workers/multiplexed-push/retired"):
+                    if (Arg<HubPushGrantRecovery>() is not { } recovery ||
+                        recovery.Grant is null || !Allowed(recovery.Grant.HubId, HubPermissions.TaskClaim))
+                        return Denied();
                     break;
                 // Other transports, global list/diagnostics and any newly added
                 // route remain denied until explicitly scoped and reviewed.
