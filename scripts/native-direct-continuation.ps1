@@ -3,7 +3,7 @@
 param(
     [ValidateRange(32,16000)][int]$Count = 1000,
     [ValidateRange(1,64)][int]$Concurrency = 16,
-    [string]$Results = 'artifacts/native-direct-continuation'
+    [string]$Results = 'artifacts/perf/native-direct-continuation'
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -16,7 +16,7 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $runId = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0,8)
 $container = "wfc-direct-bench-$runId"
 $created = $false
-$project = Join-Path $root 'benchmarks/native-direct-continuation/NativeDirectContinuation.csproj'
+$project = Join-Path $root 'tools/perf/native-direct-continuation/NativeDirectContinuation.csproj'
 $envKeys = @('WFC_TEST_PG','BENCH_COUNT','BENCH_CONCURRENCY','BENCH_REPORT','BENCH_POSTGRES_CONTAINER')
 $savedEnv = @{}
 foreach ($key in $envKeys) { $savedEnv[$key] = [Environment]::GetEnvironmentVariable($key) }

@@ -6,7 +6,7 @@ param(
     [ValidateRange(1,64)][int]$Concurrency=16,
     [ValidateRange(1,20)][int]$Repeat=1,
     [ValidatePattern('^[A-Za-z0-9_.-]{1,64}$')][string]$Scenario='default',
-    [string]$Results='artifacts/native-direct-continuation',
+    [string]$Results='artifacts/perf/native-direct-continuation',
     [int]$GrafanaPort=13001,[int]$PrometheusPort=19090,[int]$OtlpPort=14318,[int]$TempoPort=13200
 )
 $ErrorActionPreference='Stop'
@@ -57,7 +57,7 @@ switch ($Action) {
         $env:BENCH_SCENARIO=$Scenario
         $env:BENCH_OBSERVABILITY_ENDPOINT="http://127.0.0.1:$OtlpPort"
         if (-not [IO.Path]::IsPathRooted($Results)) { $Results=Join-Path $root $Results }
-        $csproj=Join-Path $root 'benchmarks/native-direct-continuation/NativeDirectContinuation.csproj'
+        $csproj=Join-Path $root 'tools/perf/native-direct-continuation/NativeDirectContinuation.csproj'
         & dotnet build $csproj -c Release --nologo
         if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
         for ($iteration=1;$iteration -le $Repeat;$iteration++) {

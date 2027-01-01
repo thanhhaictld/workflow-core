@@ -24,7 +24,7 @@ K6_POLICY_VUS ?= 60
 K6_POLICY_TIMEOUT_SECONDS ?= 600
 FAST_PATH_COUNT ?= 1000
 FAST_PATH_CONCURRENCY ?= 16
-FAST_PATH_RESULTS ?= artifacts/native-direct-continuation
+FAST_PATH_RESULTS ?= artifacts/perf/native-direct-continuation
 
 GOLDEN_TARGETS := ups-4 ups-16 obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light
 .PHONY: help ups-4 ups-16 obs-setup obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light obs-matcher-failover go-obs-config go-obs-ps go-obs-logs go-obs-down go-obs-test-light go-obs-test go-ups-4
@@ -58,7 +58,7 @@ obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k:
 
 obs-matcher-failover:
 	@dotnet build WorkflowCore.slnx -c Release
-	@$(PWSH) -NoProfile -File benchmarks/hub-matching-failover-suite.ps1
+	@$(PWSH) -NoProfile -File tools/perf/hub-matching-failover-suite.ps1
 
 obs-test obs-test-light:
 	@$(PWSH) -NoProfile -File scripts/owner-recovery.ps1 stress-test -ComposeFile "$(OBS_COMPOSE_FILE)" -EnvFile "$(OBS_ENV_FILE)" -Project "$(OWNER_PROJECT)" -PortBase $(OWNER_PORT_BASE) -Processors $(OBS_PROCESSOR_COUNT) -Results "$(OWNER_RESULTS)" -Python "$(OWNER_PYTHON)" -Filter "$(OWNER_TEST_FILTER)" -Victim "$(OWNER_FAULT_VICTIM)" -Mode "$(OWNER_FAULT_MODE)" -Repeat $(OWNER_FAULT_REPEAT) -StressMode "$(K6_POLICY_MODE)" -Count $(K6_POLICY_COUNT) -Vus $(K6_POLICY_VUS) -TimeoutSeconds $(K6_POLICY_TIMEOUT_SECONDS)

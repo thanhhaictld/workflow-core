@@ -134,9 +134,11 @@ ID. Investigate write/index costs separately after that comparison.
   data retained. The existing efficiency experiment and observability stack
   were left running.
 
-The [collector and reproducer](../../../benchmarks/hub-completion-write-cost/README.md)
-includes safety boundaries and commands. Compact measurements and plan
-summaries are retained in its `evidence/` directory. Local ignored raw folders
-retain full plan JSON and schema dumps. PostgreSQL documents
+The [completion write-cost report](../../../benchmarks/reports/completion-write-cost/report.md)
+records the collector's safety boundaries and method. Compact measurements and
+plan summaries remain in its evidence directory. Local ignored raw folders
+retain full plan JSON and schema dumps. The one-off collector source remains
+available at baseline revision `ac7983251d0bfd7946ecab95677759351d4a7706`.
+PostgreSQL documents
 [statement elapsed-time counters](https://www.postgresql.org/docs/17/pgstatstatements.html)
 and [EXPLAIN trigger/buffer accounting](https://www.postgresql.org/docs/17/using-explain.html).

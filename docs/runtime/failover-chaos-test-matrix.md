@@ -21,16 +21,16 @@ The test sends two onboarding v5 workflows, with three sample activity execution
 After building the Release scaling solution and preparing the local PostgreSQL schema (see `deploy/observability/README.md`):
 
 ```powershell
-pwsh -NoProfile -File benchmarks/hub-matching-failover-suite.ps1
+pwsh -NoProfile -File tools/perf/hub-matching-failover-suite.ps1
 ```
 
 Or run one scenario:
 
 ```powershell
-pwsh -NoProfile -File benchmarks/hub-push-failover.ps1 -Scenario worker-during-execution
+pwsh -NoProfile -File tools/perf/hub-push-failover.ps1 -Scenario worker-during-execution
 ```
 
-Each scenario writes an event timeline, old task lease, owner observations, side-effect counts, and outcome JSON to `benchmarks/results/push-local/failover-suite/`. CI uploads these artifacts.
+Each scenario writes an event timeline, old task lease, owner observations, side-effect counts, and outcome JSON to `artifacts/perf/push-local/failover-suite/`. CI uploads these artifacts.
 
 ## Not yet covered
 
@@ -69,7 +69,7 @@ SIGTERM cases require normal exit, not a forced kill after a timeout.
 Run one case after building the scaling solution and migrating PostgreSQL:
 
 ```powershell
-pwsh -NoProfile -File benchmarks/hub-push-failover.ps1 -Scenario worker-during-execution -Affinity preferred -BulkNativeActivities
+pwsh -NoProfile -File tools/perf/hub-push-failover.ps1 -Scenario worker-during-execution -Affinity preferred -BulkNativeActivities
 ```
 
 This is process-level fault injection, not a Kubernetes eviction or real

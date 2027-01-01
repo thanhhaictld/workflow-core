@@ -88,10 +88,11 @@ The matching shard (`partition_id % matching_count`) and discovery bucket
 | [Capacity update](../../src/runtime/WorkflowCore.Hub/HubDefinitionStore.cs), `UpdateActivityCapacityAsync` | `ResourceCapacity` and shared-resource coordination update business limits alongside Hub/activity capacities. | Keep business capacity updates only for compatibility drain; preserve revision checks and runtime quota ownership. Retire business fields from the supported contract after compatibility ends. |
 | [Golden schema](../../migrations/001_initial_schema.up.sql) | FIFO is persisted in resource and registration rows; policy names are constrained in SQL. | Preserve old values and history; the fresh-install baseline is the current schema source. |
 
-The [17 November discovery diagnosis](../../benchmarks/hub-candidate-acquisition-simplification/investigation-20261117/diagnosis.md)
-records repeated resource aggregation during an unordered workload. This supports
-investigating discovery independently; it is not evidence of a measured speedup
-from removing keyed policies.
+Earlier notes referenced a 17 November discovery diagnosis for repeated
+resource aggregation during an unordered workload, but that report is absent
+from this checkout. The hypothesis supports investigating discovery
+independently; it is not evidence of a measured speedup from removing keyed
+policies.
 
 ## Intended public behavior
 

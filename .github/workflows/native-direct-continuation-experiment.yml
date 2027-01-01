@@ -41,7 +41,7 @@ jobs:
       - name: Apply database schema
         run: |
           docker run --rm --network host -v "$PWD/migrations:/migrations:ro" migrate/migrate:v4.20.1 -path=/migrations -database "postgres://workflow:workflow_dev_only@localhost:5432/workflow?sslmode=disable" up      - name: Build experiment
-        run: dotnet build benchmarks/native-direct-continuation/NativeDirectContinuation.csproj -c Release --nologo
+        run: dotnet build tools/perf/native-direct-continuation/NativeDirectContinuation.csproj -c Release --nologo
       - name: Run correctness probes and ABBA
         shell: bash
         run: |
@@ -49,7 +49,7 @@ jobs:
           mkdir -p results
           export BENCH_POSTGRES_CONTAINER="$(docker ps -q --filter ancestor=postgres:17 | head -1)"
           test -n "$BENCH_POSTGRES_CONTAINER"
-          dotnet run --no-build -c Release --project benchmarks/native-direct-continuation/NativeDirectContinuation.csproj | tee results/benchmark.log
+          dotnet run --no-build -c Release --project tools/perf/native-direct-continuation/NativeDirectContinuation.csproj | tee results/benchmark.log
       - name: Compare measured paths
         run: |
           python3 - <<'PY'
@@ -89,7 +89,7 @@ jobs:
         if: always()
         with:
           name: direct-continuation-make-smoke
-          path: artifacts/native-direct-continuation/
+          path: artifacts/perf/native-direct-continuation/
   observability-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -116,4 +116,4 @@ jobs:
         if: always()
         with:
           name: direct-continuation-observability-smoke
-          path: artifacts/native-direct-continuation/
+          path: artifacts/perf/native-direct-continuation/

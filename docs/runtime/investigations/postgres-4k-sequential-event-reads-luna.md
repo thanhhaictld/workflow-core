@@ -64,7 +64,7 @@ The event/task/attempt output reads are benchmark instrumentation. The 2,296 row
 
 ## Evidence and reproduction
 
-The harness and synthetic SQL are in [`benchmarks/hub-audit-export-experiment`](../../../benchmarks/hub-audit-export-experiment/README.md); reproduce with its documented Python command. The harness recorded container labels, image digest, resource limits, SQL hashes, fixture counts, plans, full synthetic exports, and output-equivalence hashes. Its first invocation failed before plan collection due to a missing SQL quote in the fixture-size snapshot; the harness was corrected and two successful isolated passes were retained. That failure did not touch the shared database or leave a container/volume behind.
+The harness findings and isolation limits are retained in the [audit-export report](../../../benchmarks/reports/hub-audit-export/report.md). The one-off harness and synthetic SQL were retired from the active tree; their source remains at baseline revision `ac7983251d0bfd7946ecab95677759351d4a7706`. The capture recorded container labels, image digest, resource limits, SQL hashes, fixture counts, plans, synthetic exports, and output-equivalence hashes. Its first invocation failed before plan collection due to a missing SQL quote in the fixture-size snapshot. Two corrected isolated passes were retained. The failure did not touch the shared database or leave a container or volume behind.
 
 Raw Prometheus ranges, source timestamps, read-only database snapshot, cost-only live plans, synthetic actual plans and exports, plus the derived JSON summary are under:
 

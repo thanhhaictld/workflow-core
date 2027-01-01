@@ -52,7 +52,7 @@ This applies migrations `041`–`043`, which add placement metadata and lease pr
 ## 2. Recover an activity with required placement
 
 ```powershell
-$harness = './benchmarks/hub-push-failover.ps1'
+$harness = './tools/perf/hub-push-failover.ps1'
 pwsh -NoProfile -File $harness -Scenario worker-during-execution -Affinity required -BulkNativeActivities
 ```
 
@@ -70,10 +70,10 @@ Here the initial worker is still `eastus/node-01`. The replacement advertises `w
 
 ## 4. Read the placement evidence
 
-Each run prints a result and saves it with the process logs under `benchmarks/results/push-local/failover/`. Read the most recent preferred run.
+Each run prints a result and saves it with process logs under `artifacts/perf/push-local/failover/`. Read the most recent preferred run.
 
 ```powershell
-$report = Get-ChildItem benchmarks/results/push-local/failover `
+$report = Get-ChildItem artifacts/perf/push-local/failover `
     -Filter '*-preferred-*-result.json' -File |
     Sort-Object LastWriteTime -Descending |
     Select-Object -First 1 |

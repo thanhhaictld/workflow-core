@@ -7,7 +7,7 @@ on:
       - 'src/runtime/WorkflowCore.Hub.Gateway/**'
       - 'src/runtime/WorkflowCore.RemoteExecution/**'
       - 'samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/**'
-      - 'benchmarks/hub-push-failover.ps1'
+      - 'tools/perf/hub-push-failover.ps1'
       - 'migrations/**'
       - 'tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/**'
       - '.github/workflows/workflow-hub-processor-affinity-failover.yml'
@@ -95,12 +95,12 @@ jobs:
           AFFINITY_BULK: ${{ matrix.bulk }}
         shell: pwsh
         run: |
-          ./benchmarks/hub-push-failover.ps1 -Scenario $env:AFFINITY_SCENARIO -Affinity $env:AFFINITY_MODE -Graceful:($env:AFFINITY_GRACEFUL -eq 'true') -BulkNativeActivities:($env:AFFINITY_BULK -eq 'true') -Output benchmarks/results/push-local/affinity-failover
+          ./tools/perf/hub-push-failover.ps1 -Scenario $env:AFFINITY_SCENARIO -Affinity $env:AFFINITY_MODE -Graceful:($env:AFFINITY_GRACEFUL -eq 'true') -BulkNativeActivities:($env:AFFINITY_BULK -eq 'true') -Output artifacts/perf/push-local/affinity-failover
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload failover evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: affinity-failover-${{ matrix.name }}
-          path: benchmarks/results/push-local/affinity-failover/
+          path: artifacts/perf/push-local/affinity-failover/
           if-no-files-found: warn

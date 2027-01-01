@@ -8,7 +8,7 @@ on:
       - 'src/runtime/WorkflowCore.Hub/**'
       - 'src/runtime/WorkflowCore.Hub.Gateway/**'
       - 'sdk/dotnet/src/WorkflowCore.RemoteExecution/**'
-      - 'benchmarks/hub-*failover*'
+      - 'tools/perf/hub-*failover*'
       - 'tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/**'
       - 'deploy/observability/**'
       - '.github/workflows/workflow-hub-candidate-sse-failover.yml'
@@ -64,11 +64,11 @@ jobs:
           WFC_PUSH_FAILOVER_PGPORT: '55432'
         shell: pwsh
         run: |
-          ./benchmarks/hub-matching-failover-suite.ps1
+          ./tools/perf/hub-matching-failover-suite.ps1
       - name: Upload failover evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: candidate-sse-failover-results
-          path: benchmarks/results/push-local/failover-suite/
+          path: artifacts/perf/push-local/failover-suite/
           if-no-files-found: warn
