@@ -12,9 +12,8 @@ Two schemas are used by the default implementation:
 - `wfc`: existing EF Core `Workflow`, `ExecutionPointer`, `Subscription`,
   `ExecutionError` and related tables. Created by the original PostgreSQL
   provider migrations.
-- `wfc_scale`: this branch's new distributed runtime tables, created by
-  `scaling/sql/002_distributed_runtime.sql`, `003_signal_delivery.sql`,
-  `004_request_dedupe.sql`, and `005_execution_history.sql` **in that order**.
+- `wfc_scale`: distributed runtime and Hub tables, created by the
+  `golang-migrate` baseline in `scaling/sql/001_initial_schema.up.sql`.
 
 ```mermaid
 erDiagram

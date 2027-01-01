@@ -171,14 +171,10 @@ The 030 notification outbox is transactionally populated and dispatches
 notifications while deleting rows in the same transaction. It is not a
 replayable task feed: a disconnected listener can miss an already-dispatched
 ID, so bootstrap/takeover and periodic indexed recovery remain required.
-Install additive migrations 032 and 035 in every schema setup path before deploying the
-new listener. CI fixtures, the development script and Compose initialization
-apply it after 031. Old listeners
-ignore the added JSON field and fall back to typed readiness scans; the new
-listener accepts old coarse payloads. Rolling back the application does not
-require reversing 032 or touching task data; retaining 032 preserves the old
-notification contract. If reverting the migration is required, restore the
-030 function/trigger only after old application instances are running.
+The consolidated baseline includes the effective schema from migrations 032
+and 035. Old listeners ignore the added JSON field and fall back to typed
+readiness scans; the new listener accepts old coarse payloads. This fresh-install
+baseline does not provide an upgrade path for existing databases.
 
 ## Distributed connectivity, capacity and failover
 
@@ -362,27 +358,10 @@ non-unique compatibility claim indexes with `DROP INDEX CONCURRENTLY IF EXISTS`:
 - `ix_hub_task_ready_capability_sequence`
 - `ix_hub_task_ready_capability_bucket_sequence`
 
-Compose, `scripts/dev.ps1 db-schema` and current CI setup skip their original
-index-only migrations (023 and 025–027), then apply 031 after 030 with
-autocommit, never inside a transaction block, followed by additive migration
-032 for task-ID hints. Repeated application of 032 is safe.
-Task data, unique indexes, the three candidate discovery indexes, the global
-claim-sequence index, readiness/expiry, and reconciliation indexes
-are retained. Migration 028 remains in the repository for databases where it
-was previously installed; active setup does not apply or reverse it.
-
-Compatibility SQL claims and the capacity fallback remain available, but their
-performance without these indexes requires workload validation. To restore the
-previous index set for a compatibility rollback, explicitly reapply migrations
-023 and 025–027 after normal setup; their index builds can block writes. Use
-equivalent `CREATE INDEX CONCURRENTLY` statements outside a transaction for an
-online restore. Subsequent normal schema setup applies 031 and removes them again.
-
-Migration `039_hub_retire_task_operations_index.sql` removes the broad
-`ix_hub_task_operations` index on existing databases. Run it with autocommit.
-Migration 011 still creates the monitor sample table and the workflow operations
-index. If a deployment needs the former task index for selective monitor reads,
-restore it explicitly outside a transaction after normal schema setup.
+The golden baseline retains the candidate discovery, claim, readiness/expiry,
+and reconciliation indexes that serve current queries. The down migration
+reverses the full schema and is intended for local development only; there is no
+per-index rollback path or old-database upgrade path in this fresh-install setup.
 
 ```sql
 CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_hub_task_operations

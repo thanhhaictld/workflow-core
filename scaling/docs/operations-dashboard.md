@@ -61,8 +61,7 @@ separate durable heartbeat/ownership API.
 
 ## Deployment
 
-Apply SQL migrations through
-\`scaling/sql/011_hub_monitor_sample.sql\`. The dashboard adds no new .NET
+Apply the scaling SQL baseline with the migration service. The dashboard adds no new .NET
 project; its implementation is \`scaling/src/WorkflowCore.Hub/HubOperationsStore.cs\`.
 
 The Hub host needs \`WFC_PG\` and \`WFC_HUB_AUTH_TOKEN\`; the Next.js server
@@ -83,7 +82,7 @@ cd scaling/monitor && corepack pnpm run check-types && corepack pnpm run build
 \`\`\`
 
 The PostgreSQL acceptance test asserts queue/lease separation, worker identification and persisted trend reads. CI provisions
-PostgreSQL and applies migration 011 before those tests.
+PostgreSQL and applies the golden scaling baseline before those tests.
 
 **Suggested operational triage:** Runnable workflow backlog, oldest ready
 age, activity backlog, partition skew, active lease owners,

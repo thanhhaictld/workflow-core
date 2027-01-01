@@ -114,12 +114,9 @@ can implement explicit quotas separately without using business FIFO locks.
 
 ### Migration
 
-Apply additive
-`scaling/sql/015_explicit_activity_ordering.sql` **after 014** before
-deploying a Hub with the new registration payload. Existing rows get
-`Legacy`; repeated schema application is safe. `db-schema` in
-`scripts/dev.ps1`, Compose and the GitHub integration workflow now include
-the migration.
+The explicit activity ordering schema is included in
+`scaling/sql/001_initial_schema.up.sql`. Fresh development databases receive it
+through the migration service before a Hub starts.
 
 ## End-to-end k6 benchmark
 

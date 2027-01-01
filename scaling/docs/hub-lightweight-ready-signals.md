@@ -1,7 +1,7 @@
 # Lightweight PostgreSQL readiness signals (MVP)
 
 **Implemented on** `feat/hub-parallel-shard-admission-mvp` / PR #40.
-**Schema migration**: `scaling/sql/036_hub_lightweight_shard_signals.sql` (apply **after** 035).
+**Schema**: included in `scaling/sql/001_initial_schema.up.sql` and installed through `golang-migrate`.
 
 ## Before and after
 
@@ -48,7 +48,7 @@ The 100 ms throttle is **per matching shard**, not per PostgreSQL table or entir
 
 ## Deploy and validate
 
-Existing installations must apply migration 036 after 035; this branch wires both into Compose, `scripts/dev.ps1`, and distributed CI. It alters the trigger protocol for this MVP and is not intended as a mixed-version rolling upgrade.
+Fresh development installs receive this trigger protocol from the golden schema. It is not an upgrade path for databases created with the old numbered migration history.
 
 ```bash
 git switch feat/hub-parallel-shard-admission-mvp

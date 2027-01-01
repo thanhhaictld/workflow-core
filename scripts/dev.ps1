@@ -14,7 +14,7 @@
 param(
     [Parameter(Position = 0)]
     [ValidateSet('help', 'check-tools', 'bootstrap', 'setup', 'up', 'dev',
-        'api', 'worker', 'hub', 'remote-worker', 'provisioner', 'ui', 'install', 'db-up', 'db-ef', 'db-schema', 'db-down',
+        'api', 'worker', 'hub', 'remote-worker', 'provisioner', 'ui', 'install', 'db-up', 'db-ef', 'db-schema', 'db-undo', 'db-down',
         'db-logs', 'db-reset', 'seed', 'approve', 'test', 'build', 'check', 'clean')]
     [string] $Task = 'help',
     [ValidateRange(0, 65535)][int] $PgPort = 0,
@@ -121,65 +121,13 @@ function Apply-EfMigrations {
 
 function Apply-DatabaseSchema {
     Apply-EfMigrations
-    foreach ($migration in @('002_distributed_runtime.sql', '003_signal_delivery.sql',
-        '004_request_dedupe.sql', '005_execution_history.sql', '006_definition_versions.sql',
-        '007_hub_gateway.sql', '008_hub_workflows.sql', '009_hub_task_attempts.sql',
-        '010_hub_remote_scheduler.sql', '011_hub_monitor_sample.sql', '012_hub_native_runtime.sql',
-        '013_activity_policy_revision.sql', '014_hub_work_ready_notifications.sql',
-        '015_explicit_activity_ordering.sql', '016_hub_matching_ownership.sql',
-        '017_hub_matching_capability_hints.sql',
-        '018_hub_matching_partition_ownership.sql', '019_hub_matching_partition_hints.sql',
-        '020_hub_reconciliation_indexes.sql', '021_hub_active_task_indexes.sql',
-        '022_hub_claim_index_selectivity.sql',
-        '024_hub_native_reconcile_tasks.sql')) {
-        Write-Host "Applying $migration..."
-        Invoke-Compose -ComposeArgs @('exec', '-T', 'postgres', 'psql', '-U', $PgUser,
-            '-d', $PgDatabase, '-v', 'ON_ERROR_STOP=1', '-f', "/migrations/$migration")
-    }
-    Write-Host 'Applying 029_hub_partition_candidate_indexes.sql...'
-    Invoke-Compose -ComposeArgs @('exec', '-T', 'postgres', 'psql', '-U', $PgUser,
-        '-d', $PgDatabase, '-v', 'ON_ERROR_STOP=1', '-f', '/migrations/029_hub_partition_candidate_indexes.sql')
-    Write-Host 'Applying 030_hub_notification_outbox.sql...'
-    Invoke-Compose -ComposeArgs @('exec', '-T', 'postgres', 'psql', '-U', $PgUser,
-        '-d', $PgDatabase, '-v', 'ON_ERROR_STOP=1', '-f', '/migrations/030_hub_notification_outbox.sql')
-    # Skip retired index-only migrations 023 and 025-027 on every schema replay.
-    Write-Host 'Applying 031_hub_retire_compatibility_claim_indexes.sql...'
-    Invoke-Compose -ComposeArgs @('exec', '-T', 'postgres', 'psql', '-U', $PgUser,
-        '-d', $PgDatabase, '-v', 'ON_ERROR_STOP=1', '-f', '/migrations/031_hub_retire_compatibility_claim_indexes.sql')
-    Write-Host 'Applying 032_hub_candidate_task_id_hints.sql...'
-    Invoke-Compose -ComposeArgs @('exec', '-T', 'postgres', 'psql', '-U', $PgUser,
-        '-d', $PgDatabase, '-v', 'ON_ERROR_STOP=1', '-f', '/migrations/032_hub_candidate_task_id_hints.sql')
-    Write-Host 'Applying 033_hub_business_compatibility.sql...'
-    Invoke-Compose -ComposeArgs @('exec', '-T', 'postgres', 'psql', '-U', $PgUser,
-        '-d', $PgDatabase, '-v', 'ON_ERROR_STOP=1', '-f', '/migrations/033_hub_business_compatibility.sql')
-    Write-Host 'Applying 034_hub_task_admission.sql...'
-    Invoke-Compose -ComposeArgs @('exec', '-T', 'postgres', 'psql', '-U', $PgUser,
-        '-d', $PgDatabase, '-v', 'ON_ERROR_STOP=1', '-f', '/migrations/034_hub_task_admission.sql')
-    Write-Host 'Applying 035_hub_ready_notifications.sql...'
-    Invoke-Compose -ComposeArgs @('exec', '-T', 'postgres', 'psql', '-U', $PgUser,
-        '-d', $PgDatabase, '-v', 'ON_ERROR_STOP=1', '-f', '/migrations/035_hub_ready_notifications.sql')
-    Write-Host 'Applying 036_hub_lightweight_shard_signals.sql...'
-    Invoke-Compose -ComposeArgs @('exec', '-T', 'postgres', 'psql', '-U', $PgUser,
-        '-d', $PgDatabase, '-v', 'ON_ERROR_STOP=1', '-f', '/migrations/036_hub_lightweight_shard_signals.sql')
-    Write-Host 'Applying 037_hub_bound_expired_candidate_pages.sql...'
-    Invoke-Compose -ComposeArgs @('exec', '-T', 'postgres', 'psql', '-U', $PgUser,
-        '-d', $PgDatabase, '-v', 'ON_ERROR_STOP=1', '-f', '/migrations/037_hub_bound_expired_candidate_pages.sql')
-    Write-Host 'Applying 038_hub_bound_ready_due_candidate_pages.sql...'
-    Invoke-Compose -ComposeArgs @('exec', '-T', 'postgres', 'psql', '-U', $PgUser,
-        '-d', $PgDatabase, '-v', 'ON_ERROR_STOP=1', '-f', '/migrations/038_hub_bound_ready_due_candidate_pages.sql')
-    Write-Host 'Applying 039_hub_retire_task_operations_index.sql...'
-    Invoke-Compose -ComposeArgs @('exec', '-T', 'postgres', 'psql', '-U', $PgUser,
-        '-d', $PgDatabase, '-v', 'ON_ERROR_STOP=1', '-f', '/migrations/039_hub_retire_task_operations_index.sql')
-    foreach ($migration in @(
-        '040_hub_remove_exact_task_id_hints.sql',
-        '041_hub_processor_affinity.sql',
-        '042_hub_affinity_lease_fence.sql',
-        '043_hub_extended_affinity.sql'
-    )) {
-        Write-Host "Applying $migration..."
-        Invoke-Compose -ComposeArgs @('exec', '-T', 'postgres', 'psql', '-U', $PgUser,
-            '-d', $PgDatabase, '-v', 'ON_ERROR_STOP=1', '-f', "/migrations/$migration")
-    }
+    Write-Host 'Applying scaling SQL baseline through golang-migrate...'
+    Invoke-Compose -ComposeArgs @('run', '--rm', 'migrate')
+}
+
+function Undo-ScalingSchema {
+    $databaseUrl = "postgres://${PgUser}:${PgPassword}@postgres:5432/${PgDatabase}?sslmode=disable"
+    Invoke-Compose -ComposeArgs @('run', '--rm', 'migrate', '-path=/migrations', "-database=$databaseUrl", 'down', '1')
 }
 
 function Install-Monitor {
@@ -314,7 +262,8 @@ Workflow Core Monitor — PowerShell 7+ (Windows, macOS, Linux)
   pwsh ./scripts/dev.ps1 check       Type-check Next.js
   pwsh ./scripts/dev.ps1 db-up       Start PostgreSQL 17
   pwsh ./scripts/dev.ps1 db-ef       Apply EF migrations
-  pwsh ./scripts/dev.ps1 db-schema   Apply EF + current SQL migrations; 028 remains historical and is not installed
+  pwsh ./scripts/dev.ps1 db-schema   Apply EF + golden scaling SQL baseline
+  pwsh ./scripts/dev.ps1 db-undo     Undo the scaling SQL baseline (drops wfc_scale)
   pwsh ./scripts/dev.ps1 db-down     Stop PostgreSQL (keep data)
   pwsh ./scripts/dev.ps1 db-logs     Tail PostgreSQL logs
   pwsh ./scripts/dev.ps1 db-reset -ConfirmReset    DELETE local DB volume
@@ -333,6 +282,7 @@ try {
         'db-up'       { Start-Database }
         'db-ef'       { Apply-EfMigrations }
         'db-schema'   { Apply-DatabaseSchema }
+        'db-undo'     { Undo-ScalingSchema }
         'install'     { Install-Monitor }
         'bootstrap'   { Invoke-Bootstrap }
         'setup'       { Invoke-Bootstrap }

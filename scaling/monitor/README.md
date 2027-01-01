@@ -41,9 +41,8 @@ project does not include its paid source code.
 
 ## Prerequisites
 
-- PostgreSQL with the upstream Workflow Core EF schema and
-  `scaling/sql/002_distributed_runtime.sql` through
-  `scaling/sql/005_execution_history.sql` applied in order
+- PostgreSQL with the upstream Workflow Core EF schema and the scaling schema
+  applied by the `golang-migrate` service
 - .NET SDK 10 for `scaling/monitor/api`
 - Node.js 22+ and Corepack (install Corepack separately if your Node distribution omits it)
 - PowerShell 7+ (`pwsh`) on Windows, macOS or Linux
@@ -65,7 +64,7 @@ Use the PowerShell runner for these tasks:
 
 
 ```bash
-pwsh -NoProfile -File ./scripts/dev.ps1 bootstrap   # PostgreSQL 17 + EF migrations + SQL 002–005 + pnpm packages
+pwsh -NoProfile -File ./scripts/dev.ps1 bootstrap   # PostgreSQL 17 + EF and golden schema migrations + pnpm packages
 pwsh -NoProfile -File ./scripts/dev.ps1 dev         # API on 127.0.0.1:5000, dashboard on 127.0.0.1:3000
 # In another terminal, optionally create example executions:
 pwsh -NoProfile -File ./scripts/dev.ps1 seed
@@ -333,7 +332,7 @@ See ../observability/README.md for Docker Compose and k6 usage.
 The monitor now opens at \`/operations\` and has Overview, Activities,
 Partitions, Hub & scheduler, Concurrency, Workers and History pages.
 
-Apply migrations through \`011_hub_monitor_sample.sql\` and configure the
+Apply the scaling baseline and configure the
 monitor server with \`WORKFLOW_HUB_URL\` (Hub base URL) and
 \`WORKFLOW_HUB_TOKEN\` (equal to the Hub server's \`WFC_HUB_AUTH_TOKEN\`).
 Run the independent Hub Host with its PostgreSQL connection. The browser

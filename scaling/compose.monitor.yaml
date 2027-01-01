@@ -19,5 +19,17 @@ services:
       timeout: 3s
       retries: 30
       start_period: 5s
+  migrate:
+    image: migrate/migrate:v4.20.1
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./sql:/migrations:ro
+    command:
+      - -path=/migrations
+      - -database=postgres://${PG_USER:-workflow}:${PG_PASSWORD:-workflow_dev_only}@postgres:5432/${PG_DATABASE:-workflow}?sslmode=disable
+      - up
+    restart: "no"
 volumes:
   monitor_postgres_data:

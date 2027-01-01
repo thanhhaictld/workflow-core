@@ -61,9 +61,9 @@ durably for disconnected listeners.
 
 ## 3. Concrete implementation
 
-### SQL migration 014
+### Schema baseline
 
-`scaling/sql/014_hub_work_ready_notifications.sql` defines a trigger on
+The scaling baseline defines a trigger on
 `wfc_scale.hub_task`:
 
 | State transition | Notification rule | Explanation |
@@ -160,8 +160,7 @@ connection string for this listener only. It does not change the task pool.
 
 1. Verify `WFC_PG` points to the actual PostgreSQL server/session pool and
    `WFC_HUB_DB_POOL` leaves space for the extra listener sessions.
-2. Apply SQL migrations through `014_hub_work_ready_notifications.sql`.
-   The migration is re-runnable and does not rewrite existing tasks.
+2. Apply the scaling golden schema with the migration service.
 3. Deploy Hub pods gradually. Existing workers and SSE clients need no
    coordinated upgrade.
 4. Check Hub logs for `PostgreSQL work-ready notification listener connected`.

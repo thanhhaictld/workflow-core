@@ -127,12 +127,10 @@ Cancellation cannot undo an external effect that already happened.
 
 ## Deploy without changing existing runs
 
-Apply migrations in order through `035_hub_ready_notifications.sql`, matching
-the current Compose and development scripts, which skip retired index-only
-migrations 023 and 025–027. Run 031 with autocommit, outside a transaction block;
-see [task index cleanup](current-runtime.md#task-index-cleanup). Migration 012 adds
-native state, inbox/subscription/event tables, dispatch identities, and history
-fields. It preserves existing rows and the inline and remote sequential modes.
+Fresh development databases use the `golang-migrate` service and the consolidated
+`scaling/sql/001_initial_schema.up.sql` baseline. The baseline includes native
+state, inbox/subscription/event tables, dispatch identities, history fields,
+and retained indexes. It preserves inline and remote sequential modes.
 Enable `WFC_HUB_PUSH_ENABLED=true` on the Hub and native hosts. Configure matching and reachable owner URLs as described in [current runtime](current-runtime.md#standard-development-deployment).
 Older Gateway binaries do not understand native task completion and inbox delivery.
 

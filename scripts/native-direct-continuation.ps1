@@ -48,51 +48,10 @@ try {
         throw "Unexpected PostgreSQL port mapping: $mapping"
     }
     $port = [int]$Matches[1]
-    # Use the exact CI migration order; copy original SQL without recoding.
-    $migrations = @(
-        '002_distributed_runtime.sql',
-        '003_signal_delivery.sql',
-        '004_request_dedupe.sql',
-        '005_execution_history.sql',
-        '006_definition_versions.sql',
-        '007_hub_gateway.sql',
-        '008_hub_workflows.sql',
-        '009_hub_task_attempts.sql',
-        '010_hub_remote_scheduler.sql',
-        '011_hub_monitor_sample.sql',
-        '012_hub_native_runtime.sql',
-        '013_activity_policy_revision.sql',
-        '014_hub_work_ready_notifications.sql',
-        '015_explicit_activity_ordering.sql',
-        '016_hub_matching_ownership.sql',
-        '017_hub_matching_capability_hints.sql',
-        '018_hub_matching_partition_ownership.sql',
-        '019_hub_matching_partition_hints.sql',
-        '020_hub_reconciliation_indexes.sql',
-        '021_hub_active_task_indexes.sql',
-        '022_hub_claim_index_selectivity.sql',
-        '024_hub_native_reconcile_tasks.sql',
-        '028_hub_claim_shard4_ready.sql',
-        '029_hub_partition_candidate_indexes.sql',
-        '030_hub_notification_outbox.sql',
-        '031_hub_retire_compatibility_claim_indexes.sql',
-        '032_hub_candidate_task_id_hints.sql',
-        '033_hub_business_compatibility.sql',
-        '034_hub_task_admission.sql',
-        '035_hub_ready_notifications.sql',
-        '036_hub_lightweight_shard_signals.sql',
-        '037_hub_bound_expired_candidate_pages.sql',
-        '038_hub_bound_ready_due_candidate_pages.sql',
-        '039_hub_retire_task_operations_index.sql',
-        '040_hub_remove_exact_task_id_hints.sql',
-        '041_hub_processor_affinity.sql',
-        '042_hub_affinity_lease_fence.sql',
-        '043_hub_extended_affinity.sql'
-    )
-    Invoke-Checked docker @('cp',(Join-Path $root 'scaling/sql'),($container + ':/tmp/wfc-sql'))
-    $psql = @('exec',$container,'psql','-U','workflow','-d','workflow','-v','ON_ERROR_STOP=1')
-    foreach ($migration in $migrations) { $psql += @('-f',"/tmp/wfc-sql/$migration") }
-    Invoke-Checked docker $psql
+    $sqlPath = (Resolve-Path (Join-Path $root 'scaling/sql')).Path
+    $migrationUrl = "postgres://workflow:workflow_dev_only@localhost:5432/workflow?sslmode=disable"
+    Invoke-Checked docker @('run','--rm','--network',('container:' + $container),'-v',($sqlPath + ':/migrations:ro'),
+        'migrate/migrate:v4.20.1','-path=/migrations',('-database=' + $migrationUrl),'up')
 
     $env:WFC_TEST_PG = "Host=127.0.0.1;Port=$port;Database=workflow;Username=workflow;Password=workflow_dev_only"
     $env:BENCH_COUNT = "$Count"

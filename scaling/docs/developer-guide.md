@@ -28,7 +28,7 @@ Read this guide in order once, then use the [change map](#day-2--make-a-safe-cha
 | [WorkflowCore.Hub.Client](../src/WorkflowCore.Hub.Client/) | Hub REST client |
 | [WorkflowCore.Hub.Management](../src/WorkflowCore.Hub.Management/) | Definition catalog and monitoring read models |
 | [WorkflowCore.Hub.Telemetry](../src/WorkflowCore.Hub.Telemetry/) | OpenTelemetry integration |
-| [sql/](../sql/) | Ordered PostgreSQL migrations |
+| [sql/](../sql/) | golang-migrate golden schema and down migration |
 | [tests/](../tests/WorkflowCore.Scaling.PostgreSQL.Tests/) | Distributed runtime, integration and correctness tests |
 | [observability/](../observability/) | Compose, dashboards and local dependencies |
 | [monitor/](../monitor/) | Workflow monitoring UI |
@@ -54,7 +54,7 @@ flowchart LR
 
 ### 2. Workflow data structures
 
-Start with [HubNativeContracts.cs](../src/WorkflowCore.Hub/HubNativeContracts.cs), [HubTaskStore.cs](../src/WorkflowCore.Hub/HubTaskStore.cs), [007](../sql/007_hub_gateway.sql), [008](../sql/008_hub_workflows.sql), [009](../sql/009_hub_task_attempts.sql) and [012](../sql/012_hub_native_runtime.sql).
+Start with [HubNativeContracts.cs](../src/WorkflowCore.Hub/HubNativeContracts.cs), [HubTaskStore.cs](../src/WorkflowCore.Hub/HubTaskStore.cs) and the [golden schema](../sql/001_initial_schema.up.sql).
 
 | Concept | Meaning / durable representation |
 | --- | --- |
@@ -128,7 +128,7 @@ The candidate reader and registry separate discovery from worker demand.
 3. [HubCandidateAcquisition](../src/WorkflowCore.Hub.Gateway/HubCandidateAcquisition.cs) connects worker demand to the registry and drives claim admission. Each candidate-credit reservation is advisory until PostgreSQL commits.
 4. A processor advertises task type/version or workflow definition/version capability plus available capacity. Match compatible work and credits without consuming the same local credit twice. A candidate observed earlier may be stale by claim time.
 
-Readiness signaling: the [notification listener](../src/WorkflowCore.Hub.Gateway/PostgresHubNotificationListener.cs) and [dispatcher](../src/WorkflowCore.Hub.Gateway/PostgresHubNotificationDispatcher.cs) provide wakeups. Migrations [036](../sql/036_hub_lightweight_shard_signals.sql) and [040](../sql/040_hub_remove_exact_task_id_hints.sql) establish bounded shard signals and remove the experimental row-level exact-ID producer. The explicit legacy outbox path is retained. Do not treat an old exact-ID feature flag or helper method as proof that this producer still runs. Indexed reconciliation remains necessary after missed signals, due-time passage and owner takeover.
+Readiness signaling: the [notification listener](../src/WorkflowCore.Hub.Gateway/PostgresHubNotificationListener.cs) and [dispatcher](../src/WorkflowCore.Hub.Gateway/PostgresHubNotificationDispatcher.cs) provide wakeups. The golden baseline includes bounded shard signals and excludes the retired row-level exact-ID producer. The explicit legacy outbox path is retained. Do not treat an old exact-ID feature flag or helper method as proof that this producer still runs. Indexed reconciliation remains necessary after missed signals, due-time passage and owner takeover.
 
 Matching prioritizes eligible candidates within available observations. Sequence ordering is not a universal strict FIFO or external completion guarantee. Capability filtering is repeated at admission. Do not add a matching-only filter for a correctness-critical rule.
 
@@ -163,7 +163,7 @@ Start with [HubTaskStore](../src/WorkflowCore.Hub/HubTaskStore.cs): ClaimAsync, 
 
 The claim gate bounds database admission concurrency separately from worker slots and candidate buffer limits. AdmissionDeferred is a backpressure outcome, not proof that the queue is empty. Handle Leased, Unavailable, AdmissionDeferred, OwnerLost and CommitOutcomeUnknown distinctly. A tentative lease must not be delivered before a durable lookup confirms it.
 
-Migration [034](../sql/034_hub_task_admission.sql) defines the admission descriptor: 0 unknown/compatibility, 1 proven unconstrained, even values permit flags. It explicitly cuts over new writers away from business-key concurrency policies; residual constraints must not be bypassed by a cached unconstrained descriptor. Do not implement new resource/FIFO features by relying on old registration examples. Migration 034 is forward-incompatible for permit-sensitive legacy work; follow its drain/reset warning before upgrading such deployments.
+The golden schema defines the admission descriptor: 0 unknown/compatibility, 1 proven unconstrained, even values permit flags. It explicitly cuts over new writers away from business-key concurrency policies; residual constraints must not be bypassed by a cached unconstrained descriptor. Do not implement new resource/FIFO features by relying on old registration examples.
 
 Tests: [HubCandidateAdmissionTests](../tests/WorkflowCore.Scaling.PostgreSQL.Tests/HubCandidateAdmissionTests.cs), [HubClaimCandidateTests](../tests/WorkflowCore.Scaling.PostgreSQL.Tests/HubClaimCandidateTests.cs), [HubCandidateConcurrentAdmissionTests](../tests/WorkflowCore.Scaling.PostgreSQL.Tests/HubCandidateConcurrentAdmissionTests.cs), [HubUnconstrainedBatchClaimTests](../tests/WorkflowCore.Scaling.PostgreSQL.Tests/HubUnconstrainedBatchClaimTests.cs), [HubCandidateBackpressureTests](../tests/WorkflowCore.Scaling.PostgreSQL.Tests/HubCandidateBackpressureTests.cs).
 
@@ -230,7 +230,7 @@ make obs-test-light
 
 The standard ups-16 preset starts 16 processors and the configured two-Hub development topology; obs-test-light submits 100 workflows with 10 VUs. For a smaller setup, ups-4 exists but does not inherit the same GOLDEN_TARGETS Makefile export block. Do not compare results from the two targets without inspecting resolved configuration. See [Makefile](../../Makefile) and [local operations](../observability/README.md).
 
-Use make obs-config to inspect resolved configuration locally (do not share secrets). Compose applies migrations through 040 at the reviewed baseline, skipping retired migrations as configured. For an existing database, follow the migration order, including the autocommit requirement for 031; do not apply a random subset from older documents.
+Use make obs-config to inspect resolved configuration locally (do not share secrets). Compose runs `golang-migrate` before the Hub and applies the single golden schema. The paired down migration is available for local development; databases created with the old numbered scripts are outside this fresh-install path.
 
 Open the monitoring UI using the local operations guide. Pick a sample workflow ID and trace its definition/version, native workflow task, execution pointer, activity task, attempts, inbox consumption and terminal result. Use Grafana to check backlog, admission latency, execution latency and throughput. Record the workload and configuration with results.
 

@@ -34,10 +34,8 @@ source/test coverage, and remaining limits.
 
 ## SQL and benchmark files
 
-- `scaling/sql/002_distributed_runtime.sql`: `work_item`,
-  `workflow_gate`, `signal_event`, indexes.
-- `scaling/sql/003_signal_delivery.sql`: per-subscription delivery marker.
-- `scaling/sql/004_request_dedupe.sql`: idempotent request creation keys.
+- `scaling/sql/001_initial_schema.up.sql`: canonical `wfc_scale` schema for
+  distributed execution and the Hub. `001_initial_schema.down.sql` removes it.
 - `scaling/benchmarks/k6-start-workflows.js`: offered API requests/sec
   benchmark, **not** completion throughput.
 

@@ -50,7 +50,7 @@ registration; the coordinated flag authorizes the documented shared impact. This
 
 ## Deployment
 
-1. Apply `scaling/sql/013_activity_policy_revision.sql` to the existing PostgreSQL database (Compose migration handles this). Do not delete the database volume.
+1. Use the scaling golden schema for fresh development databases. Existing databases created with the numbered migration history are outside the new install path.
 2. Deploy Hub and provisioner binaries together before applying updates.
 3. Verify registration endpoints with an authenticated request.
 4. Read the current revision, update capacities, then read it again. A stale attempt must receive HTTP 409.
