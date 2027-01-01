@@ -54,13 +54,13 @@ has been reserved. No workflow execution logic moves into the matcher.
 | Source | Current behavior | Planned change |
 | --- | --- | --- |
 | [HubTaskStore.cs](../../src/runtime/WorkflowCore.Hub/HubTaskStore.cs) | `ClaimAsync` discovers candidates, then locks and validates selected IDs; an independent batch path handles unconstrained tasks | Separate paginated discovery from reusable admission; add claim-by-ID and atomic batch-by-ID entry points |
-| [HubTaskMatcher.cs](../../src/runtime/WorkflowCore.Hub.Gateway/HubTaskMatcher.cs) | Holds long-poll demand and invokes SQL claims | Delegate opted-in partition demand to the shared candidate matcher |
-| [HubEventGatedClaimDispatcher.cs](../../src/runtime/WorkflowCore.Hub.Gateway/HubEventGatedClaimDispatcher.cs) | Coalesces capability hints and serializes claim drains | Retain as rollback; avoid a second independent discovery loop for enabled partitions |
-| [HubPushSessions.cs](../../src/runtime/WorkflowCore.Hub.Gateway/HubPushSessions.cs) | Owns credits and its own event-gated dispatcher, which still invokes broad `ClaimAsync` | Keep session accounting; replace its private acquisition dispatcher with the shared matching service |
+| [HubTaskMatcher.cs](../../src/runtime/WorkflowCore.Hub.Gateway/Matching/HubTaskMatcher.cs) | Holds long-poll demand and invokes SQL claims | Delegate opted-in partition demand to the shared candidate matcher |
+| [HubEventGatedClaimDispatcher.cs](../../src/runtime/WorkflowCore.Hub.Gateway/Matching/HubEventGatedClaimDispatcher.cs) | Coalesces capability hints and serializes claim drains | Retain as rollback; avoid a second independent discovery loop for enabled partitions |
+| [HubPushSessions.cs](../../src/runtime/WorkflowCore.Hub.Gateway/Workers/HubPushSessions.cs) | Owns credits and its own event-gated dispatcher, which still invokes broad `ClaimAsync` | Keep session accounting; replace its private acquisition dispatcher with the shared matching service |
 | [HubSseTaskDistributor.cs](../../src/runtime/WorkflowCore.Hub.Gateway/HubSseTaskDistributor.cs) | Older SSE task transport delegates acquisition through `HubTaskMatcher` | Reuse matching through that delegation; preserve credit dispositions and delivery contracts |
-| [HubMatchingOwnership.cs](../../src/runtime/WorkflowCore.Hub.Gateway/HubMatchingOwnership.cs) | Acquires and renews partition-owner generations | Publish lifecycle changes to start/stop generation-specific readers and matchers |
-| [PostgresHubNotificationListener.cs](../../src/runtime/WorkflowCore.Hub.Gateway/PostgresHubNotificationListener.cs) | Coalesces committed advisory notifications | Wake discovery/reconsideration rather than start a SQL query for each worker or notification |
-| [HubReadinessBroadcaster.cs](../../src/runtime/WorkflowCore.Hub.Gateway/HubReadinessBroadcaster.cs) | Periodically recovers readiness hints | Coordinate recovery with candidate readers and retain only required legacy sweeps |
+| [HubMatchingOwnership.cs](../../src/runtime/WorkflowCore.Hub.Gateway/Matching/HubMatchingOwnership.cs) | Acquires and renews partition-owner generations | Publish lifecycle changes to start/stop generation-specific readers and matchers |
+| [PostgresHubNotificationListener.cs](../../src/runtime/WorkflowCore.Hub.Gateway/Readiness/PostgresHubNotificationListener.cs) | Coalesces committed advisory notifications | Wake discovery/reconsideration rather than start a SQL query for each worker or notification |
+| [HubReadinessBroadcaster.cs](../../src/runtime/WorkflowCore.Hub.Gateway/Readiness/HubReadinessBroadcaster.cs) | Periodically recovers readiness hints | Coordinate recovery with candidate readers and retain only required legacy sweeps |
 
 Do not introduce an additional authoritative task queue or a durable row for
 every worker credit. Existing direct adaptive pull remains available unchanged.

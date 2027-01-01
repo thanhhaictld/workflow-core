@@ -139,7 +139,7 @@ internal sealed class HubConnectivityRouter(HubMatchingOwnership ownership,HubMu
         var id=Guid.Parse(frame.ResourceId);
         if(request.DirectContinuation is not null&&Environment.GetEnvironmentVariable("WFC_HUB_DIRECT_TEST_FAULT_WINDOW")=="hub-before-ack")
             Console.WriteLine($"GRPC_FAULT_COMPLETION {id:D} {request.DirectContinuation.ReservationId:D}");
-        var result=await HubGatewayEndpoints.CompleteTaskAsync(id,request,Get<HubTaskStore>(),Get<HubWorkflowStore>(),
+        var result=await HubTaskEndpoints.CompleteTaskAsync(id,request,Get<HubTaskStore>(),Get<HubWorkflowStore>(),
             Get<HubRemoteWorkflowStore>(),Get<HubNativeWorkflowStore>(),Get<HubReadinessBroadcaster>(),Get<HubCandidateAcquisition>(),push,ct);
         return WorkerWire.Pack("reply",(result as IValueHttpResult)?.Value,frame.Correlation,
             status:(result as IStatusCodeHttpResult)?.StatusCode??200);

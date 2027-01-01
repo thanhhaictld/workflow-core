@@ -72,7 +72,7 @@ Track `workflow_hub_candidate_signal_bucket_queries`, `workflow_hub_candidate_si
 
 ## Related code
 
-- `src/runtime/WorkflowCore.Hub.Gateway/PostgresHubNotificationListener.cs`
-- `src/runtime/WorkflowCore.Hub.Gateway/HubReadinessBroadcaster.cs`
-- `src/runtime/WorkflowCore.Hub.Gateway/HubCandidateAcquisition.cs`
+- `src/runtime/WorkflowCore.Hub.Gateway/Readiness/PostgresHubNotificationListener.cs`
+- `src/runtime/WorkflowCore.Hub.Gateway/Readiness/HubReadinessBroadcaster.cs`
+- `src/runtime/WorkflowCore.Hub.Gateway/Matching/HubCandidateAcquisition.cs`
 - `src/runtime/WorkflowCore.Hub/HubPartitionCandidateRegistry.cs`

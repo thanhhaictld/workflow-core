@@ -56,7 +56,7 @@ or replace a database lease epoch. An SSE message is a delivery channel, not a
 queue. A worker may execute only an assignment containing a current committed
 task lease addressed to its worker identity.
 
-This is an extension of the existing [event-gated claim dispatcher](../../src/runtime/WorkflowCore.Hub.Gateway/HubEventGatedClaimDispatcher.cs),
+This is an extension of the existing [event-gated claim dispatcher](../../src/runtime/WorkflowCore.Hub.Gateway/Matching/HubEventGatedClaimDispatcher.cs),
 which already holds demand in memory and coalesces readiness notifications.
 It changes the transport from an HTTP long-poll response to a worker SSE stream.
 It does **not** remove SQL for successful claims, heartbeats or completions.
@@ -89,7 +89,7 @@ long-poll response carries the lease. PostgreSQL `LISTEN/NOTIFY` and periodic
 scans recover missed hints. Matching ownership is separately leased and fenced
 in PostgreSQL. See the [current runtime guide](current-runtime.md),
 [worker loop](../../sdk/dotnet/src/WorkflowCore.RemoteExecution/HubRuntimeWorkers.cs) and
-[matching ownership](../../src/runtime/WorkflowCore.Hub.Gateway/HubMatchingOwnership.cs).
+[matching ownership](../../src/runtime/WorkflowCore.Hub.Gateway/Matching/HubMatchingOwnership.cs).
 
 The event-gated experiment was motivated by high empty-call counts. Later
 profiling found task queue and policy/resource SQL could dominate matching

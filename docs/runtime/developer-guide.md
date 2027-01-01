@@ -33,6 +33,19 @@ Read this guide in order once, then use the [change map](#day-2--make-a-safe-cha
 | [observability/](../../deploy/observability/) | Compose, dashboards and local dependencies |
 | [monitor/](../../monitor/) | Workflow monitoring UI |
 
+Start at [HubGatewayEndpoints.cs](../../src/runtime/WorkflowCore.Hub.Gateway/HubGatewayEndpoints.cs) for service registration and the shared HTTP route group. Each gateway feature owns its route mappings and supporting code.
+
+| Gateway feature | Responsibility |
+| --- | --- |
+| [Registrations](../../src/runtime/WorkflowCore.Hub.Gateway/Registrations/) | Workflow definition and activity registration |
+| [Workflows](../../src/runtime/WorkflowCore.Hub.Gateway/Workflows/) | Workflow lifecycle, runtime state, and history |
+| [Tasks](../../src/runtime/WorkflowCore.Hub.Gateway/Tasks/) | Enqueue, heartbeat, completion, and failure |
+| [Workers](../../src/runtime/WorkflowCore.Hub.Gateway/Workers/) | Worker claims, SSE and gRPC transports, and session diagnostics |
+| [Matching](../../src/runtime/WorkflowCore.Hub.Gateway/Matching/) | Matching ownership, candidate acquisition, and claim dispatch |
+| [Connectivity](../../src/runtime/WorkflowCore.Hub.Gateway/Connectivity/) | Routing and gRPC calls between Hub peers |
+| [Readiness](../../src/runtime/WorkflowCore.Hub.Gateway/Readiness/) | Worker wakeups and PostgreSQL notifications |
+| [Operations](../../src/runtime/WorkflowCore.Hub.Gateway/Operations/) | Operational diagnostics and metric sampling |
+
 The old direct-database [DistributedWorkPump](../../src/runtime/WorkflowCore.Scaling.PostgreSQL/DistributedWorkPump.cs) is a different runtime. Do not use it to explain the native Hub assignment flow or run it against the same state.
 
 ```mermaid
@@ -113,7 +126,7 @@ Review question: If no processor is online when a timer fires, where does the wo
 
 [HubPartitionRouter.ForWorkflow](../../src/runtime/WorkflowCore.Hub/HubTaskRoute.cs) deterministically maps a workflow ID to a persisted task partition. The matching shard is a separate grouping of task partitions (partition_id modulo matching partition count). Candidate topology requires a count dividing 64. Changing matching shard count is not equivalent to rehashing durable workflow partitions.
 
-[HubMatchingOwnership](../../src/runtime/WorkflowCore.Hub.Gateway/HubMatchingOwnership.cs) and [HubMatchingPartitionLeaseStore](../../src/runtime/WorkflowCore.Hub/HubMatchingPartitionLeaseStore.cs) coordinate the current matching owner and its epoch. A new generation must rebuild advisory candidates; an old generation must not admit new work.
+[HubMatchingOwnership](../../src/runtime/WorkflowCore.Hub.Gateway/Matching/HubMatchingOwnership.cs) and [HubMatchingPartitionLeaseStore](../../src/runtime/WorkflowCore.Hub/HubMatchingPartitionLeaseStore.cs) coordinate the current matching owner and its epoch. A new generation must rebuild advisory candidates; an old generation must not admit new work.
 
 Matching ownership is not execution ownership. One matching partition can have multiple concurrent task leases on different processors. A matching owner failover does not itself transfer or invalidate every already-committed task lease. Region/node affinity is not implied by this routing mechanism.
 
@@ -125,10 +138,10 @@ The candidate reader and registry separate discovery from worker demand.
 
 1. [HubCandidateReader](../../src/runtime/WorkflowCore.Hub/HubCandidateReader.cs) reads bounded indexed pages (Ready, ReadyDue, Expired), including identity, routing, epoch and workflow metadata. It captures a horizon and uses cursors, rather than loading an unbounded queue.
 2. [HubPartitionCandidateRegistry](../../src/runtime/WorkflowCore.Hub/HubPartitionCandidateRegistry.cs) maintains bounded generation-scoped entries, credits, reservations, recovery and uncertainty bookkeeping.
-3. [HubCandidateAcquisition](../../src/runtime/WorkflowCore.Hub.Gateway/HubCandidateAcquisition.cs) connects worker demand to the registry and drives claim admission. Each candidate-credit reservation is advisory until PostgreSQL commits.
+3. [HubCandidateAcquisition](../../src/runtime/WorkflowCore.Hub.Gateway/Matching/HubCandidateAcquisition.cs) connects worker demand to the registry and drives claim admission. Each candidate-credit reservation is advisory until PostgreSQL commits.
 4. A processor advertises task type/version or workflow definition/version capability plus available capacity. Match compatible work and credits without consuming the same local credit twice. A candidate observed earlier may be stale by claim time.
 
-Readiness signaling: the [notification listener](../../src/runtime/WorkflowCore.Hub.Gateway/PostgresHubNotificationListener.cs) and [dispatcher](../../src/runtime/WorkflowCore.Hub.Gateway/PostgresHubNotificationDispatcher.cs) provide wakeups. The golden baseline includes bounded shard signals and excludes the retired row-level exact-ID producer. The explicit legacy outbox path is retained. Do not treat an old exact-ID feature flag or helper method as proof that this producer still runs. Indexed reconciliation remains necessary after missed signals, due-time passage and owner takeover.
+Readiness signaling: the [notification listener](../../src/runtime/WorkflowCore.Hub.Gateway/Readiness/PostgresHubNotificationListener.cs) and [dispatcher](../../src/runtime/WorkflowCore.Hub.Gateway/Readiness/PostgresHubNotificationDispatcher.cs) provide wakeups. The golden baseline includes bounded shard signals and excludes the retired row-level exact-ID producer. The explicit legacy outbox path is retained. Do not treat an old exact-ID feature flag or helper method as proof that this producer still runs. Indexed reconciliation remains necessary after missed signals, due-time passage and owner takeover.
 
 Matching prioritizes eligible candidates within available observations. Sequence ordering is not a universal strict FIFO or external completion guarantee. Capability filtering is repeated at admission. Do not add a matching-only filter for a correctness-critical rule.
 
@@ -169,7 +182,7 @@ Tests: [HubCandidateAdmissionTests](../../tests/runtime/WorkflowCore.Scaling.Pos
 
 ### 7. Processor connectivity, capacity and execution
 
-Read [HubMultiplexedPushEndpoints](../../src/runtime/WorkflowCore.Hub.Gateway/HubMultiplexedPushEndpoints.cs), [HubMultiplexedPush](../../src/runtime/WorkflowCore.Hub.Gateway/HubMultiplexedPush.cs), [HubPushProcessor](../../sdk/dotnet/src/WorkflowCore.RemoteExecution/HubPushProcessor.cs), [HubRuntimeWorkers](../../sdk/dotnet/src/WorkflowCore.RemoteExecution/HubRuntimeWorkers.cs) and [HubNativeExecutor](../../sdk/dotnet/src/WorkflowCore.RemoteExecution/HubNativeExecutor.cs).
+Read [HubMultiplexedPushEndpoints](../../src/runtime/WorkflowCore.Hub.Gateway/Workers/HubMultiplexedPushEndpoints.cs), [HubMultiplexedPush](../../src/runtime/WorkflowCore.Hub.Gateway/Workers/HubMultiplexedPush.cs), [HubPushProcessor](../../sdk/dotnet/src/WorkflowCore.RemoteExecution/HubPushProcessor.cs), [HubRuntimeWorkers](../../sdk/dotnet/src/WorkflowCore.RemoteExecution/HubRuntimeWorkers.cs) and [HubNativeExecutor](../../sdk/dotnet/src/WorkflowCore.RemoteExecution/HubNativeExecutor.cs).
 
 The selected master path uses multiplexed SSE for assignments per reachable owner, with HTTP operations for session/grant control, heartbeat and results. Owner discovery and trusted addresses restrict direct transport targets. Workflow slots and activity slots are independent; a waiting workflow is not a permanently occupied processor slot. Grants reserve capacity across shards and uncertain outcomes must remain accounted for. A restart creates a fresh processor incarnation, not a continuation of old in-memory grants.
 
@@ -197,7 +210,7 @@ sequenceDiagram
     Note over P,D: Next native decision consumes inbox
 ```
 
-[HubGatewayEndpoints](../../src/runtime/WorkflowCore.Hub.Gateway/HubGatewayEndpoints.cs) routes completion by task kind. HubNativeWorkflowStore.CommitWithRoutingAsync validates the native workflow commit. CompleteActivityAsync / CompleteActivitiesBatchAsync persist native results and wake work; activity completion need not advance the workflow snapshot revision. Preserve the atomic boundary between inbox, wakeup and acknowledgement.
+[HubTaskEndpoints](../../src/runtime/WorkflowCore.Hub.Gateway/Tasks/HubTaskEndpoints.cs) routes completion by task kind. HubNativeWorkflowStore.CommitWithRoutingAsync validates the native workflow commit. CompleteActivityAsync / CompleteActivitiesBatchAsync persist native results and wake work; activity completion need not advance the workflow snapshot revision. Preserve the atomic boundary between inbox, wakeup and acknowledgement.
 
 For durable recovery, compare these identities: matching owner epoch (admission authority), task epoch (execution authority), workflow revision (state update authority). Never substitute one for another. On lost commit acknowledgement, reconcile or retry the same frozen request; do not run a successful handler again merely because its result response was lost.
 

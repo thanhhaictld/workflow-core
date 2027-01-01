@@ -400,7 +400,7 @@ background consumers against the same workflow state.
 
 For implementation details see [native workflow contracts](hub-native-fluent-runtime.md),
 [task store](../../src/runtime/WorkflowCore.Hub/HubTaskStore.cs),
-[matcher](../../src/runtime/WorkflowCore.Hub.Gateway/HubCandidateAcquisition.cs),
-[multiplexed push](../../src/runtime/WorkflowCore.Hub.Gateway/HubMultiplexedPush.cs),
+[matcher](../../src/runtime/WorkflowCore.Hub.Gateway/Matching/HubCandidateAcquisition.cs),
+[multiplexed push](../../src/runtime/WorkflowCore.Hub.Gateway/Workers/HubMultiplexedPush.cs),
 [processor credits](../../sdk/dotnet/src/WorkflowCore.RemoteExecution/HubPushProcessor.cs)
 and the [documentation index](README.md).

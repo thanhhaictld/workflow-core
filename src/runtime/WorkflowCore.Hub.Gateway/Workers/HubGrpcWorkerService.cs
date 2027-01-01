@@ -186,12 +186,12 @@ public sealed class HubGrpcWorkerService(IServiceProvider services) : WorkerTran
                 if(request.DirectContinuation is not null &&
                     Environment.GetEnvironmentVariable("WFC_HUB_DIRECT_TEST_FAULT_WINDOW")=="hub-before-ack")
                     Console.WriteLine($"GRPC_FAULT_COMPLETION {id:D} {request.DirectContinuation.ReservationId:D}");
-                result=await HubGatewayEndpoints.CompleteTaskAsync(id,request,
+                result=await HubTaskEndpoints.CompleteTaskAsync(id,request,
                     Get<HubTaskStore>(),Get<HubWorkflowStore>(),Get<HubRemoteWorkflowStore>(),native,
                     Get<HubReadinessBroadcaster>(),Get<HubCandidateAcquisition>(),Push,ct);
                 break;
             case "commit":
-                result=await HubGatewayEndpoints.CommitNativeAsync(id,WorkerWire.Read<HubNativeCommit>(frame),
+                result=await HubWorkflowEndpoints.CommitNativeAsync(id,WorkerWire.Read<HubNativeCommit>(frame),
                     native,Get<HubReadinessBroadcaster>(),Get<HubCandidateAcquisition>(),ct);
                 break;
             default: result=Results.BadRequest();break;
