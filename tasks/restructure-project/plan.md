@@ -15,7 +15,7 @@ Verification completed:
 - The PostgreSQL integration suite passed 335/335 against the isolated PostgreSQL stack after the moved golden-file path assertion was corrected.
 - `go test ./...` passed in `sdk/go` and `samples/offboarding/go`.
 - The monitor type check, topology tests (17/17) and production build passed.
-- All four standalone benchmark projects and the standalone WebApiSample built.
+- All three maintained standalone performance harnesses under `tools/perf/` and the standalone WebApiSample built. The one-off batch-admission prototype project was retired while its report and captured evidence were preserved.
 - Supported Compose overlay combinations and the monitor Compose file rendered successfully. An isolated PostgreSQL stack applied migrations and ran configured runtime tests.
 - `python scripts/check_docs_site.py` and `python -m mkdocs build --strict` passed. Runtime engineering notes remain in `docs/runtime/` for repository browsing and are excluded from the curated MkDocs site because they link directly to source files and archived experiment artifacts outside `docs/`.
 - Root and runtime solution project membership was consolidated, and `scripts/dev.ps1 help` plus `make help` passed.
@@ -26,6 +26,8 @@ Follow-up verification remains:
 - Go code generation was not rerun because `protoc` is unavailable and the Bash environment could not find Go. Existing generated bindings and portable fixture tests remain in place.
 - The complete mixed-language runtime walkthrough and production image builds were not run. The Go and .NET modules, samples, benchmark projects and Compose configurations were checked independently.
 - The local repository had no Go module tags or tracked external imports. External consumers are unknown and need migration notice before the first release using the new module path.
+
+The benchmark boundary was tightened after the initial move. `benchmarks/` now contains reports and captured evidence only. Maintained runners used by CI, Make, or current guides live in `tools/perf/`. One-off experiment harnesses and SQL prototypes were removed from the active tree; their original source remains reachable from baseline revision `ac7983251d0bfd7946ecab95677759351d4a7706`.
 
 ## Goal and scope
 
@@ -53,7 +55,8 @@ Paths are relative to the repository root. Apply the specific exceptions before 
 | `scaling/sample/offboarding/go/` | `samples/offboarding/go/` | Separate Go module |
 | `scaling/samples/multi-language/` | `samples/multi-language/` | Retain the mixed-worker walkthrough |
 | `scaling/tests/` | `tests/runtime/` | Keep the PostgreSQL suite intact |
-| `scaling/{monitor,benchmarks}/` | `monitor/`, `benchmarks/` | Include monitor API and standalone experiments |
+| `scaling/monitor/` | `monitor/` | Include the monitor API host |
+| `scaling/benchmarks/` | `benchmarks/reports/` | Keep reports and captured evidence; move only maintained reusable runners to `tools/perf/` and retire one-off harness source from the active tree |
 | `scaling/sql/` | `migrations/` | Preserve names, order and file bytes |
 | `scaling/observability/` | `deploy/observability/` | Move Compose overlays, dashboards and build context rules together |
 | `scaling/compose.monitor.yaml` | `deploy/compose.monitor.yaml` | Recalculate paths from the Compose base file |
@@ -69,44 +72,44 @@ Use one branch with the following reviewable commits. Update every affected cons
 
 ### 1. Establish the baseline and protect releases
 
-- [ ] Record the starting revision, working tree changes, solution membership, project references, package IDs produced by the current release workflow, and ordered migration filenames and hashes. Record existing failures separately.
+- [x] Record the starting revision, working tree changes, solution membership, project references, package IDs produced by the current release workflow, and ordered migration filenames and hashes. Record existing failures separately.
 - [ ] Run the verification matrix below against the original paths. Capture Compose project and volume names, service names, ports and effective mounts without recording secrets.
-- [ ] Change `.github/workflows/nuget-publish.yml` to pack only the previously published project set. Use a clean output directory, compare package IDs with the baseline and fail on additions or omissions before the push step. Perform a local pack dry run only.
-- [ ] Check Go release tags and known consumers. Plan the import change as breaking for any existing consumers. Document old and new imports, module tag prefix and release timing before publishing. A local replace directive cannot migrate external consumers.
+- [x] Change `.github/workflows/nuget-publish.yml` to pack only the previously published project set. Use a clean output directory, compare package IDs with the baseline and fail on additions or omissions before the push step. Perform a local pack dry run only.
+- [x] Check Go release tags and known consumers. Plan the import change as breaking for any existing consumers. Document old and new imports, module tag prefix and release timing before publishing. A local replace directive cannot migrate external consumers.
 
 **Exit** — package selection is independent of solution membership and the baseline is reproducible.
 
 ### 2. Move Core, its samples and tests
 
-- [ ] Move the explicitly listed Core directories, samples and test tree. Preserve the nested WebApiSample solution. Update both solution references where applicable, project references, linked files, package assets, `global.json`, test assets and working-directory assumptions.
-- [ ] Repair references from the PostgreSQL runtime and RemoteExecution to Core. Check Docker COPY directives, ignore rules, CI test paths and source links.
+- [x] Move the explicitly listed Core directories, samples and test tree. Preserve the nested WebApiSample solution. Update both solution references where applicable, project references, linked files, package assets, `global.json`, test assets and working-directory assumptions.
+- [x] Repair references from the PostgreSQL runtime and RemoteExecution to Core. Check Docker COPY directives, ignore rules, CI test paths and source links.
 
 **Exit** — build both solutions, run Core unit and configured provider tests, and verify the standalone sample resolves its references.
 
 ### 3. Move the runtime, protocol, SDKs and distributed samples together
 
-- [ ] Apply the runtime, protocol, SDK, sample and runtime test rows. Update solution entries, project references, fixture discovery, monitor API references and benchmark paths. Preserve the Gateway and RemoteExecution references to the relocated gRPC project.
+- [x] Apply the runtime, protocol, SDK, sample and runtime test rows. Update solution entries, project references, fixture discovery, monitor API references and benchmark paths. Preserve the Gateway and RemoteExecution references to the relocated gRPC project.
 - [ ] Update the .NET Protobuf include and Go generator include root. Keep the same schema and portable fixture. Regenerate with the pinned tools and review generated diffs for path-only changes.
-- [ ] Change the Go SDK module from `github.com/thanhhaictld/workflow-core/scaling/sdk/go` to `github.com/thanhhaictld/workflow-core/sdk/go`. Update imports, the sample module name, require and replace directives, Docker build steps and release docs. Verify the sample's relative replacement resolves to the relocated SDK.
-- [ ] Update scripts, Make targets, CI working directories and container build inputs for both languages. Check runtime tests for paths discovered by walking up to a solution or repository marker.
+- [x] Change the Go SDK module from `github.com/thanhhaictld/workflow-core/scaling/sdk/go` to `github.com/thanhhaictld/workflow-core/sdk/go`. Update imports, the sample module name, require and replace directives, Docker build steps and release docs. Verify the sample's relative replacement resolves to the relocated SDK.
+- [x] Update scripts, Make targets, CI working directories and container build inputs for both languages. Check runtime tests for paths discovered by walking up to a solution or repository marker.
 
 **Exit** — both solutions build, both Go modules pass tests independently, protocol checks pass in both languages, and the PostgreSQL suite runs against a configured schema.
 
 ### 4. Move operations, monitor, benchmarks and migrations
 
-- [ ] Move the remaining operational trees per the map. Update `scripts/dev.ps1`, benchmark launchers, Make includes, Compose overlays, Dockerfiles, ignore files, workflow triggers, caches and artifact paths.
-- [ ] Keep local secrets, certificates, build outputs and dependencies untracked. Document how to reuse existing ignored environment files at the new locations. Preserve existing Compose project and volume identities explicitly where defaults would change.
-- [ ] Verify all migration consumers, including schema provisioning, test fixtures and container mounts. Compare the full ordered manifest with step 1. Exercise provisioning on an isolated database and startup against an already provisioned schema. Never reset existing data.
-- [ ] Check all four standalone benchmark projects and their launcher paths. Preserve historical result files as recorded.
+- [x] Move the remaining operational trees per the map. Update `scripts/dev.ps1`, benchmark launchers, Make includes, Compose overlays, Dockerfiles, ignore files, workflow triggers, caches and artifact paths.
+- [x] Keep local secrets, certificates, build outputs and dependencies untracked. Document how to reuse existing ignored environment files at the new locations. Preserve existing Compose project and volume identities explicitly where defaults would change.
+- [x] Verify all migration consumers, including schema provisioning, test fixtures and container mounts. Compare the full ordered manifest with step 1. Exercise provisioning on an isolated database and startup against an already provisioned schema. Never reset existing data.
+- [x] Check the maintained standalone performance harnesses and their launcher paths under `tools/perf/`. Preserve historical result files as reports/evidence.
 
 **Exit** — Compose configurations resolve, images build, monitor checks pass, and the isolated smoke tests below succeed with the original service topology.
 
 ### 5. Consolidate the solution and finish the cutover
 
-- [ ] Create `WorkflowCore.slnx` from the union of both solution project lists with mapped paths. Preserve build configurations and solution items. Review `WorkflowCore.sln.DotSettings` for migration. Keep the standalone WebApiSample and four benchmark projects outside the root solution as today.
-- [ ] Compare project membership by mapped path, then retire the two old main solutions. Update root build commands, SDK setup in CI, package jobs, solution discovery and scripts. Keep targeted jobs scoped to their existing projects where possible.
-- [ ] Move runtime docs and overview. Update root README, AGENTS.md, relevant local skill paths, MkDocs navigation, diagrams, sample guides and links. Check the existing docs site for broken links and duplicate pages.
-- [ ] Search tracked files for old paths with both slash styles, old solution names, Go module imports and relative traversal. Classify intentional historical references separately. Verify no tracked files remain under `scaling/` or `test/`. Leave unrelated local files untouched.
+- [x] Create `WorkflowCore.slnx` from the union of both solution project lists with mapped paths. Preserve build configurations and solution items. Review `WorkflowCore.sln.DotSettings` for migration. Keep the standalone WebApiSample and maintained `tools/perf/` projects outside the root solution.
+- [x] Compare project membership by mapped path, then retire the two old main solutions. Update root build commands, SDK setup in CI, package jobs, solution discovery and scripts. Keep targeted jobs scoped to their existing projects where possible.
+- [x] Move runtime docs and overview. Update root README, AGENTS.md, relevant local skill paths, MkDocs navigation, diagrams, sample guides and links. Check the existing docs site for broken links and duplicate pages.
+- [x] Search tracked files for old paths with both slash styles, old solution names, Go module imports and relative traversal. Classify intentional historical references separately. Verify no tracked files remain under `scaling/` or `test/`. Leave unrelated local files untouched.
 
 **Exit** — a fresh checkout passes the matrix and package comparison, and all remaining historical references are documented.
 

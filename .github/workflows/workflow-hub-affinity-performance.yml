@@ -7,7 +7,7 @@ on:
       - 'src/runtime/WorkflowCore.Hub.Gateway/**'
       - 'src/runtime/WorkflowCore.RemoteExecution/**'
       - 'samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/**'
-      - 'benchmarks/hub-affinity-abba.py'
+      - 'tools/perf/hub-affinity-abba.py'
       - 'migrations/**'
       - '.github/workflows/workflow-hub-affinity-performance.yml'
   workflow_dispatch:
@@ -76,23 +76,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          OUT=benchmarks/results/affinity-abba
+          OUT=artifacts/perf/affinity-abba
           mkdir -p "$OUT"
           (nproc; free -h; dotnet --info; docker version) > "$OUT/runner.txt"
-          python3 benchmarks/hub-affinity-abba.py \
+          python3 tools/perf/hub-affinity-abba.py \
             --baseline .affinity-baseline --candidate . --output "$OUT" \
             --count "$WORKFLOWS" --processors "$PROCESSORS"
       - name: Publish benchmark summary
         if: always()
         shell: bash
         run: |
-          OUT=benchmarks/results/affinity-abba
+          OUT=artifacts/perf/affinity-abba
           if test -f "$OUT/report.md"; then cat "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Upload raw per-arm evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: processor-affinity-performance
-          path: benchmarks/results/affinity-abba/
+          path: artifacts/perf/affinity-abba/
           if-no-files-found: warn
           retention-days: 14

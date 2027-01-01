@@ -37,7 +37,7 @@ jobs:
         run: |
           docker run --rm --network host -v "$PWD/migrations:/migrations:ro" migrate/migrate:v4.20.1 -path=/migrations -database "postgres://workflow:workflow_dev_only@localhost:5432/workflow?sslmode=disable" up      - name: Build native commit benchmark and integration tests
         run: |
-          dotnet build benchmarks/native-commit-phases/NativeCommitPhases.csproj -c Release --nologo
+          dotnet build tools/perf/native-commit-phases/NativeCommitPhases.csproj -c Release --nologo
           dotnet build tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release --nologo
       - name: Verify legacy receipt replay
         env:
@@ -65,7 +65,7 @@ jobs:
           for item in off1 on1 on2 off2; do
             case "$item" in on*) export WFC_HUB_NATIVE_COMPACT_RECEIPT=true BENCH_MODE=on;; off*) export WFC_HUB_NATIVE_COMPACT_RECEIPT=false BENCH_MODE=off;; esac
             export BENCH_REPORT="results/${item}.json"
-            dotnet run --no-build -c Release --project benchmarks/native-commit-phases/NativeCommitPhases.csproj | tee "results/${item}.log"
+            dotnet run --no-build -c Release --project tools/perf/native-commit-phases/NativeCommitPhases.csproj | tee "results/${item}.log"
           done
       - name: Summarize benchmark
         run: |

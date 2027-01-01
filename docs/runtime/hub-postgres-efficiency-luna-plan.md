@@ -14,7 +14,7 @@ Deliver independent, reviewable changes with reproducible before/after evidence.
 - Repository AGENTS.md, `docs/runtime/overview.md`, [current runtime](current-runtime.md), [implementation runbook](hub-remote-scheduler-implementation.md), and relevant sections of [historical scheduler plan](hub-embedded-scheduler-final-plan.md).
 - [Initial PostgreSQL review](postgresql-4k-review-2026-11-15.md).
 - [Stale-statistics correction](investigations/postgres-4k-stale-statistics-fix-luna.md).
-- [Post-fix benchmark](investigations/postgres-4k-post-stale-fix-benchmark-luna.md) and [throughput variance investigation](investigations/postgres-4k-throughput-variance-luna.md), if present. At plan creation these two reports and `benchmarks/hub-audit-export-experiment/` were untracked existing work; preserve them.
+- [Post-fix benchmark](investigations/postgres-4k-post-stale-fix-benchmark-luna.md), [throughput variance investigation](investigations/postgres-4k-throughput-variance-luna.md), and the archived [audit-export report](../../benchmarks/reports/hub-audit-export/report.md) preserve prior findings and evidence.
 - [Discovery/recovery investigation](investigations/postgres-4k-discovery-recovery-luna.md), [index investigation](investigations/postgres-4k-index-config-luna.md), and [matching implementation report](hub-matching-scale-implementation-report.md).
 
 The earlier statement that the CASE fix still needed its first full workload run is superseded: the newer report records three successful post-fix cohorts, no old-query calls, and stable selected-ID statement cost. It does not establish a controlled speedup over master. Post-fix median CPU was approximately 137 CPU-s for 16,000 tasks; median throughput approximately 72 workflows/s. A later slow cohort used about 1.88 average PostgreSQL cores and had substantial workflow handoff delay. Neither observation establishes CPU saturation.
@@ -54,7 +54,7 @@ Paths without a directory above are under `src/runtime/WorkflowCore.Hub/`; all t
 
 ## Phase 0 — Freeze a reproducible baseline
 
-Deliver `docs/runtime/investigations/hub-efficiency-baseline-luna.md` and a small reproducible collector under `benchmarks/hub-postgres-efficiency/`.
+Deliver `docs/runtime/investigations/hub-efficiency-baseline-luna.md` and a small reusable collector under `tools/perf/` if repeated qualification needs it. Put measured findings and retained evidence under `benchmarks/reports/postgres-efficiency/`.
 
 - Record HEAD, source diff/hash, SQL hashes, compiled image identity, migration/index catalog, server version, preparation mode, all effective flags, topology, worker slots, pool limits, CPU quotas, scrape intervals and dataset sizes.
 - Record master identity separately if comparing with master. Main implementation comparisons use current fixed source as control; master is an additional architecture comparison, not a substitute for isolating each change.

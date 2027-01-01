@@ -23,6 +23,7 @@ on:
       - 'deploy/**'
       - 'migrations/**'
       - 'benchmarks/**'
+      - 'tools/perf/**'
       - 'Makefile'
       - 'scripts/**'
       - 'deploy/compose.monitor.yaml'

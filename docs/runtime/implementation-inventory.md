@@ -36,7 +36,7 @@ source/test coverage, and remaining limits.
 
 - `migrations/001_initial_schema.up.sql`: canonical `wfc_scale` schema for
   distributed execution and the Hub. `001_initial_schema.down.sql` removes it.
-- `benchmarks/k6-start-workflows.js`: offered API requests/sec
+- `tools/perf/k6-start-workflows.js`: offered API requests/sec
   benchmark, **not** completion throughput.
 
 ## Existing source modifications that remain at HEAD

@@ -32,7 +32,7 @@ The runner builds the project, starts a unique disposable PostgreSQL 17
 container with an automatically assigned loopback port, applies the same
 35 migrations as CI, runs the benchmark, and removes only that container
 and its anonymous volumes in finally. Each run writes a unique directory
-under artifacts/native-direct-continuation/ with benchmark.log,
+under artifacts/perf/native-direct-continuation/ with benchmark.log,
 direct-continuation.json and summary.md. PostgreSQL CPU metrics require
 cgroup v2 files inside the Docker Linux container, as in CI.
 

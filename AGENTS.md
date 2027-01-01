@@ -21,6 +21,9 @@ Workflow Core.
 - `migrations/` contains ordered PostgreSQL migrations. `deploy/` contains
   Compose files and observability configuration. `scripts/dev.ps1` manages
   the local development stack.
+- `benchmarks/` contains benchmark reports and captured evidence. Maintained
+  performance runners live in `tools/perf/`; generated output goes under the
+  ignored `artifacts/perf/` directory.
 - `docs/runtime/README.md` indexes runtime design and operating guides.
   Historical design documents can describe proposals that are not implemented.
   Check source and tests before relying on a capability.

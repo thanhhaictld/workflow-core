@@ -48,10 +48,10 @@ point tests at an important database; tests create workflows and events.
 
 ## k6 API-ingestion benchmark
 
-Start the sample from [benchmark README](../../benchmarks/README.md), then:
+Start the sample from the [benchmark report index](../../benchmarks/README.md), then:
 
 ```bash
-k6 run benchmarks/k6-start-workflows.js \
+k6 run tools/perf/k6-start-workflows.js \
   -e URL=http://localhost:5180 \
   -e RATE=100 \
   -e VUS=100 \

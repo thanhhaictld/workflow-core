@@ -4,7 +4,7 @@ on:
     branches: ['thanhhaictld/hub-memory-candidates-luna']
     paths:
       - 'src/runtime/WorkflowCore.Hub/HubNativeWorkflowStore.cs'
-      - 'benchmarks/native-completion-commit-ab/**'
+      - 'tools/perf/native-completion-commit-ab/**'
       - 'tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/HubNativeCompletionBatchTests.cs'
       - '.github/workflows/native-task-commit-postgres-ab.yml'
   workflow_dispatch:
@@ -57,7 +57,7 @@ jobs:
           psql -h localhost -U workflow -d workflow -v ON_ERROR_STOP=1 -c "SHOW track_wal_io_timing"
       - name: Build commit benchmark and tests
         run: |
-          dotnet build benchmarks/native-completion-commit-ab/NativeCompletionCommitAb.csproj -c Release --nologo
+          dotnet build tools/perf/native-completion-commit-ab/NativeCompletionCommitAb.csproj -c Release --nologo
           dotnet build tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release --nologo
       - name: Verify single and batched completion fencing / history parity
         run: dotnet test tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release --no-build --nologo --filter "FullyQualifiedName~HubNativeCompletionBatchTests"
@@ -71,7 +71,7 @@ jobs:
       - name: Run paired and reversed A/B commits (single/batch/batch/single)
         run: |
           mkdir -p results
-          dotnet run --no-build -c Release --project benchmarks/native-completion-commit-ab/NativeCompletionCommitAb.csproj | tee results/benchmark.log
+          dotnet run --no-build -c Release --project tools/perf/native-completion-commit-ab/NativeCompletionCommitAb.csproj | tee results/benchmark.log
       - name: Summarize reproducible PostgreSQL CPU, I/O, WAL and latency
         run: |
           python3 - <<'PY'

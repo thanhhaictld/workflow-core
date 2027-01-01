@@ -80,11 +80,10 @@ enabled for **all** four final rows.
 ## Environment and reproducibility
 
 - Base revision: `eef381e118cbf69b06667af478d555bee4215573`, with the
-  uncommitted push implementation in this worktree. The tracked diff and
-  SHA-256 hashes of the measured Hub/worker binaries and new contract/session
-  source are in `../benchmarks/results/push-local/tracked-working-tree.patch`
-  and `../benchmarks/results/push-local/hashes.json`. The later test-only edit
-  adds a concurrency assertion and does not change those binaries.
+  uncommitted push implementation in that worktree. Its local tracked diff and
+  Hub/worker binary hashes were not retained in the checked-in archive. The
+  later test-only edit added a concurrency assertion and did not change those
+  binaries.
 - Intel Core i9-11950H, 8 cores / 16 logical processors, 68,408,107,008 bytes
   host RAM; Docker reports 16 CPUs and 33,501,859,840 bytes available. The
   PostgreSQL container had no explicit CPU or memory limit.
@@ -92,12 +91,9 @@ enabled for **all** four final rows.
   `shared_buffers=128MB`; Hub data-source pool 12. One matching partition,
   matching enabled, `WFC_HUB_CLAIM_ADMISSION_ENABLED=true`, queue mode and
   limit 3; unconstrained batch claims and FIFO prefilter were left at defaults.
-- Raw iteration, error, connection, counter and CPU samples are in
-  [`../benchmarks/results/push-local/`](../../benchmarks/results/push-local/),
-  specifically `rev-base8.json`, `rev-push8d.json`, `rev-base4000.json`, and
-  `rev-push4000.json`; their SQL metrics
-  use the corresponding `*-measure-20261114-db.json` names. Warmup artifacts
-  and earlier attempts are retained there too.
+- Raw iteration, error, connection, counter and CPU samples from the original
+  local run were not checked into the report archive. The measured results and
+  limitations above remain the retained record.
 
 Commands were run from the repository root in PowerShell 7. The database was a
 new, separate database; no existing database was reset. The following commands
@@ -146,15 +142,15 @@ $env:WFC_HUB_AUTH_TOKEN='benchmark-local-token-20261114-only'
 $env:WFC_BENCH_TIMEOUT='180'
 # For example, substitute base8/push8/base4000/push4000 for MODE:
 $env:WFC_BENCH_RUN_ID='rev-<MODE>-warm-20261114'
-$env:WFC_BENCH_OUTPUT='benchmarks/results/push-local/rev-<MODE>-warm.json'
+$env:WFC_BENCH_OUTPUT='artifacts/perf/push-local/rev-<MODE>-warm.json'
 $env:WFC_BENCH_VUS='10'; $env:WFC_BENCH_WORKFLOWS='10'
-python benchmarks/hub-push-load.py
+python tools/perf/hub-push-load.py
 $env:WFC_BENCH_RUN_ID='rev-<MODE>-measure-20261114'
-$env:WFC_BENCH_OUTPUT='benchmarks/results/push-local/rev-<MODE>.json'
+$env:WFC_BENCH_OUTPUT='artifacts/perf/push-local/rev-<MODE>.json'
 $env:WFC_BENCH_VUS='100'; $env:WFC_BENCH_WORKFLOWS='100'
-python benchmarks/hub-push-load.py
+python tools/perf/hub-push-load.py
 $run=$env:WFC_BENCH_RUN_ID
-Get-Content -Raw benchmarks/hub-push-metrics.sql | docker exec -i workflow-core-monitor-postgres-1 psql -U workflow -d wfc_push_bench_revoked_20261114 -A -t -v "run_id=$run" | Set-Content -Encoding utf8 "benchmarks/results/push-local/$run-db.json"
+Get-Content -Raw tools/perf/hub-push-metrics.sql | docker exec -i workflow-core-monitor-postgres-1 psql -U workflow -d wfc_push_bench_revoked_20261114 -A -t -v "run_id=$run" | Set-Content -Encoding utf8 "artifacts/perf/push-local/$run-db.json"
 ```
 
 The push-eight measurement was `rev-push8d-measure-20261114`, after

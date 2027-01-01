@@ -33,5 +33,5 @@ Run the CI workflow `.github/workflows/native-task-commit-postgres-ab.yml` or ap
 ```sh
 export WFC_TEST_PG='Host=localhost;Port=5432;Database=workflow;Username=workflow;Password=workflow_dev_only'
 export BENCH_COUNT=600 BENCH_CONCURRENCY=8 BENCH_BATCH_SIZE=16
-dotnet run -c Release --project benchmarks/native-completion-commit-ab/NativeCompletionCommitAb.csproj
+dotnet run -c Release --project tools/perf/native-completion-commit-ab/NativeCompletionCommitAb.csproj
 ```
