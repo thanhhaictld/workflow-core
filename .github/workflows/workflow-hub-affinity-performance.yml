@@ -67,7 +67,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          dotnet build .affinity-baseline/WorkflowCore.slnx -c Release
+          dotnet build .affinity-baseline/scaling/WorkflowCore.Scaling.slnx -c Release
           dotnet build WorkflowCore.slnx -c Release
       - name: Compare durable throughput and latency on a single runner
         env:

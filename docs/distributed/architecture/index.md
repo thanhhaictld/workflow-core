@@ -4,7 +4,7 @@ The golden runtime separates **worker connectivity**, **matching ownership** and
 
 [![Golden distributed gRPC topology](../../assets/architecture/golden-topology.svg)](../../assets/architecture/golden-topology.svg)
 
-*Click to open the full-resolution PNG.*
+*Click to open the SVG.*
 
 ## Who owns what?
 

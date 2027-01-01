@@ -15,12 +15,12 @@ python scripts/check_mermaid_output.py
 mkdocs serve
 ```
 
-CairoSVG requires Cairo on some local platforms. The generated golden topology and fast-path waterfall are static PNGs from versioned SVG sources under `docs/assets/architecture/`; they are clickable at full resolution. Mermaid remains supported for secondary explanatory diagrams. Do not commit the generated site directory.
+CairoSVG requires Cairo on some local platforms. The site embeds the versioned golden topology and fast-path waterfall SVGs under `docs/assets/architecture/`. The build also renders full-resolution PNGs. Mermaid remains supported for secondary explanatory diagrams. Do not commit the generated site directory.
 
 ## Publish
 
 1. Set repository Settings → Pages → Source to GitHub Actions.
-2. Open a documentation PR to master. The docs workflow builds, checks navigation and links, verifies the actual PNG references and the remaining Mermaid control.
+2. Open a documentation PR to master. The docs workflow builds the site and verifies navigation, links, SVG references, rendered PNGs and historical Mermaid.
 3. Merge only after required checks. The master push runs the build and deploy jobs.
 4. Confirm the deployment succeeded, then open [the published site](https://thanhhaictld.github.io/workflow-core/).
 
