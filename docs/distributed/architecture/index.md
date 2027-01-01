@@ -2,7 +2,7 @@
 
 The golden runtime separates **worker connectivity**, **matching ownership** and **durable authority**. The transport is distributed dual-stream gRPC with direct continuation, not owner-directed SSE.
 
-[![Golden distributed gRPC topology](../../assets/architecture/golden-topology.png)](../../assets/architecture/golden-topology.png)
+[![Golden distributed gRPC topology](../../assets/architecture/golden-topology.svg)](../../assets/architecture/golden-topology.svg)
 
 *Click to open the full-resolution PNG.*
 
@@ -21,7 +21,7 @@ A worker connects to one public endpoint. The Hub routes local matching directly
 
 ## End-to-end fast-path waterfall
 
-[![Fast-path waterfall: matching, activity completion, direct continuation and fallback](../../assets/architecture/fast-path-waterfall.png)](../../assets/architecture/fast-path-waterfall.png)
+[![Fast-path waterfall: matching, activity completion, direct continuation and fallback](../../assets/architecture/fast-path-waterfall.svg)](../../assets/architecture/fast-path-waterfall.svg)
 
 See [matching and leases](matching-and-leases.md) and [direct continuation](fast-path.md) for the exact semantics. The diagram is a conceptual sequence; eligibility may lead to the ordinary wake/claim path instead.
 

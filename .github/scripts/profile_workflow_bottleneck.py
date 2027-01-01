@@ -20,11 +20,11 @@ import urllib.request
 
 COMPOSE = [
     "docker", "compose",
-    "-f", "scaling/observability/compose.yaml",
-    "-f", "scaling/observability/compose.matching-ha.yaml",
-    "-f", "scaling/observability/compose.matching-shards.yaml",
-    "-f", "scaling/observability/compose.pg-statement-profile.yaml",
-    "--env-file", "scaling/observability/.env.example",
+    "-f", "deploy/observability/compose.yaml",
+    "-f", "deploy/observability/compose.matching-ha.yaml",
+    "-f", "deploy/observability/compose.matching-shards.yaml",
+    "-f", "deploy/observability/compose.pg-statement-profile.yaml",
+    "--env-file", "deploy/observability/.env.example",
 ]
 
 STATEMENTS_SQL = """

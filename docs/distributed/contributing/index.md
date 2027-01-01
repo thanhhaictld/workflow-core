@@ -4,15 +4,15 @@ This is the entry point for developers changing the embedded engine or native di
 
 ## Day 1: understand and reproduce
 
-Read [architecture](../architecture/index.md), [workflow state](../architecture/state.md), [scheduling](../architecture/scheduling.md) and [matching/admission](../architecture/matching-and-leases.md). Run the [golden learning path](../learning-path.md) on its documented branch. For master/SSE use the [master developer guide](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/docs/developer-guide.md), which maps source modules and data structures.
+Read [architecture](../architecture/index.md), [workflow state](../architecture/state.md), [scheduling](../architecture/scheduling.md) and [matching/admission](../architecture/matching-and-leases.md). Run the [golden learning path](../learning-path.md) on its documented branch. For master/SSE use the [master developer guide](https://github.com/thanhhaictld/workflow-core/blob/master/docs/runtime/developer-guide.md), which maps source modules and data structures.
 
 | Area | Source |
 | --- | --- |
 | Embedded engine and primitives | [src](https://github.com/thanhhaictld/workflow-core/tree/master/src) |
-| Hub, gateway, scheduler and remote execution | [scaling/src](https://github.com/thanhhaictld/workflow-core/tree/master/scaling/src) |
-| Durable schema | [scaling/sql](https://github.com/thanhhaictld/workflow-core/tree/master/scaling/sql) |
-| Distributed integration tests | [scaling/tests](https://github.com/thanhhaictld/workflow-core/tree/master/scaling/tests) |
-| Local runtime and telemetry | [scaling/observability](https://github.com/thanhhaictld/workflow-core/tree/master/scaling/observability) |
+| Hub, gateway, scheduler and remote execution | [src/runtime](https://github.com/thanhhaictld/workflow-core/tree/master/src/runtime) |
+| Durable schema | [migrations](https://github.com/thanhhaictld/workflow-core/tree/master/migrations) |
+| Distributed integration tests | [tests/runtime](https://github.com/thanhhaictld/workflow-core/tree/master/tests/runtime) |
+| Local runtime and telemetry | [deploy/observability](https://github.com/thanhhaictld/workflow-core/tree/master/deploy/observability) |
 
 ## Day 2: make a safe change
 

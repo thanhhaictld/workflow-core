@@ -13,10 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      COMPOSE: scaling/observability/compose.yaml
-      HA: scaling/observability/compose.matching-ha.yaml
-      SHARDS: scaling/observability/compose.matching-shards.yaml
-      ENVFILE: scaling/observability/.env.example
+      COMPOSE: deploy/observability/compose.yaml
+      HA: deploy/observability/compose.matching-ha.yaml
+      SHARDS: deploy/observability/compose.matching-shards.yaml
+      ENVFILE: deploy/observability/.env.example
       WFC_HUB_PUSH_ENABLED: 'true'
       WFC_HUB_MATCHING_CANDIDATES_ENABLED: 'true'
       WFC_HUB_MATCHING_PARTITIONS: '4'
@@ -41,8 +41,8 @@ jobs:
           docker compose -f "$COMPOSE" -f "$HA" -f "$SHARDS" \
             --env-file "$ENVFILE" config --quiet
           echo "RUN_ID=sse-stress-1000-16-$GITHUB_RUN_ID" >> "$GITHUB_ENV"
-          mkdir -p scaling/observability/results/sse-stress-1000-16
-          chmod 0777 scaling/observability/results scaling/observability/results/sse-stress-1000-16
+          mkdir -p deploy/observability/results/sse-stress-1000-16
+          chmod 0777 deploy/observability/results deploy/observability/results/sse-stress-1000-16
 
       - name: Start two Hub replicas and shared PostgreSQL
         run: |
@@ -85,7 +85,7 @@ jobs:
       - name: Run 1,000-workflow k6 stress while sampling PostgreSQL and CPU
         run: |
           set -euo pipefail
-          out=scaling/observability/results/sse-stress-1000-16
+          out=deploy/observability/results/sse-stress-1000-16
           python3 .github/scripts/sample_dispatch_pressure.py \
             --output "$out/pressure.json" --interval 1 > "$out/pressure.log" 2>&1 &
           probe=$!
@@ -105,7 +105,7 @@ jobs:
             k6-offboarding 2>&1 | tee "$out/k6.log"
           finish
           trap - EXIT
-          cp scaling/observability/results/k6-offboarding-summary.json "$out/k6-summary.json"
+          cp deploy/observability/results/k6-offboarding-summary.json "$out/k6-summary.json"
           test -s "$out/pressure.json"
 
       - name: Verify 1,000 durable completions and output performance metrics
@@ -113,9 +113,9 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import json, os, pathlib, urllib.request
-          root=pathlib.Path("scaling/observability/results/sse-stress-1000-16")
+          root=pathlib.Path("deploy/observability/results/sse-stress-1000-16")
           token=next(row.partition("=")[2].strip() for row in
-              pathlib.Path("scaling/observability/.env.example").read_text().splitlines()
+              pathlib.Path("deploy/observability/.env.example").read_text().splitlines()
               if row.startswith("WFC_HUB_AUTH_TOKEN="))
           run=os.environ["RUN_ID"]
           url="http://127.0.0.1:5110/api/hub/runs/"+run+"/summary"
@@ -151,7 +151,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: workflow-hub-sse-stress-1000-16
-          path: scaling/observability/results/sse-stress-1000-16/
+          path: deploy/observability/results/sse-stress-1000-16/
           if-no-files-found: warn
 
       - name: Print diagnostics on failure

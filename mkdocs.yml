@@ -1,11 +1,17 @@
 site_name: Workflow Core | Distributed Hub
-site_description: Build, scale and operate the golden distributed gRPC Hub and the original Workflow Core runtime.
+site_description: Build, scale and operate the distributed workflow runtime and Core engine.
 site_url: https://thanhhaictld.github.io/workflow-core/
 repo_url: https://github.com/thanhhaictld/workflow-core
 repo_name: thanhhaictld/workflow-core
 edit_uri: edit/master/docs/
 docs_dir: docs
 site_dir: site
+
+# Runtime engineering notes link directly to source, migrations, compose files,
+# and archived experiment artifacts. They remain in the repository for GitHub
+# browsing and are not part of the curated MkDocs site.
+exclude_docs: |
+  runtime/**
 
 theme:
   name: material

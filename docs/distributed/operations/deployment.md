@@ -11,7 +11,7 @@ cd workflow-core
 git fetch origin
 git switch experiment/distributed-connectivity
 make obs-setup
-# Review local database/admin credentials in scaling/observability/.env.
+# Review local database/admin credentials in deploy/observability/.env.
 make ups-4
 ```
 
@@ -32,7 +32,7 @@ make ups-16
 
 The light, 4k and full workloads are 100/10, 4000/100 and 16000/200 workflows/VUs respectively. Full timeout: 1800 seconds. The default workload is `K6_POLICY_MODE=unordered`; `partition` is a separate control. Results default to `artifacts/owner-recovery`. `obs-config` may include secrets: do not upload its raw output.
 
-Direct PowerShell equivalent: `pwsh -NoProfile -File scripts/owner-recovery.ps1 up -Processors 4`. Both launchers load [Canonical profile](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/observability/golden.mk). Raw Compose and scripts/dev.ps1 are compatibility labs, not the full golden topology.
+Direct PowerShell equivalent: `pwsh -NoProfile -File scripts/owner-recovery.ps1 up -Processors 4`. Both launchers load [Canonical profile](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/deploy/observability/golden.mk). Raw Compose and scripts/dev.ps1 are compatibility labs, not the full golden topology.
 
 ## Service endpoints and observability
 

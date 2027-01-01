@@ -13,7 +13,7 @@ Build durable .NET workflows with the Distributed Workflow Hub or the original e
     The Pages site is published from `master`; the validated runtime and launcher live on `experiment/distributed-connectivity`. Check out that branch before running these commands. The documentation publication does not promote runtime code to master.
 
 
-[![Golden topology](assets/architecture/golden-topology.png)](assets/architecture/golden-topology.png)
+[![Golden topology](assets/architecture/golden-topology.svg)](assets/architecture/golden-topology.svg)
 
 [Latest verified runtime CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47668157066) (9/9 jobs passed), including the [corrected direct-SIGKILL suite](https://github.com/thanhhaictld/workflow-core/actions/runs/47667045451).
 

@@ -34,13 +34,13 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
 $RepoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$MonitorDir = Join-Path $RepoRoot 'scaling/monitor'
-$ComposeFile = Join-Path $RepoRoot 'scaling/compose.monitor.yaml'
-$ApiProject = Join-Path $RepoRoot 'scaling/monitor/api/WorkflowCore.Scaling.Api.csproj'
-$WorkerProject = Join-Path $RepoRoot 'scaling/sample/onboarding/WorkflowCore.Scaling.Worker/WorkflowCore.Scaling.Worker.csproj'
-$HubProject = Join-Path $RepoRoot 'scaling/src/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj'
-$ProvisionerProject = Join-Path $RepoRoot 'scaling/sample/onboarding/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj'
-$TestProject = Join-Path $RepoRoot 'scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj'
+$MonitorDir = Join-Path $RepoRoot 'monitor'
+$ComposeFile = Join-Path $RepoRoot 'deploy/compose.monitor.yaml'
+$ApiProject = Join-Path $RepoRoot 'monitor/api/WorkflowCore.Scaling.Api.csproj'
+$WorkerProject = Join-Path $RepoRoot 'samples/onboarding/dotnet/WorkflowCore.Scaling.Worker/WorkflowCore.Scaling.Worker.csproj'
+$HubProject = Join-Path $RepoRoot 'src/runtime/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj'
+$ProvisionerProject = Join-Path $RepoRoot 'samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj'
+$TestProject = Join-Path $RepoRoot 'tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj'
 $CorepackCommand = if ($IsWindows) { 'corepack.cmd' } else { 'corepack' }
 
 if ($PgPort -eq 0) { $PgPort = if ($env:PG_PORT) { [int]$env:PG_PORT } else { 55432 } }
@@ -63,7 +63,7 @@ $LocalConnection = "Host=127.0.0.1;Port=$PgPort;Database=$PgDatabase;Username=$P
 
 function Assert-Executable([string] $Name) {
     if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
-        throw "Missing required tool '$Name'. See scaling/monitor/README.md."
+        throw "Missing required tool '$Name'. See monitor/README.md."
     }
 }
 
@@ -135,7 +135,7 @@ function Install-Monitor {
     $localEnv = Join-Path $MonitorDir '.env.local'
     if (-not (Test-Path $localEnv)) {
         Copy-Item -LiteralPath (Join-Path $MonitorDir '.env.example') -Destination $localEnv
-        Write-Host 'Created scaling/monitor/.env.local'
+        Write-Host 'Created monitor/.env.local'
     }
 }
 

@@ -3,13 +3,13 @@ name: Hub Processor Affinity Failover
 on:
   pull_request:
     paths:
-      - 'scaling/src/WorkflowCore.Hub/**'
-      - 'scaling/src/WorkflowCore.Hub.Gateway/**'
-      - 'scaling/src/WorkflowCore.RemoteExecution/**'
-      - 'scaling/sample/onboarding/WorkflowCore.Provisioner.Host/**'
-      - 'scaling/benchmarks/hub-push-failover.ps1'
-      - 'scaling/sql/**'
-      - 'scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/**'
+      - 'src/runtime/WorkflowCore.Hub/**'
+      - 'src/runtime/WorkflowCore.Hub.Gateway/**'
+      - 'src/runtime/WorkflowCore.RemoteExecution/**'
+      - 'samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/**'
+      - 'benchmarks/hub-push-failover.ps1'
+      - 'migrations/**'
+      - 'tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/**'
       - '.github/workflows/workflow-hub-processor-affinity-failover.yml'
   workflow_dispatch:
 
@@ -77,14 +77,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for migration in scaling/sql/[0-9][0-9][0-9]_*.sql; do
+          for migration in migrations/[0-9][0-9][0-9]_*.sql; do
             case "$migration" in
-              scaling/sql/023_*|scaling/sql/025_*|scaling/sql/026_*|scaling/sql/027_*) continue ;;
+              migrations/023_*|migrations/025_*|migrations/026_*|migrations/027_*) continue ;;
             esac
             psql -h 127.0.0.1 -p 55432 -U workflow -d workflow -v ON_ERROR_STOP=1 -f "$migration"
           done
       - name: Build Hub and Provisioner
-        run: dotnet build scaling/WorkflowCore.Scaling.slnx -c Release
+        run: dotnet build WorkflowCore.slnx -c Release
       - name: Verify real-process affinity failover
         env:
           WFC_PUSH_FAILOVER_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
@@ -95,12 +95,12 @@ jobs:
           AFFINITY_BULK: ${{ matrix.bulk }}
         shell: pwsh
         run: |
-          ./scaling/benchmarks/hub-push-failover.ps1 -Scenario $env:AFFINITY_SCENARIO -Affinity $env:AFFINITY_MODE -Graceful:($env:AFFINITY_GRACEFUL -eq 'true') -BulkNativeActivities:($env:AFFINITY_BULK -eq 'true') -Output scaling/benchmarks/results/push-local/affinity-failover
+          ./benchmarks/hub-push-failover.ps1 -Scenario $env:AFFINITY_SCENARIO -Affinity $env:AFFINITY_MODE -Graceful:($env:AFFINITY_GRACEFUL -eq 'true') -BulkNativeActivities:($env:AFFINITY_BULK -eq 'true') -Output benchmarks/results/push-local/affinity-failover
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload failover evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: affinity-failover-${{ matrix.name }}
-          path: scaling/benchmarks/results/push-local/affinity-failover/
+          path: benchmarks/results/push-local/affinity-failover/
           if-no-files-found: warn

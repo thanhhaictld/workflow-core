@@ -58,4 +58,4 @@ SortedSet scores are Redis `TIME` microseconds. If two enqueues share the same Â
 
 `SortedSet` requires a coordinated cutover: stop every host using the prefix, deploy with `RedisQueueStorage.SortedSet`, then start. `Start()` migrates leftover LIST items (first occurrence kept) by loading the whole LIST into one Lua `EVAL`. That can briefly block Redis on a huge backlog; acceptable for a one-time cutover.
 
-See the [Redis provider README](https://github.com/danielgerlag/workflow-core/tree/master/src/providers/WorkflowCore.Providers.Redis) for full detail.
+See the [Redis provider README](https://github.com/danielgerlag/workflow-core/tree/master/src/core/providers/WorkflowCore.Providers.Redis) for full detail.

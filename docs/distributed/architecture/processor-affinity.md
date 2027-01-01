@@ -168,7 +168,7 @@ Use `POST /api/hub/affinity-tasks/v3` with the normal Hub authorization header a
 | Old epoch heartbeat/completion | Rejected after a new lease is granted |
 | Wrong topology or missing required labels | Cannot obtain a constrained lease |
 
-External activity effects remain at least once; use downstream idempotency. See the [general failover concepts](../operations/failover.md) and [affinity-specific process tests](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/docs/failover-chaos-test-matrix.md). The affinity matrix tests Hub and processor hard kill/SIGTERM and different-node fallback against real PostgreSQL on one CI host, not cross-region network partitions.
+External activity effects remain at least once; use downstream idempotency. See the [general failover concepts](../operations/failover.md) and [affinity-specific process tests](https://github.com/thanhhaictld/workflow-core/blob/master/docs/runtime/failover-chaos-test-matrix.md). The affinity matrix tests Hub and processor hard kill/SIGTERM and different-node fallback against real PostgreSQL on one CI host, not cross-region network partitions.
 
 ## Monitor placement
 
@@ -212,4 +212,4 @@ Both runs completed 6,000 measured workflows with zero extra attempts and invali
 
 ## Further reading
 
-[Implementation and rollout record](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/docs/processor-affinity.md) · [Topology and policy contracts](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/src/WorkflowCore.Hub/HubProcessorTopology.cs) · [Native activity registration sample](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/sample/onboarding/WorkflowCore.Provisioner.Host/Program.cs) · [Configuration reference](../reference/configuration.md)
+[Implementation and rollout record](https://github.com/thanhhaictld/workflow-core/blob/master/docs/runtime/processor-affinity.md) · [Topology and policy contracts](https://github.com/thanhhaictld/workflow-core/blob/master/src/runtime/WorkflowCore.Hub/HubProcessorTopology.cs) · [Native activity registration sample](https://github.com/thanhhaictld/workflow-core/blob/master/samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/Program.cs) · [Configuration reference](../reference/configuration.md)

@@ -42,8 +42,8 @@ SELECT json_build_object(
 
 def snapshot() -> dict:
     command = [
-        "docker", "compose", "-f", "scaling/observability/compose.yaml",
-        "--env-file", "scaling/observability/.env.example",
+        "docker", "compose", "-f", "deploy/observability/compose.yaml",
+        "--env-file", "deploy/observability/.env.example",
         "exec", "-T", "postgres", "psql", "-X", "-U", "workflow",
         "-d", "workflow", "-Atc", SQL,
     ]

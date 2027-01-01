@@ -27,8 +27,8 @@ def on_term(_signum, _frame):
 signal.signal(signal.SIGTERM,on_term)
 try:
     while True:
-        cmd=["docker","compose","-f","scaling/observability/compose.yaml",
-             "--env-file","scaling/observability/.env.example",
+        cmd=["docker","compose","-f","deploy/observability/compose.yaml",
+             "--env-file","deploy/observability/.env.example",
              "exec","-T","postgres","psql","-X","-U","workflow","-d","workflow",
              "-At","-F","|","-c",sql]
         try:

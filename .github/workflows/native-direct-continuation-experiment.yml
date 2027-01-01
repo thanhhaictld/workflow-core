@@ -40,8 +40,8 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Apply database schema
         run: |
-          docker run --rm --network host -v "$PWD/scaling/sql:/migrations:ro" migrate/migrate:v4.20.1 -path=/migrations -database "postgres://workflow:workflow_dev_only@localhost:5432/workflow?sslmode=disable" up      - name: Build experiment
-        run: dotnet build scaling/benchmarks/native-direct-continuation/NativeDirectContinuation.csproj -c Release --nologo
+          docker run --rm --network host -v "$PWD/migrations:/migrations:ro" migrate/migrate:v4.20.1 -path=/migrations -database "postgres://workflow:workflow_dev_only@localhost:5432/workflow?sslmode=disable" up      - name: Build experiment
+        run: dotnet build benchmarks/native-direct-continuation/NativeDirectContinuation.csproj -c Release --nologo
       - name: Run correctness probes and ABBA
         shell: bash
         run: |
@@ -49,7 +49,7 @@ jobs:
           mkdir -p results
           export BENCH_POSTGRES_CONTAINER="$(docker ps -q --filter ancestor=postgres:17 | head -1)"
           test -n "$BENCH_POSTGRES_CONTAINER"
-          dotnet run --no-build -c Release --project scaling/benchmarks/native-direct-continuation/NativeDirectContinuation.csproj | tee results/benchmark.log
+          dotnet run --no-build -c Release --project benchmarks/native-direct-continuation/NativeDirectContinuation.csproj | tee results/benchmark.log
       - name: Compare measured paths
         run: |
           python3 - <<'PY'

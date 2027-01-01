@@ -2,7 +2,7 @@
 
 A workflow definition identifies a versioned graph of steps. Workflow data is mapped into step inputs and outputs. In the native Hub, ordinary steps execute inside a workflow turn; registered routed activities execute as separately leased work on compatible processors.
 
-Start from the [Day 1 sample](../tutorials/day-1-first-workflow.md), then open the [native authoring contract](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/docs/hub-native-fluent-runtime.md).
+Start from the [Day 1 sample](../tutorials/day-1-first-workflow.md), then open the [native authoring contract](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/docs/runtime/hub-native-fluent-runtime.md).
 
 The following is a registration fragment for an existing processor application, not a standalone project. Types and the configuration provider must be defined by your application.
 

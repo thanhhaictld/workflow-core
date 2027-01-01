@@ -2,10 +2,10 @@ name: Native commit A-D E2E 1000 ABBA
 on:
   pull_request:
     paths:
-      - 'scaling/observability/compose.native-commit-abcd.yaml'
-      - 'scaling/observability/benchmark/native_commit_abcd_stats.py'
+      - 'deploy/observability/compose.native-commit-abcd.yaml'
+      - 'deploy/observability/benchmark/native_commit_abcd_stats.py'
       - '.github/workflows/native-commit-abcd-e2e-1000.yml'
-      - 'scaling/src/WorkflowCore.Hub/HubNativeWorkflowStore.cs'
+      - 'src/runtime/WorkflowCore.Hub/HubNativeWorkflowStore.cs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,30 +36,30 @@ jobs:
         run: |
           set -euo pipefail
           export WFC_OBSERVABILITY_PROJECT="native-abcd-$GITHUB_RUN_ID"
-          mkdir -p scaling/observability/results/native-commit-abcd-e2e
-          chmod 0777 scaling/observability/results scaling/observability/results/native-commit-abcd-e2e
+          mkdir -p deploy/observability/results/native-commit-abcd-e2e
+          chmod 0777 deploy/observability/results deploy/observability/results/native-commit-abcd-e2e
           dc() {
-            docker compose -f scaling/observability/compose.yaml \
-              -f scaling/observability/compose.matching-ha.yaml \
-              -f scaling/observability/compose.matching-shards.yaml \
-              -f scaling/observability/compose.native-commit-abcd.yaml \
-              --env-file scaling/observability/.env.example "$@"
+            docker compose -f deploy/observability/compose.yaml \
+              -f deploy/observability/compose.matching-ha.yaml \
+              -f deploy/observability/compose.matching-shards.yaml \
+              -f deploy/observability/compose.native-commit-abcd.yaml \
+              --env-file deploy/observability/.env.example "$@"
           }
           dc config --quiet
-          (nproc; free -h; docker version) > scaling/observability/results/native-commit-abcd-e2e/runner.txt
+          (nproc; free -h; docker version) > deploy/observability/results/native-commit-abcd-e2e/runner.txt
           dc build hub hub-2 processor
       - name: Compare 1000 completed native workflows per arm
         shell: bash
         run: |
           set -euo pipefail
           export WFC_OBSERVABILITY_PROJECT="native-abcd-$GITHUB_RUN_ID"
-          OUT=scaling/observability/results/native-commit-abcd-e2e
-          ENVFILE=scaling/observability/.env.example
+          OUT=deploy/observability/results/native-commit-abcd-e2e
+          ENVFILE=deploy/observability/.env.example
           dc() {
-            docker compose -f scaling/observability/compose.yaml \
-              -f scaling/observability/compose.matching-ha.yaml \
-              -f scaling/observability/compose.matching-shards.yaml \
-              -f scaling/observability/compose.native-commit-abcd.yaml \
+            docker compose -f deploy/observability/compose.yaml \
+              -f deploy/observability/compose.matching-ha.yaml \
+              -f deploy/observability/compose.matching-shards.yaml \
+              -f deploy/observability/compose.native-commit-abcd.yaml \
               --env-file "$ENVFILE" "$@"
           }
           cleanup() { dc --profile offboarding-load --profile offboarding-k6 down --volumes --remove-orphans || true; }
@@ -99,7 +99,7 @@ jobs:
               }
             pg_id="$(dc ps -q postgres)"; hub_id="$(dc ps -q hub)"; hub2_id="$(dc ps -q hub-2)"
             test -n "$pg_id" && test -n "$hub_id" && test -n "$hub2_id"
-            python3 scaling/observability/benchmark/native_commit_abcd_stats.py snapshot \
+            python3 deploy/observability/benchmark/native_commit_abcd_stats.py snapshot \
               --postgres "$pg_id" --hub "$hub_id" --hub2 "$hub2_id" --output "$OUT/$stage-before.json"
             run="abcd-$stage-$GITHUB_RUN_ID-measured"
             dc --profile offboarding-k6 run --rm --no-deps \
@@ -108,9 +108,9 @@ jobs:
               k6-offboarding > "$OUT/$stage-k6.log" 2>&1 || {
                 tail -120 "$OUT/$stage-k6.log"; dc logs --tail=120 hub hub-2 processor; exit 1;
               }
-            python3 scaling/observability/benchmark/native_commit_abcd_stats.py snapshot \
+            python3 deploy/observability/benchmark/native_commit_abcd_stats.py snapshot \
               --postgres "$pg_id" --hub "$hub_id" --hub2 "$hub2_id" --output "$OUT/$stage-after.json"
-            cp scaling/observability/results/k6-offboarding-summary.json "$OUT/$stage-k6-summary.json"
+            cp deploy/observability/results/k6-offboarding-summary.json "$OUT/$stage-k6-summary.json"
             curl --fail-with-body -fsS -H "Authorization: Bearer $token" \
               "http://127.0.0.1:5110/api/hub/runs/$run/summary" > "$OUT/$stage-summary.json"
             printf "SELECT json_build_object('workflows',count(*),'completed',count(*) FILTER (WHERE state=2),'historyEvents',(SELECT count(*) FROM wfc_scale.hub_workflow_event e JOIN wfc_scale.hub_workflow x ON x.id=e.workflow_id WHERE x.run_id='%s'),'extraAttempts',(SELECT COALESCE(sum(GREATEST(t.attempts-1,0)),0) FROM wfc_scale.hub_task t JOIN wfc_scale.hub_workflow x ON x.id=t.workflow_id WHERE x.run_id='%s')) FROM wfc_scale.hub_workflow WHERE run_id='%s';\n" "$run" "$run" "$run" | \
@@ -135,14 +135,14 @@ jobs:
           print(json.dumps(row,indent=2))
           PY
           done
-          python3 scaling/observability/benchmark/native_commit_abcd_stats.py summarize --folder "$OUT"
+          python3 deploy/observability/benchmark/native_commit_abcd_stats.py summarize --folder "$OUT"
           cat "$OUT/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload PostgreSQL CPU I/O WAL and workflow latency reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: native-commit-abcd-e2e-1000
-          path: scaling/observability/results/native-commit-abcd-e2e/
+          path: deploy/observability/results/native-commit-abcd-e2e/
           retention-days: 14
       - name: Print diagnostics on failure
         if: failure()

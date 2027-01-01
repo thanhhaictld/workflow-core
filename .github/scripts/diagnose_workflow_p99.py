@@ -83,8 +83,8 @@ LEFT JOIN LATERAL (
 ORDER BY wf.completed_at-wf.created_at DESC NULLS LAST
 """
 command = [
-    "docker", "compose", "-f", "scaling/observability/compose.yaml",
-    "--env-file", "scaling/observability/.env.example", "exec", "-T",
+    "docker", "compose", "-f", "deploy/observability/compose.yaml",
+    "--env-file", "deploy/observability/.env.example", "exec", "-T",
     "postgres", "psql", "-X", "-U", "workflow", "-d", "workflow",
     "-c", "COPY (" + sql + ") TO STDOUT WITH (FORMAT csv, HEADER true)"
 ]

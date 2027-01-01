@@ -3,8 +3,8 @@ name: Golden native commit transaction A/B
 on:
   pull_request:
     paths:
-      - 'scaling/src/WorkflowCore.Hub/HubNativeWorkflowStore.cs'
-      - 'scaling/observability/compose.native-commit-prep-ab.yaml'
+      - 'src/runtime/WorkflowCore.Hub/HubNativeWorkflowStore.cs'
+      - 'deploy/observability/compose.native-commit-prep-ab.yaml'
       - '.github/workflows/golden-native-commit-prep-ab.yml'
   workflow_dispatch:
 
@@ -33,38 +33,38 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Verify solution builds
-        run: dotnet build scaling/WorkflowCore.Scaling.slnx -c Release
+        run: dotnet build WorkflowCore.slnx -c Release
       - name: Build reusable Hub/processor images and record runner
         shell: bash
         run: |
           set -euo pipefail
           export WFC_OBSERVABILITY_PROJECT="golden-tx-$GITHUB_RUN_ID"
-          mkdir -p scaling/observability/results/native-commit-prep-ab
+          mkdir -p deploy/observability/results/native-commit-prep-ab
           # k6 executes as a non-root user and writes its handleSummary JSON here.
-          chmod 0777 scaling/observability/results scaling/observability/results/native-commit-prep-ab
-          (nproc; free -h; docker version) > scaling/observability/results/native-commit-prep-ab/runner.txt
-          docker compose -f scaling/observability/compose.yaml \
-            -f scaling/observability/compose.matching-ha.yaml \
-            -f scaling/observability/compose.matching-shards.yaml \
-            -f scaling/observability/compose.native-commit-prep-ab.yaml \
-            --env-file scaling/observability/.env.example config --quiet
-          docker compose -f scaling/observability/compose.yaml \
-            -f scaling/observability/compose.matching-ha.yaml \
-            -f scaling/observability/compose.matching-shards.yaml \
-            -f scaling/observability/compose.native-commit-prep-ab.yaml \
-            --env-file scaling/observability/.env.example build hub hub-2 processor
+          chmod 0777 deploy/observability/results deploy/observability/results/native-commit-prep-ab
+          (nproc; free -h; docker version) > deploy/observability/results/native-commit-prep-ab/runner.txt
+          docker compose -f deploy/observability/compose.yaml \
+            -f deploy/observability/compose.matching-ha.yaml \
+            -f deploy/observability/compose.matching-shards.yaml \
+            -f deploy/observability/compose.native-commit-prep-ab.yaml \
+            --env-file deploy/observability/.env.example config --quiet
+          docker compose -f deploy/observability/compose.yaml \
+            -f deploy/observability/compose.matching-ha.yaml \
+            -f deploy/observability/compose.matching-shards.yaml \
+            -f deploy/observability/compose.native-commit-prep-ab.yaml \
+            --env-file deploy/observability/.env.example build hub hub-2 processor
       - name: Compare OFF ON ON OFF with fresh PostgreSQL per stage
         shell: bash
         run: |
           set -euo pipefail
           export WFC_OBSERVABILITY_PROJECT="golden-tx-$GITHUB_RUN_ID"
-          OUT=scaling/observability/results/native-commit-prep-ab
-          ENVFILE=scaling/observability/.env.example
+          OUT=deploy/observability/results/native-commit-prep-ab
+          ENVFILE=deploy/observability/.env.example
           dc() {
-            docker compose -f scaling/observability/compose.yaml \
-              -f scaling/observability/compose.matching-ha.yaml \
-              -f scaling/observability/compose.matching-shards.yaml \
-              -f scaling/observability/compose.native-commit-prep-ab.yaml \
+            docker compose -f deploy/observability/compose.yaml \
+              -f deploy/observability/compose.matching-ha.yaml \
+              -f deploy/observability/compose.matching-shards.yaml \
+              -f deploy/observability/compose.native-commit-prep-ab.yaml \
               --env-file "$ENVFILE" "$@"
           }
           cleanup() { dc --profile offboarding-load --profile offboarding-k6 down --volumes --remove-orphans || true; }
@@ -109,7 +109,7 @@ jobs:
               k6-offboarding > "$OUT/$stage-k6.log" 2>&1 || {
                 tail -120 "$OUT/$stage-k6.log"; dc logs --tail=120 hub hub-2 processor; exit 1;
               }
-            cp scaling/observability/results/k6-offboarding-summary.json "$OUT/$stage-k6-summary.json"
+            cp deploy/observability/results/k6-offboarding-summary.json "$OUT/$stage-k6-summary.json"
             curl --fail-with-body -fsS -H "Authorization: Bearer $token" \
               "http://127.0.0.1:5110/api/hub/runs/$run/summary" > "$OUT/$stage-summary.json"
             printf "SELECT json_build_object('workflows',count(*),'completed',count(*) FILTER (WHERE state=2),'historyEvents',(SELECT count(*) FROM wfc_scale.hub_workflow_event e JOIN wfc_scale.hub_workflow x ON x.id=e.workflow_id WHERE x.run_id='%s'),'extraAttempts',(SELECT COALESCE(sum(GREATEST(t.attempts-1,0)),0) FROM wfc_scale.hub_task t JOIN wfc_scale.hub_workflow x ON x.id=t.workflow_id WHERE x.run_id='%s')) FROM wfc_scale.hub_workflow WHERE run_id='%s';\n" "$run" "$run" "$run" | \
@@ -137,7 +137,7 @@ jobs:
           done
           python3 - <<'PY'
           import json, pathlib
-          out=pathlib.Path("scaling/observability/results/native-commit-prep-ab")
+          out=pathlib.Path("deploy/observability/results/native-commit-prep-ab")
           rows=[json.loads((out/f"{name}.json").read_text()) for name in ("off1","on1","on2","off2")]
           off=[row for row in rows if not row["prepareHistoryOutsideTransaction"]]
           on=[row for row in rows if row["prepareHistoryOutsideTransaction"]]
@@ -156,5 +156,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: golden-native-commit-prep-ab
-          path: scaling/observability/results/native-commit-prep-ab/
+          path: deploy/observability/results/native-commit-prep-ab/
           if-no-files-found: warn

@@ -2,7 +2,7 @@
 
 Continue from [Day 1](day-1-first-workflow.md) on the golden branch.
 
-[![Golden distributed gRPC topology](../../assets/architecture/golden-topology.png)](../../assets/architecture/golden-topology.png)
+[![Golden distributed gRPC topology](../../assets/architecture/golden-topology.svg)](../../assets/architecture/golden-topology.svg)
 
 ## 1. Compare the two supported sizes
 
@@ -40,7 +40,7 @@ For a named disposable four-processor lab, the read-only CI probe can check the 
 ```bash
 make obs-down OBS_PROCESSOR_COUNT=16
 make ups-4 OWNER_PROJECT=wfc-golden-demo
-python scaling/observability/benchmark/connectivity_probe.py --project wfc-golden-demo --processors 4 --output artifacts/golden-demo/network.json
+python deploy/observability/benchmark/connectivity_probe.py --project wfc-golden-demo --processors 4 --output artifacts/golden-demo/network.json
 make obs-test-light OWNER_PROJECT=wfc-golden-demo OBS_PROCESSOR_COUNT=4
 ```
 

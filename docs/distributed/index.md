@@ -11,13 +11,13 @@ cd workflow-core
 git fetch origin
 git switch experiment/distributed-connectivity
 make obs-setup
-# Review local database/admin credentials in scaling/observability/.env.
+# Review local database/admin credentials in deploy/observability/.env.
 make ups-4
 ```
 
-[![Golden runtime architecture](../assets/architecture/golden-topology.png)](../assets/architecture/golden-topology.png)
+[![Golden runtime architecture](../assets/architecture/golden-topology.svg)](../assets/architecture/golden-topology.svg)
 
-Two Hubs, four matching partitions, four or sixteen processors (8 workflow and 8 activity slots each), a shared writable PostgreSQL primary, full telemetry. Both launch sizes load the same [Canonical profile](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/scaling/observability/golden.mk); there are no required transport flags.
+Two Hubs, four matching partitions, four or sixteen processors (8 workflow and 8 activity slots each), a shared writable PostgreSQL primary, full telemetry. Both launch sizes load the same [Canonical profile](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/deploy/observability/golden.mk); there are no required transport flags.
 
 [Latest verified runtime CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47668157066) (9/9 jobs passed), including the [corrected direct-SIGKILL suite](https://github.com/thanhhaictld/workflow-core/actions/runs/47667045451).
 

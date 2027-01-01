@@ -26,7 +26,7 @@ jobs:
     - name: Build
       run: dotnet build --no-restore
     - name: Unit Tests
-      run: dotnet test test/WorkflowCore.UnitTests --no-build --verbosity detailed --logger "trx;LogFileName=UnitTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
+      run: dotnet test tests/core/WorkflowCore.UnitTests --no-build --verbosity detailed --logger "trx;LogFileName=UnitTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
     - name: Publish Test Results
       uses: dorny/test-reporter@v1
       if: success() || failure()
@@ -58,7 +58,7 @@ jobs:
       - name: Build
         run: dotnet build --no-restore
       - name: Integration Tests
-        run: dotnet test test/WorkflowCore.IntegrationTests --no-build --verbosity detailed --logger "trx;LogFileName=IntegrationTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
+        run: dotnet test tests/core/WorkflowCore.IntegrationTests --no-build --verbosity detailed --logger "trx;LogFileName=IntegrationTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
       - name: Publish Test Results
         uses: dorny/test-reporter@v1
         if: success() || failure()
@@ -90,7 +90,7 @@ jobs:
       - name: Build
         run: dotnet build --no-restore
       - name: MongoDB Tests
-        run: dotnet test test/WorkflowCore.Tests.MongoDB --no-build --verbosity detailed --logger "trx;LogFileName=MongoDBTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
+        run: dotnet test tests/core/WorkflowCore.Tests.MongoDB --no-build --verbosity detailed --logger "trx;LogFileName=MongoDBTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
       - name: Publish Test Results
         uses: dorny/test-reporter@v1
         if: success() || failure()
@@ -122,7 +122,7 @@ jobs:
       - name: Build
         run: dotnet build --no-restore
       - name: MySQL Tests
-        run: dotnet test test/WorkflowCore.Tests.MySQL --no-build --verbosity detailed --logger "trx;LogFileName=MySQLTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
+        run: dotnet test tests/core/WorkflowCore.Tests.MySQL --no-build --verbosity detailed --logger "trx;LogFileName=MySQLTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
       - name: Publish Test Results
         uses: dorny/test-reporter@v1
         if: success() || failure()
@@ -154,7 +154,7 @@ jobs:
       - name: Build
         run: dotnet build --no-restore
       - name: PostgreSQL Tests
-        run: dotnet test test/WorkflowCore.Tests.PostgreSQL --no-build --verbosity detailed --logger "trx;LogFileName=PostgreSQLTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
+        run: dotnet test tests/core/WorkflowCore.Tests.PostgreSQL --no-build --verbosity detailed --logger "trx;LogFileName=PostgreSQLTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
       - name: Publish Test Results
         uses: dorny/test-reporter@v1
         if: success() || failure()
@@ -186,7 +186,7 @@ jobs:
       - name: Build
         run: dotnet build --no-restore
       - name: Redis Tests
-        run: dotnet test test/WorkflowCore.Tests.Redis --no-build --verbosity detailed --logger "trx;LogFileName=RedisTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
+        run: dotnet test tests/core/WorkflowCore.Tests.Redis --no-build --verbosity detailed --logger "trx;LogFileName=RedisTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
       - name: Publish Test Results
         uses: dorny/test-reporter@v1
         if: success() || failure()
@@ -218,7 +218,7 @@ jobs:
       - name: Build
         run: dotnet build --no-restore
       - name: SQL Server Tests
-        run: dotnet test test/WorkflowCore.Tests.SqlServer --no-build --verbosity detailed --logger "trx;LogFileName=SQLServerTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
+        run: dotnet test tests/core/WorkflowCore.Tests.SqlServer --no-build --verbosity detailed --logger "trx;LogFileName=SQLServerTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
       - name: Publish Test Results
         uses: dorny/test-reporter@v1
         if: success() || failure()
@@ -252,7 +252,7 @@ jobs:
       - name: Allow Elasticsearch mmap
         run: sudo sysctl -w vm.max_map_count=262144
       - name: Elasticsearch Tests
-        run: dotnet test test/WorkflowCore.Tests.Elasticsearch --no-build --verbosity detailed --logger "trx;LogFileName=ElasticsearchTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
+        run: dotnet test tests/core/WorkflowCore.Tests.Elasticsearch --no-build --verbosity detailed --logger "trx;LogFileName=ElasticsearchTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
       - name: Publish Test Results
         uses: dorny/test-reporter@v1
         if: success() || failure()
@@ -284,7 +284,7 @@ jobs:
       - name: Build
         run: dotnet build --no-restore
       - name: Oracle Tests
-        run: dotnet test test/WorkflowCore.Tests.Oracle --no-build --verbosity detailed --logger "trx;LogFileName=OracleTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
+        run: dotnet test tests/core/WorkflowCore.Tests.Oracle --no-build --verbosity detailed --logger "trx;LogFileName=OracleTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
       - name: Publish Test Results
         uses: dorny/test-reporter@v1
         if: success() || failure()
@@ -316,7 +316,7 @@ jobs:
       - name: Build
         run: dotnet build --no-restore
       - name: Azure Tests
-        run: dotnet test test/WorkflowCore.Tests.Azure --no-build --verbosity detailed --logger "trx;LogFileName=AzureTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
+        run: dotnet test tests/core/WorkflowCore.Tests.Azure --no-build --verbosity detailed --logger "trx;LogFileName=AzureTests.trx" --logger "console;verbosity=detailed" --results-directory ./test-results -p:ParallelizeTestCollections=false
       - name: Publish Test Results
         uses: dorny/test-reporter@v1
         if: success() || failure()

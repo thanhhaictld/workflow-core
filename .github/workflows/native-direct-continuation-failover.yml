@@ -17,7 +17,7 @@ jobs:
       WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION: 'true'
       WFC_HUB_DIRECT_TEST_FAULT_WINDOW: ${{ matrix.window }}
       OWNER_PROJECT: wfc-direct-fault-${{ github.run_id }}
-      OBS_ENV_FILE: scaling/observability/.env.example
+      OBS_ENV_FILE: deploy/observability/.env.example
       OWNER_PYTHON: python3
       OWNER_RESULTS: artifacts/direct-fault
     steps:
@@ -26,7 +26,7 @@ jobs:
         run: make ups-16 WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION=true
       - name: Kill exact process in durable continuation window
         run: |
-          python3 scaling/observability/benchmark/direct_continuation_failover.py \
+          python3 deploy/observability/benchmark/direct_continuation_failover.py \
             --project "$OWNER_PROJECT" --window "$WFC_HUB_DIRECT_TEST_FAULT_WINDOW" \
             --env-file "$OBS_ENV_FILE" --output "artifacts/direct-fault/$WFC_HUB_DIRECT_TEST_FAULT_WINDOW"
       - name: Upload evidence

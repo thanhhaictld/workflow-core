@@ -276,4 +276,4 @@ public class Startup
 
 ## More Information
 
-See the [Workflow Middleware](https://github.com/danielgerlag/workflow-core/tree/master/src/samples/WorkflowCore.Sample19) sample for full examples of workflow middleware in action.
+See the [Workflow Middleware](https://github.com/danielgerlag/workflow-core/tree/master/samples/core/WorkflowCore.Sample19) sample for full examples of workflow middleware in action.

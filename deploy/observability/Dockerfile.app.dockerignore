@@ -1,0 +1,30 @@
+# Keep the generic .NET build recipe's source and MSBuild configuration.
+*
+!global.json
+!src/
+!src/**
+!src/runtime/
+!src/runtime/**
+!src/protocol/
+!src/protocol/**
+!sdk/
+!sdk/**
+!samples/
+!samples/**
+
+# Generated files, test projects, documentation and local configuration are
+# not inputs to the observability application images.
+**/bin/
+**/obj/
+**/node_modules/
+**/.next/
+**/tests/core/
+**/tests/
+**/*.md
+**/.env
+**/.env.*
+samples/core/
+src/core/extensions/
+src/core/WorkflowCore.Testing/
+docs/runtime/
+deploy/observability/results/

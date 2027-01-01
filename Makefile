@@ -3,9 +3,9 @@
 .DEFAULT_GOAL := help
 
 PWSH ?= pwsh
-# Canonical launch defaults are in scaling/observability/golden.mk.
-OBS_COMPOSE_FILE ?= scaling/observability/compose.yaml
-OBS_ENV_FILE ?= scaling/observability/.env
+# Canonical launch defaults are in deploy/observability/golden.mk.
+OBS_COMPOSE_FILE ?= deploy/observability/compose.yaml
+OBS_ENV_FILE ?= deploy/observability/.env
 OWNER_PROJECT ?=
 OWNER_PORT_BASE ?= 0
 OWNER_RESULTS ?= artifacts/owner-recovery
@@ -29,7 +29,7 @@ FAST_PATH_RESULTS ?= artifacts/native-direct-continuation
 GOLDEN_TARGETS := ups-4 ups-16 obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light
 .PHONY: help ups-4 ups-16 obs-setup obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light obs-matcher-failover go-obs-config go-obs-ps go-obs-logs go-obs-down go-obs-test-light go-obs-test go-ups-4
 
-include scaling/observability/golden.mk
+include deploy/observability/golden.mk
 
 # Preserve the established large durable audit contract for this target.
 obs-test: K6_POLICY_COUNT := 16000
@@ -43,7 +43,7 @@ help:
 	@$(PWSH) -NoProfile -Command "Write-Output 'Targets: help ups-4 ups-16 obs-setup obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k obs-test obs-test-light obs-matcher-failover'; Write-Output 'Go: go-ups-4 go-obs-config go-obs-ps go-obs-logs go-obs-down go-obs-test-light go-obs-test'; Write-Output 'Fast path: fast-path-test fast-path-test-light fast-path-test-16k (isolated PostgreSQL ABBA benchmark).'; Write-Output 'obs-test-light runs 100 workflows with 10 VUs.'; Write-Output 'ups-4 and ups-16 share the distributed gRPC + direct continuation baseline; only processor replica count differs. obs-clean removes the Compose stack and its volumes.'; Write-Output 'Use pwsh -NoProfile -File scripts/dev.ps1 help for the development stack.'"
 
 obs-setup:
-	@$(PWSH) -NoProfile -Command "if (Test-Path -LiteralPath '$(OBS_ENV_FILE)') { Write-Host 'Keeping existing $(OBS_ENV_FILE)' } else { Copy-Item -LiteralPath 'scaling/observability/.env.example' -Destination '$(OBS_ENV_FILE)'; Write-Host 'Created $(OBS_ENV_FILE); edit its token and password before starting.' }"
+	@$(PWSH) -NoProfile -Command "if (Test-Path -LiteralPath '$(OBS_ENV_FILE)') { Write-Host 'Keeping existing $(OBS_ENV_FILE)' } else { Copy-Item -LiteralPath 'deploy/observability/.env.example' -Destination '$(OBS_ENV_FILE)'; Write-Host 'Created $(OBS_ENV_FILE); edit its token and password before starting.' }"
 
 
 # Same baseline as ups-16; vary only the number of processor replicas.
@@ -57,8 +57,8 @@ obs-config obs-ps obs-logs obs-down obs-clean obs-test-4k:
 	@$(PWSH) -NoProfile -File scripts/owner-recovery.ps1 $(patsubst obs-%,%,$@) -ComposeFile "$(OBS_COMPOSE_FILE)" -EnvFile "$(OBS_ENV_FILE)" -Project "$(OWNER_PROJECT)" -PortBase $(OWNER_PORT_BASE) -Processors $(OBS_PROCESSOR_COUNT) -Results "$(OWNER_RESULTS)" -Python "$(OWNER_PYTHON)" -Filter "$(OWNER_TEST_FILTER)" -Victim "$(OWNER_FAULT_VICTIM)" -Mode "$(OWNER_FAULT_MODE)" -Repeat $(OWNER_FAULT_REPEAT) -StressMode "$(K6_POLICY_MODE)" -Count $(K6_POLICY_COUNT) -Vus $(K6_POLICY_VUS) -TimeoutSeconds $(K6_POLICY_TIMEOUT_SECONDS)
 
 obs-matcher-failover:
-	@dotnet build scaling/WorkflowCore.Scaling.slnx -c Release
-	@$(PWSH) -NoProfile -File scaling/benchmarks/hub-matching-failover-suite.ps1
+	@dotnet build WorkflowCore.slnx -c Release
+	@$(PWSH) -NoProfile -File benchmarks/hub-matching-failover-suite.ps1
 
 obs-test obs-test-light:
 	@$(PWSH) -NoProfile -File scripts/owner-recovery.ps1 stress-test -ComposeFile "$(OBS_COMPOSE_FILE)" -EnvFile "$(OBS_ENV_FILE)" -Project "$(OWNER_PROJECT)" -PortBase $(OWNER_PORT_BASE) -Processors $(OBS_PROCESSOR_COUNT) -Results "$(OWNER_RESULTS)" -Python "$(OWNER_PYTHON)" -Filter "$(OWNER_TEST_FILTER)" -Victim "$(OWNER_FAULT_VICTIM)" -Mode "$(OWNER_FAULT_MODE)" -Repeat $(OWNER_FAULT_REPEAT) -StressMode "$(K6_POLICY_MODE)" -Count $(K6_POLICY_COUNT) -Vus $(K6_POLICY_VUS) -TimeoutSeconds $(K6_POLICY_TIMEOUT_SECONDS)

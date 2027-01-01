@@ -10,7 +10,7 @@ Run two onboarding workflows, stop the processor during `provision-tenant`, and 
 You need the .NET 10 SDK, PowerShell 7.4 or later, and a local Docker engine running Linux containers. Open PowerShell at the repository root on `master` and run the lab commands in the same shell.
 
 ```powershell
-dotnet build scaling/WorkflowCore.Scaling.slnx -c Release
+dotnet build WorkflowCore.slnx -c Release
 ```
 
 Start a dedicated PostgreSQL 17 container bound to loopback. The failover harness uses the development database credentials below and clones the migrated `wfc_scale` schema into a separate database for each run. If port `55433` is busy, set `$labPort` to a free port before starting the container.
@@ -18,7 +18,7 @@ Start a dedicated PostgreSQL 17 container bound to loopback. The failover harnes
 ```powershell
 $labDb = 'wfc-processor-affinity-lab'
 $labPort = 55433
-$migrations = (Resolve-Path scaling/sql).Path
+$migrations = (Resolve-Path migrations).Path
 
 docker run --rm -d --name $labDb -p "127.0.0.1:${labPort}:5432" `
     -e POSTGRES_DB=workflow -e POSTGRES_USER=workflow `
@@ -34,7 +34,7 @@ do {
     Start-Sleep -Seconds 1
 } while ($true)
 
-Get-ChildItem scaling/sql -Filter '*.sql' -File |
+Get-ChildItem migrations -Filter '*.sql' -File |
     Where-Object Name -Match '^[0-9]{3}_' |
     Where-Object Name -NotMatch '^(023|025|026|027)_' |
     Sort-Object Name |
@@ -52,7 +52,7 @@ This applies migrations `041`–`043`, which add placement metadata and lease pr
 ## 2. Recover an activity with required placement
 
 ```powershell
-$harness = './scaling/benchmarks/hub-push-failover.ps1'
+$harness = './benchmarks/hub-push-failover.ps1'
 pwsh -NoProfile -File $harness -Scenario worker-during-execution -Affinity required -BulkNativeActivities
 ```
 
@@ -70,10 +70,10 @@ Here the initial worker is still `eastus/node-01`. The replacement advertises `w
 
 ## 4. Read the placement evidence
 
-Each run prints a result and saves it with the process logs under `scaling/benchmarks/results/push-local/failover/`. Read the most recent preferred run.
+Each run prints a result and saves it with the process logs under `benchmarks/results/push-local/failover/`. Read the most recent preferred run.
 
 ```powershell
-$report = Get-ChildItem scaling/benchmarks/results/push-local/failover `
+$report = Get-ChildItem benchmarks/results/push-local/failover `
     -Filter '*-preferred-*-result.json' -File |
     Sort-Object LastWriteTime -Descending |
     Select-Object -First 1 |
@@ -96,7 +96,7 @@ If the run fails, start with `errors` and the Hub and Provisioner logs for that 
 
 ## 5. Apply the policy in your own workflow
 
-In a native activity registration, set `activity.Affinity` using `HubProcessorAffinity` from `WorkflowCore.Hub`. The sample selects its policy through `WFC_SAMPLE_FAILOVER_AFFINITY`. Use the same pattern alongside your activity's input and output mappings. [Onboarding sample registration](https://github.com/thanhhaictld/workflow-core/blob/master/scaling/sample/onboarding/WorkflowCore.Provisioner.Host/Program.cs)
+In a native activity registration, set `activity.Affinity` using `HubProcessorAffinity` from `WorkflowCore.Hub`. The sample selects its policy through `WFC_SAMPLE_FAILOVER_AFFINITY`. Use the same pattern alongside your activity's input and output mappings. [Onboarding sample registration](https://github.com/thanhhaictld/workflow-core/blob/master/samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/Program.cs)
 
 ```csharp
 // Use inside the AddActivity registration callback.

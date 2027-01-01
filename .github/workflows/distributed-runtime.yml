@@ -4,21 +4,29 @@ on:
     branches: [feat/distributed-postgres-runtime, feat/distributed-postgres-execution-journal, feat/workflow-monitor-dashboard, feat/workflow-definition-version-management, feat/workflow-hub-gateway-concurrency, feat/workflow-hub-otel-observability, refactor/scaling-project-layout, feat/hub-remote-processor-scheduler]
   pull_request:
     paths:
-      - 'scaling/src/WorkflowCore.Scaling.PostgreSQL/**'
-      - 'scaling/src/WorkflowCore.Hub/**'
-      - 'scaling/src/WorkflowCore.Hub.Gateway/**'
-      - 'scaling/src/WorkflowCore.Hub.Telemetry/**'
-      - 'scaling/src/WorkflowCore.Hub.Server/**'
-      - 'src/WorkflowCore/**'
-      - 'scaling/monitor/api/**'
-      - 'scaling/sample/onboarding/WorkflowCore.Scaling.Samples/**'
-      - 'scaling/sample/onboarding/WorkflowCore.Scaling.Worker/**'
-      - 'scaling/**'
-      - 'scaling/monitor/**'
+      - 'src/runtime/WorkflowCore.Scaling.PostgreSQL/**'
+      - 'src/runtime/WorkflowCore.Hub/**'
+      - 'src/runtime/WorkflowCore.Hub.Gateway/**'
+      - 'src/runtime/WorkflowCore.Hub.Telemetry/**'
+      - 'src/runtime/WorkflowCore.Hub.Server/**'
+      - 'src/core/WorkflowCore/**'
+      - 'monitor/api/**'
+      - 'samples/onboarding/dotnet/WorkflowCore.Scaling.Samples/**'
+      - 'samples/onboarding/dotnet/WorkflowCore.Scaling.Worker/**'
+      - 'monitor/**'
+      - 'src/protocol/**'
+      - 'sdk/dotnet/**'
+      - 'sdk/go/**'
+      - 'samples/onboarding/**'
+      - 'samples/offboarding/**'
+      - 'samples/multi-language/**'
+      - 'deploy/**'
+      - 'migrations/**'
+      - 'benchmarks/**'
       - 'Makefile'
       - 'scripts/**'
-      - 'scaling/compose.monitor.yaml'
-      - 'scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/**'
+      - 'deploy/compose.monitor.yaml'
+      - 'tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/**'
       - '.github/workflows/distributed-runtime.yml'
   workflow_dispatch:
 
@@ -51,22 +59,22 @@ jobs:
           go-version: '1.23.x'
       - name: Apply database schema
         run: |
-          docker run --rm --network host -v "$PWD/scaling/sql:/migrations:ro" migrate/migrate:v4.20.1 -path=/migrations -database "postgres://workflow:workflow_dev_only@localhost:5432/workflow?sslmode=disable" up      - name: Build dedicated scaling solution
-        run: dotnet build scaling/WorkflowCore.Scaling.slnx -c Release
+          docker run --rm --network host -v "$PWD/migrations:/migrations:ro" migrate/migrate:v4.20.1 -path=/migrations -database "postgres://workflow:workflow_dev_only@localhost:5432/workflow?sslmode=disable" up      - name: Build dedicated scaling solution
+        run: dotnet build WorkflowCore.slnx -c Release
       - name: Build OTEL library
-        run: dotnet build scaling/src/WorkflowCore.Hub.Telemetry/WorkflowCore.Hub.Telemetry.csproj -c Release
+        run: dotnet build src/runtime/WorkflowCore.Hub.Telemetry/WorkflowCore.Hub.Telemetry.csproj -c Release
       - name: Build native-only offboarding processor
-        run: dotnet build scaling/sample/offboarding/WorkflowCore.Offboarding.Processor/WorkflowCore.Offboarding.Processor.csproj -c Release
+        run: dotnet build samples/offboarding/dotnet/WorkflowCore.Offboarding.Processor/WorkflowCore.Offboarding.Processor.csproj -c Release
       - name: Build standalone Hub gateway
-        run: dotnet build scaling/src/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release
+        run: dotnet build src/runtime/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release
       - name: Build benchmark API
-        run: dotnet build scaling/monitor/api/WorkflowCore.Scaling.Api.csproj -c Release
+        run: dotnet build monitor/api/WorkflowCore.Scaling.Api.csproj -c Release
       - name: Build standalone sample worker
-        run: dotnet build scaling/sample/onboarding/WorkflowCore.Scaling.Worker/WorkflowCore.Scaling.Worker.csproj -c Release
+        run: dotnet build samples/onboarding/dotnet/WorkflowCore.Scaling.Worker/WorkflowCore.Scaling.Worker.csproj -c Release
       - name: Restore and test
-        run: dotnet test scaling/tests/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release --logger "console;verbosity=normal"
+        run: dotnet test tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release --logger "console;verbosity=normal"
       - name: Test Go SDK conformance and public API
-        run: go -C scaling/sdk/go test -race ./...
+        run: go -C sdk/go test -race ./...
       - name: Native combined-host crash recovery
         env:
           WFC_HUB_AUTH_TOKEN: ci-native-hub-secret-please-change-2026
@@ -76,7 +84,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: scaling/monitor
+        working-directory: monitor
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -106,7 +114,7 @@ jobs:
           pwsh -NoProfile -File scripts/dev.ps1 help
           pwsh -NoProfile -File scripts/dev.ps1 check-tools -SkipDocker
           make -n help ups-16 obs-setup obs-config obs-ps obs-logs obs-down obs-test-4k obs-test obs-matcher-failover
-          docker compose -f scaling/compose.monitor.yaml config --quiet
+          docker compose -f deploy/compose.monitor.yaml config --quiet
       - name: Bootstrap complete local stack
         run: pwsh -NoProfile -File scripts/dev.ps1 bootstrap
       - name: Run dedicated worker and test sample onboarding end-to-end
@@ -144,7 +152,7 @@ jobs:
           WFC_HUB_MATCHING_PEERS=http://127.0.0.1:5100 \
           WFC_HUB_MATCHING_PARTITIONS=1 \
           WFC_PG="Host=127.0.0.1;Port=55432;Database=workflow;Username=workflow;Password=workflow_dev_only" \
-            dotnet run --no-launch-profile --project scaling/src/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj \
+            dotnet run --no-launch-profile --project src/runtime/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj \
             --urls http://127.0.0.1:5100 > /tmp/hub-standalone.log 2>&1 &
           hub_pid=$!
           for attempt in {1..40}; do
@@ -156,13 +164,13 @@ jobs:
           # existing standalone worker starts; the Gateway stays business-agnostic.
           env -u WFC_PG WFC_HUB_URL=http://127.0.0.1:5100 \
             dotnet run --no-launch-profile \
-            --project scaling/sample/onboarding/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj \
+            --project samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj \
             -- --register-only
           # Combined Provisioner receives no workflow PostgreSQL credentials.
           env -u WFC_PG WFC_HUB_URL=http://127.0.0.1:5100 WFC_HUB_PUSH_ENABLED=true \
             WFC_HUB_MATCHING_PARTITIONS=1 WORKFLOW_WORKERS=4 ACTIVITY_WORKERS=4 \
             dotnet run --no-launch-profile \
-            --project scaling/sample/onboarding/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj \
+            --project samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj \
             > /tmp/hub-remote-worker.log 2>&1 &
           remote_pid=$!
           if ! pwsh -NoProfile -File scripts/test-hub-gateway.ps1 -ApiUrl http://127.0.0.1:5100 -TimeoutSeconds 90; then
@@ -261,18 +269,18 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Apply database schema
         run: |
-          docker run --rm --network host -v "$PWD/scaling/sql:/migrations:ro" migrate/migrate:v4.20.1 -path=/migrations -database "postgres://workflow:workflow_dev_only@localhost:5432/workflow?sslmode=disable" up      - name: Build Hub, remote worker and performance harness
+          docker run --rm --network host -v "$PWD/migrations:/migrations:ro" migrate/migrate:v4.20.1 -path=/migrations -database "postgres://workflow:workflow_dev_only@localhost:5432/workflow?sslmode=disable" up      - name: Build Hub, remote worker and performance harness
         run: |
-          dotnet build scaling/src/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release
-          dotnet build scaling/sample/onboarding/WorkflowCore.Scaling.Worker/WorkflowCore.Scaling.Worker.csproj -c Release
-          dotnet build scaling/sample/onboarding/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj -c Release
-          dotnet build scaling/sample/onboarding/WorkflowCore.Hub.LoadTest/WorkflowCore.Hub.LoadTest.csproj -c Release
+          dotnet build src/runtime/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release
+          dotnet build samples/onboarding/dotnet/WorkflowCore.Scaling.Worker/WorkflowCore.Scaling.Worker.csproj -c Release
+          dotnet build samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj -c Release
+          dotnet build samples/onboarding/dotnet/WorkflowCore.Hub.LoadTest/WorkflowCore.Hub.LoadTest.csproj -c Release
       - name: Stage 1000 workflows, then execute all via DB-free workers
         shell: bash
         run: |
           set -euo pipefail
           dotnet run --no-build -c Release \
-            --project scaling/src/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj \
+            --project src/runtime/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj \
             --urls http://127.0.0.1:5100 > /tmp/perf-hub.log 2>&1 &
           hub_pid=$!
           worker_pids=''
@@ -288,11 +296,11 @@ jobs:
           curl -fsS http://127.0.0.1:5100/health/ready
           # Publish immutable workflow/activity metadata without starting the Provisioner lanes.
           env -u WFC_PG dotnet run --no-build -c Release \
-            --project scaling/sample/onboarding/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj \
+            --project samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj \
             -- --register-only
           # No workflow lanes yet: all 1000 workflow instances must be durably pending.
           if ! WFC_LOAD_PHASE=submit dotnet run --no-build -c Release \
-            --project scaling/sample/onboarding/WorkflowCore.Hub.LoadTest/WorkflowCore.Hub.LoadTest.csproj; then
+            --project samples/onboarding/dotnet/WorkflowCore.Hub.LoadTest/WorkflowCore.Hub.LoadTest.csproj; then
             tail -150 /tmp/perf-hub.log
             exit 1
           fi
@@ -300,12 +308,12 @@ jobs:
             # Stateless worker processes share no files or PostgreSQL credentials.
             env -u WFC_PG \
               WORKFLOW_WORKERS=16 ACTIVITY_WORKERS=32 dotnet run --no-build -c Release \
-              --project scaling/sample/onboarding/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj \
+              --project samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj \
               > "/tmp/perf-worker-$i.log" 2>&1 &
             worker_pids="$worker_pids $!"
           done
           if ! WFC_LOAD_PHASE=verify dotnet run --no-build -c Release \
-            --project scaling/sample/onboarding/WorkflowCore.Hub.LoadTest/WorkflowCore.Hub.LoadTest.csproj; then
+            --project samples/onboarding/dotnet/WorkflowCore.Hub.LoadTest/WorkflowCore.Hub.LoadTest.csproj; then
             tail -150 /tmp/perf-hub.log
             for i in 1 2 3 4; do tail -100 "/tmp/perf-worker-$i.log"; done
             exit 1

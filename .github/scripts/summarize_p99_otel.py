@@ -10,8 +10,8 @@ import math
 import pathlib
 import statistics
 
-ROOT = pathlib.Path("scaling/observability/results/p99-100")
-TRACE = pathlib.Path("scaling/observability/results/otel-p99/traces.json")
+ROOT = pathlib.Path("deploy/observability/results/p99-100")
+TRACE = pathlib.Path("deploy/observability/results/otel-p99/traces.json")
 if not TRACE.exists():
     raise RuntimeError("Missing OTLP archive: diagnostic MUST export traces")
 slow = {}

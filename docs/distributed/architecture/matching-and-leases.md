@@ -1,6 +1,6 @@
 # Matching, task leases and distributed gRPC
 
-[![Fast-path waterfall: matching, activity completion, direct continuation and fallback](../../assets/architecture/fast-path-waterfall.png)](../../assets/architecture/fast-path-waterfall.png)
+[![Fast-path waterfall: matching, activity completion, direct continuation and fallback](../../assets/architecture/fast-path-waterfall.svg)](../../assets/architecture/fast-path-waterfall.svg)
 
 ## Normal admission
 

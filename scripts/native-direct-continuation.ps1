@@ -16,7 +16,7 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $runId = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0,8)
 $container = "wfc-direct-bench-$runId"
 $created = $false
-$project = Join-Path $root 'scaling/benchmarks/native-direct-continuation/NativeDirectContinuation.csproj'
+$project = Join-Path $root 'benchmarks/native-direct-continuation/NativeDirectContinuation.csproj'
 $envKeys = @('WFC_TEST_PG','BENCH_COUNT','BENCH_CONCURRENCY','BENCH_REPORT','BENCH_POSTGRES_CONTAINER')
 $savedEnv = @{}
 foreach ($key in $envKeys) { $savedEnv[$key] = [Environment]::GetEnvironmentVariable($key) }
@@ -48,7 +48,7 @@ try {
         throw "Unexpected PostgreSQL port mapping: $mapping"
     }
     $port = [int]$Matches[1]
-    $sqlPath = (Resolve-Path (Join-Path $root 'scaling/sql')).Path
+    $sqlPath = (Resolve-Path (Join-Path $root 'migrations')).Path
     $migrationUrl = "postgres://workflow:workflow_dev_only@localhost:5432/workflow?sslmode=disable"
     Invoke-Checked docker @('run','--rm','--network',('container:' + $container),'-v',($sqlPath + ':/migrations:ro'),
         'migrate/migrate:v4.20.1','-path=/migrations',('-database=' + $migrationUrl),'up')

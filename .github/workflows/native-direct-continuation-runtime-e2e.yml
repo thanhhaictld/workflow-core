@@ -16,8 +16,8 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Build real Hub and processor
         run: |
-          dotnet build scaling/src/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release --nologo
-          dotnet build scaling/sample/offboarding/WorkflowCore.Offboarding.Processor/WorkflowCore.Offboarding.Processor.csproj -c Release --nologo
+          dotnet build src/runtime/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj -c Release --nologo
+          dotnet build samples/offboarding/dotnet/WorkflowCore.Offboarding.Processor/WorkflowCore.Offboarding.Processor.csproj -c Release --nologo
   golden-runtime:
     needs: compile-runtime
     runs-on: ubuntu-latest
@@ -29,7 +29,7 @@ jobs:
     env:
       WFC_HUB_EXPERIMENTAL_DIRECT_CONTINUATION: ${{ matrix.enabled }}
       OWNER_PROJECT: wfc-direct-runtime
-      OBS_ENV_FILE: scaling/observability/.env.example
+      OBS_ENV_FILE: deploy/observability/.env.example
       OWNER_PYTHON: python3
       OWNER_RESULTS: artifacts/direct-runtime
     steps:

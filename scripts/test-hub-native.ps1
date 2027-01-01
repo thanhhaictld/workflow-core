@@ -14,7 +14,7 @@ $runId = 'native-smoke-' + [guid]::NewGuid().ToString('N')
 $managed = [Collections.Generic.List[object]]::new()
 
 function Start-ManagedHost([string]$Project, [switch]$RegisterOnly) {
-    $projectDir = if ($Project -eq 'WorkflowCore.Hub.Server') { "scaling/src/$Project" } else { "scaling/sample/onboarding/$Project" }
+    $projectDir = if ($Project -eq 'WorkflowCore.Hub.Server') { "src/runtime/$Project" } else { "samples/onboarding/dotnet/$Project" }
     $binary = Join-Path $root "$projectDir/bin/Release/net10.0/$Project.dll"
     if (-not (Test-Path -LiteralPath $binary)) { throw "Build the Release scaling solution first: $binary" }
     $start = [Diagnostics.ProcessStartInfo]::new('dotnet')
