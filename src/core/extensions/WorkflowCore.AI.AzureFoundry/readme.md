@@ -43,7 +43,7 @@ dotnet add package WorkflowCore.AI.AzureFoundry
 
 ```csharp
 // 1. Configure services
-services.AddWorkflow();
+services.AddWorkflowEngine();
 services.AddAzureFoundry(options =>
 {
     options.Endpoint = "https://myresource.services.ai.azure.com";
@@ -71,11 +71,8 @@ public class CustomerSupportWorkflow : IWorkflow<SupportData>
     }
 }
 
-// 3. Run the workflow
-var workflowId = await host.StartWorkflow("CustomerSupport", new SupportData 
-{ 
-    CustomerQuery = "How do I reset my password?" 
-});
+// Register the workflow with the processor. Submit it through the Hub API or
+// a Hub client; this extension does not start a local workflow host.
 ```
 
 ## Configuration
@@ -446,22 +443,9 @@ services.AddAzureFoundry(options =>
 
 ## Samples
 
-See the [sample project](../../../../samples/core/WorkflowCore.Sample.AzureFoundry/) for complete working examples:
-
-| Sample | Description |
-|--------|-------------|
-| **Simple Chat** | Basic LLM chat completion workflow |
-| **Agent with Tools** | Agentic workflow with weather and calculator tools |
-| **Human Review** | Human-in-the-loop approval workflow |
-
-### Running the Sample
-
-```bash
-cd samples/core/WorkflowCore.Sample.AzureFoundry
-cp .env.example .env
-# Edit .env with your Azure AI credentials
-dotnet run
-```
+The examples in this document show the extension's step bodies and bindings.
+Use a processor project to register them, and use Hub APIs or SDKs to submit
+workflow instances. The older embedded-host sample has been retired.
 
 ## API Reference
 

@@ -13,10 +13,14 @@ PM> Install-Package WorkflowCore.AI
 Register an `IChatClient` and the step:
 
 ```c#
-services.AddWorkflow();
+services.AddWorkflowEngine();
 services.AddChatClient(new OllamaApiClient(new Uri("http://localhost:11434"), "llama3.2"));
 services.AddWorkflowChatClientStep();
 ```
+
+This registers the processor-side builder and executor. A durable distributed
+application should register the same step with `AddHubWorkflowRuntime`; the
+Hub and its client APIs own workflow submission and state.
 
 ## Usage
 

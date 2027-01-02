@@ -29,8 +29,6 @@ public sealed class HubExecutionSessionAccessor
 
 internal sealed class HubNativeLifeCyclePublisher(HubExecutionSessionAccessor sessions) : ILifeCycleEventPublisher
 {
-    public void Start() => throw new InvalidOperationException("The native lifecycle publisher is executor-bound, not a background task");
-    public void Stop() { }
     public void PublishNotification(LifeCycleEvent evt)
     {
         var session=sessions.Current.Value;
