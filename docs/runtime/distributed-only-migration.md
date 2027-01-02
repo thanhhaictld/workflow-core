@@ -13,7 +13,7 @@ This page tracks implementation. The baseline is `origin/master` at `0571111d`. 
 | 2 | Processor engine independent of embedded hosting | Complete | `9c7372be` |
 | 3 | Hub-only Monitor and development stack | Complete (live Hub smoke not run locally) | `03e5cd04` |
 | 4 | Legacy runtime, providers and host code deleted | Complete | `8ba018e1` |
-| 5 | Solution, packaging, tests and CI aligned | Pending | — |
+| 5 | Solution, packaging, tests and CI aligned | Complete | `3c5575db` |
 | 6 | Distributed behavior verified | Pending | — |
 | 7 | Final audit and migration notes | Pending | — |
 
@@ -109,9 +109,17 @@ Use the onboarding timer v4 sample in the Provisioner for the delay example. The
 
 ## 5. Build, test and release integration
 
-- [ ] Update project references, solution, test assets, package dependencies, build contexts, CI matrices, release validation, contributor instructions and AGENTS.md. Group related edits with deletions so each checkpoint builds.
-- [ ] Keep the existing runtime test project and its Hub tests even though its name contains Scaling.PostgreSQL. Separate the direct-worker tests in `DistributedRuntimeTests.cs`. Audit CI filters and Docker test runners.
-- [ ] Add an automated check for retired dependency references in active code and project files. Extend documentation checks to reject links to removed guides and embedded setup in maintained onboarding. Exclude historical records and migration notes.
+- [x] Update project references, solution, test assets, package dependencies, build contexts, CI matrices, release validation, contributor instructions and AGENTS.md. Group related edits with deletions so each checkpoint builds.
+- [x] Keep the existing runtime test project and its Hub tests even though its name contains Scaling.PostgreSQL. Separate the direct-worker tests in `DistributedRuntimeTests.cs`. Audit CI filters and Docker test runners.
+- [x] Add an automated check for retired dependency references in active code and project files. Extend documentation checks to reject links to removed guides and embedded setup in maintained onboarding. Exclude historical records and migration notes.
+
+| Phase 5 check | Outcome |
+| --- | --- |
+| `python -B scripts/check_distributed_only.py` | Passed: active source, project references, CI, deployment and development inputs contain no retired embedded runtime references. |
+| `python -B scripts/check_docs_site.py` and `python -B scripts/test_docs_repo_links.py` | Passed: maintained docs and onboarding links valid, removed guide targets rejected, no embedded hosting or direct database setup in maintained onboarding; repository-link test 1/1. |
+| `dotnet test tests/core/WorkflowCore.AI.AzureFoundry.Tests/WorkflowCore.AI.AzureFoundry.Tests.csproj -c Release --framework net8.0` | Passed: 14/14. |
+| `.venv/Scripts/mkdocs.exe build --clean` | Passed. Static diagram PNG rendering remains separately blocked on this host by missing Cairo, as recorded in phase 1. |
+| Edited workflow and composite action YAML | Parsed successfully: .NET, release, docs-pages and build-docs action. GitHub hosted workflow execution is not available locally. |
 
 ## 6. Verification
 
@@ -153,3 +161,4 @@ Run from the repository root unless indicated. Use an isolated PostgreSQL databa
 - Phase 2 `9c7372be` — added `AddWorkflowEngine` and `WorkflowEngineOptions`, moved executor and error policy dependencies off legacy `WorkflowOptions`, removed the executor's host lookup and `ReportStepError` call, and made Hub processor registration host/provider-free. Build, core unit tests and the focused native execution suite passed; the focused suite did not exercise PostgreSQL.
 - Phase 3 `03e5cd04` — deleted Monitor's local workflow, event, management, EF inspection and definition archive routes, project references and startup branch; renamed the host to `WorkflowCore.Monitor.Api`; made readiness check authenticated Hub diagnostics; retired local worker/EF/reset commands; and updated both deployments and CI. Build, Monitor checks, docs checks, Compose validation and the missing-Hub 503 probe passed. The live Hub path is covered by changed CI but was not run on this workstation.
 - Phase 4 `8ba018e1` — removed the legacy direct-worker runtime and consumers, the entire core provider tree, embedded host and APIs, local samples, host-dependent test helpers and provider suites. Kept the engine, DSL and host-independent extensions, Hub runtime and test project, remote SDKs, distributed samples and migrations. Core build, 50 core unit tests, 6 AI tests, 21 Hub-native tests and the full solution build passed. No PostgreSQL was configured or exercised in these checks.
+- Phase 5 `3c5575db` — aligned AGENTS.md, the .NET suite matrix, release validation and Docker build context; added an active-code/project-reference guard and extended maintained documentation/onboarding link checks. The guard, documentation checks, MkDocs build, YAML parsing and Azure Foundry tests passed locally. GitHub-hosted CI was not run from this worktree.
