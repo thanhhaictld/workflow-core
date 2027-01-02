@@ -11,11 +11,11 @@ This page tracks implementation. The baseline is `origin/master` at `0571111d`. 
 | 0 | Inventory, baseline and tracking | Complete | `44b7ebb9` |
 | 1 | Distributed-only README and documentation | Complete (Cairo PNG render pending) | `76b3628f` |
 | 2 | Processor engine independent of embedded hosting | Complete | `9c7372be` |
-| 3 | Hub-only Monitor and development stack | Complete (live Hub smoke not run locally) | `03e5cd04` |
+| 3 | Hub-only Monitor and development stack | Complete | `03e5cd04`; live Hub smoke completed in phase 6 |
 | 4 | Legacy runtime, providers and host code deleted | Complete | `8ba018e1` |
 | 5 | Solution, packaging, tests and CI aligned | Complete | `3c5575db` |
-| 6 | Distributed behavior verified | Pending | — |
-| 7 | Final audit and migration notes | Pending | — |
+| 6 | Distributed behavior verified | Complete | `4e05ec97` test stabilization; results below |
+| 7 | Final audit and migration notes | In progress | Public migration guide and final audit |
 
 Update the table and checkboxes as work lands. Record each phase's commit in the next update, commands, outcomes, test counts and remaining blockers. Mark unverified work explicitly. Keep credentials, raw environment dumps and generated artifacts out of this page.
 
@@ -89,7 +89,7 @@ Use the onboarding timer v4 sample in the Provisioner for the delay example. The
 | `pwsh -NoProfile -File ./scripts/dev.ps1 help` and `check-tools -SkipDocker` | Passed. |
 | Monitor readiness with no `WORKFLOW_HUB_URL`, token or `WFC_PG` | Passed: `/health/ready` returned HTTP 503 with the missing-Hub configuration message. |
 | `docker compose -f deploy/compose.monitor.yaml config --quiet`, observability overlays and preview Compose config | Passed. No deployment services were started. |
-| Live Hub Monitor/processor integration | CI now starts the Hub, registers definitions, then starts DB-free processor and Monitor processes. Not run locally because no isolated test database was configured. |
+| Live Hub Monitor/processor integration | Passed in phase 6 against an isolated PostgreSQL database: Hub had the database connection; processor and Monitor ran without `WFC_PG`; Monitor showed a completed Hub workflow. Stopping the Hub made Monitor readiness return HTTP 503. |
 
 ## 4. Delete retired code
 
@@ -127,19 +127,19 @@ Run from the repository root unless indicated. Use an isolated PostgreSQL databa
 
 | Check | Command or scenario | Outcome |
 | --- | --- | --- |
-| Release build | `dotnet build WorkflowCore.slnx -c Release` | Pending |
-| Engine and extensions | `dotnet test tests/core/WorkflowCore.UnitTests -c Release` and retained DSL and extension suites | Pending |
-| PostgreSQL | `dotnet test tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests -c Release` | Pending |
-| Developer tools | `pwsh -NoProfile -File ./scripts/dev.ps1 help` and retained startup smoke checks | Pending |
-| Monitor | In monitor run `corepack pnpm run check-types`, `corepack pnpm run test:topology` and `corepack pnpm run build` | Pending |
-| Go | In sdk/go run `go test ./...` | Pending |
-| Documentation | Follow .github/actions/build-docs/action.yml including PNG rendering, link checks, MkDocs and diagram verification | Pending |
-| Distributed lab | Isolated four-processor deployment and `make obs-test-light OBS_PROCESSOR_COUNT=4` | Pending |
+| Release build | `dotnet build WorkflowCore.slnx -c Release` | Passed; 0 errors, 22 warnings (existing package advisories, unused test package references, and .NET 6 diagnostic package warnings). |
+| Engine and extensions | Unit, AI, and Azure Foundry test projects on supported local targets | Passed: Unit 50/50 on net8.0 and net10.0; AI 6/6 on net8.0 and net10.0; Azure Foundry 14/14 on net8.0. Go offboarding extension sample also passed. |
+| PostgreSQL | Full runtime test project on isolated PostgreSQL 17 with current `001_initial_schema.up.sql` applied | Passed twice: 329/329 each run, with `WFC_TEST_PG` explicitly set to the temporary database. First parallel run exposed process-global `WFC_HUB_*` test interference; after disabling xUnit collection parallelization, both the serialized run and the normal CI-shaped invocation passed. The new assembly setting is committed as `4e05ec97`. Both test containers were removed after use. |
+| Developer tools | `pwsh -NoProfile -File ./scripts/dev.ps1 help`, `check-tools -SkipDocker`, and native host restart smoke | Passed. Native onboarding v5 and timer v4 mappings, idempotent starts, durable wait, pointer/attempt history, and process restart were confirmed against an isolated database. |
+| Monitor | In `monitor/`, `corepack pnpm run check-types`, `corepack pnpm run test:topology`, and `corepack pnpm run build` | Passed: type check and build; topology 17/17. Live Hub/processor/Monitor smoke passed; stopping Hub produced Monitor readiness HTTP 503. |
+| Go | `go test ./...` in `sdk/go` and `samples/offboarding/go` | Passed in both directories. |
+| Documentation | `python -B scripts/check_distributed_only.py`, `python -B scripts/check_docs_site.py`, `python -B scripts/test_docs_repo_links.py`, and `.venv/Scripts/mkdocs.exe build --clean` | Passed: architecture guard, curated docs checks, repository links 1/1, and MkDocs build. Static diagram PNG rendering remains blocked because Cairo (`libcairo-2.dll`) is unavailable on this host; GitHub-hosted CI was not run locally. |
+| Distributed lab | Isolated four-processor deployment, `make ups-4`, `make obs-test-light OBS_PROCESSOR_COUNT=4`, then `make obs-down` | Passed with a unique Compose project and port base 26000. Durable audit: 100 submitted, 100 completed, 0 failed, 100 activity attempts, 0 extra attempts, 100 durable completions and results. Only this lab's containers were stopped and removed; its volume was retained. |
 
-- [ ] Verify submission, capability and version matching, independent slot limits, committed assignments, snapshot fencing, inbox results and direct continuation with normal matching fallback.
-- [ ] Verify a due timer across restart, concurrent scanners, deferred activity eligibility, event-before-subscription, retry, cancellation and preservation of compatible snapshots.
-- [ ] Verify lease expiry, worker crash, stale completion rejection and Hub ownership recovery. Business side effects remain at least once and require idempotency.
-- [ ] Exercise Monitor against live Hub data, missing data and unavailable backends. Confirm removed routes do not silently serve fabricated results.
+- [x] Verify submission, capability and version matching, independent slot limits, committed assignments, snapshot fencing, inbox results and direct continuation with normal matching fallback. The 329-test PostgreSQL suite passed with real database coverage; the four-processor audit also reported all durable results and no extra activity attempts.
+- [x] Verify a due timer across restart, concurrent scanners, deferred activity eligibility, event-before-subscription, retry, cancellation and preservation of compatible snapshots. The runtime suite and native restart smoke passed against isolated PostgreSQL.
+- [x] Verify lease expiry, worker crash, stale completion rejection and Hub ownership recovery. The runtime suite and four-processor durable audit passed. Business side effects remain at least once and require idempotency.
+- [x] Exercise Monitor against live Hub data, missing data and unavailable backends. The live workflow appeared as completed; missing configuration and stopped Hub returned readiness HTTP 503. No fabricated data was observed.
 
 ## 7. Breaking changes and final audit
 
@@ -159,6 +159,7 @@ Run from the repository root unless indicated. Use an isolated PostgreSQL databa
 - Baseline build and tests at `8a7daf7a` — see the Phase 0 table. PostgreSQL tests did not have database coverage; 87 failures were primarily missing-connection prerequisite failures, with one processor transport failure.
 - Phase 1 `76b3628f` — distributed-only README and current guide rewrite, embedded/provider/sample/WIP guide deletion, compatibility corrections, timer v4 documentation and navigation checks. Curated links, repository links and MkDocs build passed. Cairo-native PNG rendering is unavailable on this host; the diagram check consequently reports the expected missing rendered PNGs.
 - Phase 2 `9c7372be` — added `AddWorkflowEngine` and `WorkflowEngineOptions`, moved executor and error policy dependencies off legacy `WorkflowOptions`, removed the executor's host lookup and `ReportStepError` call, and made Hub processor registration host/provider-free. Build, core unit tests and the focused native execution suite passed; the focused suite did not exercise PostgreSQL.
-- Phase 3 `03e5cd04` — deleted Monitor's local workflow, event, management, EF inspection and definition archive routes, project references and startup branch; renamed the host to `WorkflowCore.Monitor.Api`; made readiness check authenticated Hub diagnostics; retired local worker/EF/reset commands; and updated both deployments and CI. Build, Monitor checks, docs checks, Compose validation and the missing-Hub 503 probe passed. The live Hub path is covered by changed CI but was not run on this workstation.
+- Phase 3 `03e5cd04` — deleted Monitor's local workflow, event, management, EF inspection and definition archive routes, project references and startup branch; renamed the host to `WorkflowCore.Monitor.Api`; made readiness check authenticated Hub diagnostics; retired local worker/EF/reset commands; and updated both deployments and CI. Build, Monitor checks, docs checks, Compose validation and the missing-Hub 503 probe passed. Phase 6 later verified the live Hub path locally with isolated PostgreSQL.
 - Phase 4 `8ba018e1` — removed the legacy direct-worker runtime and consumers, the entire core provider tree, embedded host and APIs, local samples, host-dependent test helpers and provider suites. Kept the engine, DSL and host-independent extensions, Hub runtime and test project, remote SDKs, distributed samples and migrations. Core build, 50 core unit tests, 6 AI tests, 21 Hub-native tests and the full solution build passed. No PostgreSQL was configured or exercised in these checks.
 - Phase 5 `3c5575db` — aligned AGENTS.md, the .NET suite matrix, release validation and Docker build context; added an active-code/project-reference guard and extended maintained documentation/onboarding link checks. The guard, documentation checks, MkDocs build, YAML parsing and Azure Foundry tests passed locally. GitHub-hosted CI was not run from this worktree.
+- Phase 6 `4e05ec97` — serialized the environment-sensitive runtime integration suite after an initial parallel run exposed `WFC_HUB_*` cross-test interference. The full suite then passed twice, 329/329, with real coverage on two isolated PostgreSQL 17 databases provisioned from the current migration. Full solution build, supported .NET suites, Go SDK and sample, Monitor checks, native restart smoke, live Hub-backed Monitor smoke, and an isolated four-processor 100-workflow durable audit passed. Cairo PNG rendering and GitHub-hosted workflow execution remain unavailable locally.
