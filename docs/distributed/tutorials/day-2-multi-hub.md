@@ -1,6 +1,6 @@
 # Day 2 — Scale two Hubs and remote processors
 
-Continue from [Day 1](day-1-first-workflow.md) on the golden branch.
+Continue from [Day 1](day-1-first-workflow.md) on the golden gRPC development profile.
 
 [![Golden distributed gRPC topology](../../assets/architecture/golden-topology.svg)](../../assets/architecture/golden-topology.svg)
 

@@ -20,7 +20,7 @@ The following is a curated map of the authoritative repository sources. Older in
 | PostgreSQL CPU and query analysis | [sql-cpu-statement-investigation.md](../../runtime/sql-cpu-statement-investigation.md) |
 | Monitoring and dashboards | [operations-dashboard.md](../../runtime/operations-dashboard.md) |
 | Production security/readiness | [production-readiness.md](../../runtime/production-readiness.md) |
-| Processor affinity P0–P6 (master/SSE) | [processor-affinity.md](../../runtime/processor-affinity.md) · [Pages guide](../architecture/processor-affinity.md) |
+| Processor affinity P0–P6 (SSE path) | [processor-affinity.md](../../runtime/processor-affinity.md) · [Pages guide](../architecture/processor-affinity.md) |
 | All historical docs, investigations and diagrams | [docs/runtime/ directory](https://github.com/thanhhaictld/outpost-oss/tree/experiment/distributed-connectivity/docs/runtime) |
 
 **Contribution guideline:** Put narrative, maintained product documentation in `docs/distributed/`, where it is searchable and navigable on GitHub Pages. Put raw benchmark evidence, dated investigations and working RFCs in `docs/runtime/`; link to them from a curated website page when relevant. Update both the page and the corresponding navigation entry in `mkdocs.yml`.

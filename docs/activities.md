@@ -1,86 +1,24 @@
-# Activities
+# Activities in Hub processors
 
-An activity is defined as an item on an external queue of work, that a workflow can wait for.
+In the distributed runtime, an activity is a registered step that the Hub persists as separate work and assigns to a compatible processor. The workflow definition and step implementation remain in processor code.
 
-In this example the workflow will wait for `activity-1`, before proceeding.  It also passes the value of `data.Value1` to the activity, it then maps the result of the activity to `data.Value2`.
-
-Then we create a worker to process the queue of activity items.  It uses the `GetPendingActivity` method to get an activity and the data that a workflow is waiting for.
-
-
-```C#
-public class ActivityWorkflow : IWorkflow<MyData>
+```csharp
+services.AddHubWorkflowRuntime(options =>
 {
-    public void Build(IWorkflowBuilder<MyData> builder)
+    options.HubUrl = configuration["HubUrl"]!;
+    options.Token = configuration["HubToken"]!;
+})
+    .AddWorkflow<OnboardingTimerWorkflowV4, OnboardingData>("onboarding")
+    .AddActivity<ProvisionTenantV4>("onboarding", "provision-tenant", version: 4, activity =>
     {
-        builder                
-            .StartWith<HelloWorld>()
-            .Activity("activity-1", (data) => data.Value1)
-                .Output(data => data.Value2, step => step.Result)
-            .Then<PrintMessage>()
-                .Input(step => step.Message, data => data.Value2);
-    }
-             
-}
-...
-
-var activity = host.GetPendingActivity("activity-1", "worker1", TimeSpan.FromMinutes(1)).Result;
-
-if (activity != null)
-{
-    Console.WriteLine(activity.Parameters);
-    host.SubmitActivitySuccess(activity.Token, "Some response data");
-}
-
+        activity.Input(step => step.TenantId)
+                .Output(step => step.Provisioned)
+                .Output(step => step.WorkspaceId);
+    });
 ```
 
-The JSON representation of this step would look like this
+The step body runs on a processor that advertises the matching Hub, activity type and version. Input and output mappings are registered with the step type and serialized as portable JSON. Keep old activity versions registered while active workflow instances may still dispatch them.
 
-```json
-{
-    "Id": "activity-step",
-    "StepType": "WorkflowCore.Primitives.Activity, WorkflowCore",
-    "Inputs": 
-    {
-        "ActivityName": "\"activity-1\"",
-        "Parameters": "data.Value1" 
-    },
-    "Outputs": { "Value2": "step.Result" }
-}
-```
+The old embedded `GetPendingActivity` and `SubmitActivitySuccess` host APIs are retired. Application code submits work and manages workflows through Hub clients; processors receive durable assignments through the worker protocol. The Hub owns retries, leases and durable activity history.
 
-## JSON / YAML API
-
-The `Activity` step can be configured using inputs as follows
-
-| Field                  | Description                 |
-| ---------------------- | --------------------------- |
-| CancelCondition        | Optional expression to specify a cancel condition  |
-| Inputs.ActivityName    | Expression to specify the activity name            |
-| Inputs.Parameters      | Expression to specify the parameters to pass the activity worker                |
-| Inputs.EffectiveDate   | Optional expression to specify the effective date  |
-
-
-```json
-{
-    "Id": "MyActivityStep",
-    "StepType": "WorkflowCore.Primitives.Activity, WorkflowCore",
-    "NextStepId": "...",
-    "CancelCondition": "...",
-    "Inputs": {
-        "ActivityName": "\"my-activity\"",
-        "Parameters": "data.SomeValue"
-    }
-}
-```
-```yaml
-Id: MyActivityStep
-StepType: WorkflowCore.Primitives.Activity, WorkflowCore
-NextStepId: "..."
-CancelCondition: "..."
-Inputs:
-  ActivityName: '"my-activity"'
-  EventKey: '"Key1"'
-  Parameters: data.SomeValue
-
-```
-
+See [workflow and activity authoring](distributed/application/authoring.md), [Hub native compatibility](distributed/application/reference.md), and the [onboarding sample](distributed/tutorials/day-1-first-workflow.md).

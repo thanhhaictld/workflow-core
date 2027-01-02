@@ -4,10 +4,12 @@ Start with the [current runtime guide](current-runtime.md) for architecture,
 task transport, matching and the current migration baseline. This page covers
 the native application contract.
 
-The combined Provisioner runs Workflow Core decisions and activity workers over
-Hub REST/SSE. Hub stores opaque snapshots and durable work. It never loads workflow
-assemblies or evaluates C# expressions. The application host does not open
-PostgreSQL connections.
+The Provisioner runs Workflow Core decisions and activity handlers in the
+processor process. It connects to the Hub using the configured worker transport.
+The default source development profile uses gRPC; SSE is a separate distributed
+mode. The Hub stores opaque snapshots and durable work. It never loads workflow
+assemblies or evaluates C# expressions. The processor does not open PostgreSQL
+connections.
 
 ## Register workflows and typed activities
 
@@ -23,15 +25,9 @@ services.AddHubWorkflowRuntime(options =>
     options.WorkflowConcurrency = 8;
     options.ActivityConcurrency = 16;
 })
-    .AddWorkflow<OnboardingWorkflow, OnboardingData>("onboarding", partitions: 32)
-    .AddActivity<ProvisionTenant>("onboarding", "provision-tenant", version: 2, activity =>
+    .AddWorkflow<OnboardingTimerWorkflowV4, OnboardingData>("onboarding")
+    .AddActivity<ProvisionTenantV4>("onboarding", "provision-tenant", version: 4, activity =>
     {
-        activity.Partitions = 32;
-        activity.Concurrency = 20;
-        activity.ResourceName = "tenant";
-        activity.ResourceField = "tenantId";
-        activity.ResourceCapacity = 1;
-        activity.StrictFifo = true;
         activity.Input(step => step.TenantId).Output(step => step.WorkspaceId);
     });
 ```
@@ -43,12 +39,10 @@ properties, pointer context, persistence data, and a cancellation token. Workflo
 data stays in the decision host. Put shared workflow-data mutations in ordinary
 native steps.
 
-One activity registration supplies publication, worker capability, property
-contract, and Hub resource policy. Hub enforces resource limits across hosts.
-Each processor configures separate total workflow and activity slots. A waiting
-workflow releases its workflow slot.
+One activity registration supplies publication, worker capability and the typed
+property contract. Each processor configures separate total workflow and activity
+slots. A workflow waiting on a durable delay releases its workflow slot.
 
-Input properties stay at the payload's top level for resource admission.
 Activity inputs and outputs use portable JSON. The reserved `__hubContext` field
 carries dispatch identity and pointer context. The local registration supplies
 the types for declared properties. Native snapshots store workflow data under
@@ -102,7 +96,7 @@ Event publication and subscription commits share a short transaction-level event
 lane per Hub. Events published before subscription registration remain available.
 Each pointer receives a source event once. Repeated waits can consume later events.
 Parallel pointers have separate subscriptions and dispatch identities.
-The embedded scheduler reconciles future-effective events and exhausted activity
+The Hub scheduler reconciles future-effective events and exhausted activity
 transport attempts. Sleep and retry deadlines use durable Hub timers.
 
 Suspension retains dispatch intent and inbox results. Claims pause until resume.
@@ -174,12 +168,12 @@ and status and pairs timer windows by timer identity.
 
 ## Verify behavior
 
-Build the scaling solution and run the PostgreSQL tests with `WFC_TEST_PG` and
-migrations through 013. Tests compare identical definitions under the adapter and
-upstream executor: mappings, inline steps, branches, loops, `ForEach`, parallel
-joins, delays, schedules, recurrence, events, retries, cancellation, and saga
-compensation. Routed tests cover typed and scalar inputs/results, boxed values,
-FIFO admission, duplicate results, and recovery after recreating application services.
+Build the runtime solution and run the PostgreSQL tests with `WFC_TEST_PG` set to
+an isolated database provisioned by the ordered migrations. Processor parity tests
+cover the supported sequential Activity/Delay slice, mappings, retries and
+cancellation. Routed tests cover typed inputs and outputs, duplicate results, and
+recovery after recreating processor services. Branches, signals, subworkflows,
+schedules and other constructs are outside the current remote execution slice.
 
 Database tests exercise publication/commit races, event-before-subscription,
 events during execution, repeated waits, future events, competing timer scanners,

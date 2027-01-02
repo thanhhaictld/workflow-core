@@ -2,7 +2,7 @@
 
 Scheduling determines **when work is eligible**. Matching determines **which compatible processor can execute it**. Admission decides whether a durable fenced lease may be granted.
 
-The native processor computes the next workflow state and wake deadline. The Hub persists snapshots, dispatches, timers and subscriptions transactionally. The embedded scheduler reconciles due timers and event readiness; it does not execute business handlers or select processors. Activity completions and events can make work ready without waiting for a polling interval.
+The native processor computes the next workflow state and wake deadline. The Hub persists snapshots, dispatches and timers transactionally. The Hub scheduler reconciles due timers; it does not execute business handlers or select processors. Activity completions and eligible Hub event operations enter the normal matching path. The current remote processor slice does not include workflow `WaitFor` subscriptions.
 
 ```mermaid
 sequenceDiagram
@@ -20,4 +20,4 @@ sequenceDiagram
 
 The diagram abstracts the Hub API boundary; processors never connect directly to PostgreSQL. Notifications accelerate discovery but are not durable authority. Competing scheduler replicas must not create duplicate logical work; a restart must not lose a persisted deadline.
 
-For master implementation entry points see the [developer guide](../../runtime/developer-guide.md) and [scheduler source](../../../src/runtime/WorkflowCore.Hub.Scheduling). For golden semantics see [architecture](index.md) and [matching and leasing](matching-and-leases.md). Changes should cover timer races, event-before-subscription, duplicate wakeups, failover and cancellation.
+For implementation entry points see the [Hub scheduler source](../../../src/runtime/WorkflowCore.Hub.Scheduling) and [native runtime contract](../../runtime/hub-native-fluent-runtime.md). Changes should cover timer races, duplicate wakeups, failover and cancellation. Keep event-publication API behavior separate from processor `WaitFor` support.

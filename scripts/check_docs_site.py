@@ -93,16 +93,18 @@ for path in [DOCS / "index.md", *sorted((DOCS / "distributed").rglob("*.md"))]:
             if not target.is_relative_to(ROOT.resolve()) or not target.exists():
                 errors.append(f"{path.relative_to(ROOT)}:{lineno} -> {url}")
 
-# The maintained Distributed Hub track must not accidentally point back to
-# the superseded owner-directed tutorial branch or teach its setup as default.
+# The maintained Distributed Hub track must use the merged master checkout and
+# canonical gRPC development profile. Do not revive runtime branch switching.
 for path in sorted((DOCS / "distributed").rglob("*.md")):
     text = path.read_text(encoding="utf-8")
     if "thanhhaictld/hub-memory-candidates-luna" in text:
         errors.append(f"{path.relative_to(ROOT)}: obsolete primary-runtime source branch")
+    if "git switch master" in text or "git fetch origin" in text:
+        errors.append(f"{path.relative_to(ROOT)}: obsolete branch update instructions")
 for name in ("tutorials/day-1-first-workflow.md", "operations/deployment.md"):
     path = DOCS / "distributed" / name
     text = path.read_text(encoding="utf-8")
-    for required in ("git switch master", "make ups-4", "make obs-test-light"):
+    for required in ("git clone --branch master --single-branch", "make ups-4", "make obs-test-light"):
         if required not in text:
             errors.append(f"{name}: missing golden startup instruction {required}")
 

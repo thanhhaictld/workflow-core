@@ -8,4 +8,4 @@ This guide is for developers writing business workflows, not implementing the sc
 4. [Design retry-safe activities](reliability.md) and [handle business errors](errors.md).
 5. [Authorize callers and processors](authorization.md) and [protect persisted state](integrity.md).
 
-Use the [workflow reference](reference.md) for primitive syntax. The Hub's code-first adapter reuses Workflow Core's fluent builder and execution semantics, but not its embedded host lifecycle. Use the [golden lab](quick-start.md) for gRPC examples; [master/SSE affinity](../tutorials/processor-affinity.md) is qualified separately.
+Use the [workflow reference](reference.md) for processor compatibility. The .NET processor keeps Workflow Core's fluent builder and executor without an embedded host. Use the [golden lab](quick-start.md) for gRPC examples; the [SSE affinity path](../tutorials/processor-affinity.md) has separate transport qualification.

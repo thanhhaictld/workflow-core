@@ -18,9 +18,9 @@ A matching partition is `task.partition_id % matching_partition_count`. Four mat
 The matching-owner epoch protects admission; the task lease owner/epoch protects heartbeat and durable results; workflow revision fences snapshot commits. A grant sequence and logical owner session identify recovery even after connectivity Hub replacement.
 
 
-## Placement policy on master
+## Placement policy on the tested SSE path
 
-The master/SSE runtime additionally supports [processor affinity](processor-affinity.md). Its candidate filtering and epoch-bound PostgreSQL admission are separate from the golden gRPC path described here.
+The tested SSE worker path additionally supports [processor affinity](processor-affinity.md). Its placement claims are transport-qualified and separate from the golden gRPC path described here.
 
 ## Failures
 

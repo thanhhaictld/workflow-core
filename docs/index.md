@@ -1,38 +1,41 @@
-# OutPost.Framework documentation
+# OutPost.Framework distributed workflows
 
-Build durable .NET workflows with the Distributed Workflow Hub or the original embedded Workflow Core engine.
+OutPost.Framework applications submit workflows to the Hub. The Hub stores durable state in PostgreSQL, schedules timers, matches work to processors, and commits fenced leases. Processors contain the fluent workflow definitions and activity handlers. The Monitor reads Hub APIs and shows backend errors and missing data as reported.
 
-## Distributed Hub — golden runtime
+```mermaid
+flowchart LR
+    A[Application] -->|Hub client| H[Hub]
+    P[Remote processor] <-->|workflow turns and activities| H
+    H <-->|snapshots, tasks, timers, history| DB[(PostgreSQL)]
+    M[Monitor] -->|Hub APIs| H
+```
 
-**Distributed gRPC + fast-path direct continuation** is the selected development and benchmarking architecture. Two active-active Hubs coordinate partition-owned matching; PostgreSQL owns every durable lease and commit. Remote processors connect to a single mTLS endpoint and do not require database credentials or private Hub networking.
+## Getting started
 
-[Start the golden lab](distributed/tutorials/day-1-first-workflow.md){ .md-button .md-button--primary }
-[Explore the architecture](distributed/architecture/index.md){ .md-button }
+| Goal | Guide |
+| --- | --- |
+| Start the local source lab | [Quick start](distributed/application/quick-start.md) |
+| Build and submit a workflow | [Day 1](distributed/tutorials/day-1-first-workflow.md) |
+| Understand durable state and leases | [Architecture](distributed/architecture/index.md) |
+| Deploy and inspect the lab | [Operations](distributed/operations/deployment.md) |
+| Use published images | [Preview Compose](../deploy/preview/README.md) |
 
-!!! important "Run the golden branch"
-    The Pages site is published from `master`; the validated runtime and launcher live on `experiment/distributed-connectivity`. Check out that branch before running these commands. The documentation publication does not promote runtime code to master.
+The source development lab uses the current gRPC development profile. Preview images are released separately. A workflow delay persists a wake deadline through the Hub; the scheduler later makes the workflow runnable. Task eligibility does not promise immediate execution.
 
+## Application development
 
-[![Golden topology](assets/architecture/golden-topology.svg)](assets/architecture/golden-topology.svg)
+The .NET processor keeps the Workflow Core fluent builder and executor in the processor process. Workflow registration is explicit. The Hub does not load application assemblies or evaluate workflow expressions. Use the [authoring guide](distributed/application/authoring.md) and [native compatibility reference](distributed/application/reference.md) to check supported runtime and SDK behavior.
 
-[Latest verified runtime CI](https://github.com/thanhhaictld/outpost-oss/actions/runs/47668157066) (9/9 jobs passed), including the [corrected direct-SIGKILL suite](https://github.com/thanhhaictld/outpost-oss/actions/runs/47667045451).
+The standalone JSON/YAML DSL remains a separate package. Its availability does not cause Hub definitions to load automatically or guarantee that the Go SDK supports the same workflow constructs. See [workflow definitions](distributed/application/reference.md) for the boundary.
 
-## Choose the correct runtime
+## Runtime contracts and evidence
 
-| | Distributed Workflow Hub | Original Workflow Core |
-| --- | --- | --- |
-| Execution | Remote code-first .NET processors | Embedded workflow host |
-| Durability | PostgreSQL task leases, revisions, inbox and history | Configurable persistence providers |
-| Start | [Golden lab](distributed/operations/deployment.md) | [Getting started](getting-started.md) |
-| Scale | [Two Hubs and remote processors](distributed/tutorials/day-2-multi-hub.md) | [Multi-node clusters](multi-node-clusters.md) |
+The [runtime index](runtime/README.md) links current contracts, operating guides, and distributed reports. Design proposals, superseded experiments, and benchmark reports remain in the repository for history and are labeled there as historical evidence; they do not define current behavior.
 
-The original engine tutorials remain unchanged; do not combine their host registration with the Hub-native processor.
+## Project links
 
-## Learn and operate
-
-- [Learning path](distributed/learning-path.md)
-- [Fast-path continuation](distributed/architecture/fast-path.md)
-- [Distributed connectivity and security](distributed/architecture/connectivity.md)
-- [Recovery and failover](distributed/operations/failover.md)
-- [Configuration](distributed/reference/configuration.md)
-- [Performance tuning](distributed/operations/performance-tuning.md)
+- [Preview releases](release-preview.md)
+- [Distributed samples](../samples/README.md)
+- [Mixed-language sample](../samples/multi-language/README.md)
+- [Distributed-only migration and breaking changes](runtime/distributed-only-migration.md)
+- [MIT license and attribution](../LICENSE.md)

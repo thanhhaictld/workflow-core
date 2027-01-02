@@ -58,11 +58,11 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Getting Started:
-      - Choose a runtime: distributed/index.md
       - Quick start with Docker Compose: distributed/application/quick-start.md
       - Build your first workflow (.NET 10): distributed/tutorials/day-1-first-workflow.md
-      - Embedded OutPost.Framework quick start: getting-started.md
-      - Samples: samples.md
+      - Distributed runtime overview: distributed/index.md
+      - Samples: distributed/samples.md
+      - Verify preview images: preview-verification.md
   - Application Development:
       - Development guide: distributed/application/index.md
       - Workflow and activity authoring: distributed/application/authoring.md
@@ -74,27 +74,23 @@ nav:
       - Security:
           - Authentication and authorization: distributed/application/authorization.md
           - State and data integrity: distributed/application/integrity.md
-      - Processor affinity lab (master / SSE): distributed/tutorials/processor-affinity.md
-      - ASP.NET Core (embedded): using-with-aspnet-core.md
-      - Middleware: workflow-middleware.md
-      - Extensions: extensions.md
-      - Azure AI Foundry: azure-ai-foundry.md
+      - Processor affinity lab (SSE transport): distributed/tutorials/processor-affinity.md
+      - Processor-side extensions: extensions.md
+      - Azure AI Foundry processor extension: azure-ai-foundry.md
   - Workflow Reference:
       - Workflow definition and compatibility: distributed/application/reference.md
       - Activities: activities.md
-      - Control structures: control-structures.md
-      - External events: external-events.md
+      - Standalone DSL control structures: control-structures.md
+      - Standalone JSON / YAML DSL: json-yaml.md
       - Error handling policies: error-handling.md
-      - Saga transactions: sagas.md
-      - JSON / YAML definitions: json-yaml.md
-      - Persistence (embedded): persistence.md
+      - Standalone external events: external-events.md
+      - Standalone saga compensation: sagas.md
   - Deployment & Operations:
+      - Preview releases: release-preview.md
       - Deploy and observe: distributed/operations/deployment.md
       - Deployment topologies:
           - Two Hubs / one database: distributed/tutorials/day-2-multi-hub.md
           - PostgreSQL topologies: distributed/tutorials/day-2-postgresql.md
-          - Multi-node clusters (embedded): multi-node-clusters.md
-          - Redis providers (embedded): redis.md
       - Configuration reference: distributed/reference/configuration.md
       - Processor placement: distributed/architecture/processor-affinity.md
       - Scaling with KEDA (planned): distributed/operations/keda.md
@@ -103,7 +99,6 @@ nav:
       - Performance and capacity planning:
           - Throughput tuning: distributed/operations/performance-tuning.md
           - Batching and latency: distributed/tutorials/day-2-batching.md
-          - Performance (embedded): performance.md
       - Troubleshooting: distributed/reference/troubleshooting.md
   - Architecture & Internals:
       - Architecture overview: distributed/architecture/index.md
@@ -116,7 +111,5 @@ nav:
       - Contributor guide: distributed/contributing/index.md
       - Day 1 / Day 2 learning path: distributed/learning-path.md
       - Benchmark worksheet: distributed/tutorials/benchmark-worksheet.md
-      - Test helpers: test-helpers.md
-      - Enhanced test reporting: enhanced-test-reporting.md
       - Engineering archive: distributed/reference/engineering-archive.md
       - Documentation and GitHub Pages: distributed/operations/github-pages.md

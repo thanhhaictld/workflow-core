@@ -6,10 +6,8 @@
 Prerequisites: Git, Docker Compose v2, GNU Make, PowerShell 7, Python 3 and OpenSSL. All commands run from the repository root.
 
 ```bash
-git clone https://github.com/thanhhaictld/outpost-oss.git
+git clone --branch master --single-branch https://github.com/thanhhaictld/outpost-oss.git
 cd outpost-oss
-git fetch origin
-git switch master
 make obs-setup
 # Review local database/admin credentials in deploy/observability/.env.
 make ups-4

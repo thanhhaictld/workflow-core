@@ -15,7 +15,7 @@ The golden runtime separates **worker connectivity**, **matching ownership** and
 | Matching owner | Per-partition candidate discovery, eligibility and bounded fenced admission |
 | PostgreSQL primary | Sole task/owner lease, revision, result, history, inbox and outbox authority |
 | Processor | Versioned workflow and activity code; independent slot budgets; downstream idempotency |
-| Embedded scheduler | Persisted timers, readiness and wake-up, not matching |
+| Hub scheduler | Persisted timers and wake-up, not matching |
 
 A worker connects to one public endpoint. The Hub routes local matching directly and remote matching over shared private mTLS gRPC channels. An assignment is delivered only after a transaction commits its lease.
 
@@ -26,9 +26,9 @@ A worker connects to one public endpoint. The Hub routes local matching directly
 See [matching and leases](matching-and-leases.md) and [direct continuation](fast-path.md) for the exact semantics. The diagram is a conceptual sequence; eligibility may lead to the ordinary wake/claim path instead.
 
 
-## Processor affinity (master / SSE)
+## Processor affinity (tested SSE path)
 
-The separately implemented master runtime supports required and preferred processor placement, durable fallback and authenticated labels. See [Processor affinity](processor-affinity.md) for its contracts. This feature is not part of the golden gRPC/direct-continuation path shown above.
+The multiplexed SSE worker path supports required and preferred processor placement, durable fallback and authenticated labels. See [Processor affinity](processor-affinity.md) for its tested contracts. The default golden gRPC/direct-continuation profile has a separate qualification and does not inherit these claims automatically.
 
 ## Durable timers and events
 

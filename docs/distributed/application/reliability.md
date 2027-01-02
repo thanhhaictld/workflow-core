@@ -2,6 +2,8 @@
 
 Durability does not imply exactly-once external effects. Make the handler safe to invoke again if a worker crashes after an external call but before committing its result.
 
+The current remote processor supports a sequential Activity/Delay slice and the sequential `OnError` retry policy. Branch-based failure routing and saga compensation are outside that slice; standalone Workflow Core documentation does not extend Hub support.
+
 | Failure | Response |
 | --- | --- |
 | Temporary dependency error | Apply a bounded retry policy for transient failures. |
