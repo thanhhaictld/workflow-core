@@ -1,7 +1,7 @@
-using WorkflowCore.Hub.Client.Contracts;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using WorkflowCore.Hub.Client.Contracts;
 
 namespace WorkflowCore.Hub.Client;
 
