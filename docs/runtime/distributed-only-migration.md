@@ -8,7 +8,7 @@ This page tracks implementation. The baseline is `origin/master` at `0571111d`. 
 
 | Phase | Result required | Status | Evidence or commit |
 | --- | --- | --- | --- |
-| 0 | Inventory, baseline and tracking | In progress | Source review and documentation checks below |
+| 0 | Inventory, baseline and tracking | Complete | Baseline recorded below; `docs: record distributed migration baseline` |
 | 1 | Distributed-only README and documentation | Pending | — |
 | 2 | Processor engine independent of embedded hosting | Pending | — |
 | 3 | Hub-only Monitor and development stack | Pending | — |
@@ -23,7 +23,16 @@ Update the table and checkboxes as work lands. Record each phase's commit in the
 
 - [x] Trace the server, SDK, Monitor and test project dependencies on the starting revision.
 - [x] Verify the initial documentation navigation and repository link checks.
-- [ ] Record the pre-change solution build, test baseline and available prerequisites. Distinguish pre-existing failures from regressions.
+- [x] Record the pre-change solution build, test baseline and available prerequisites. Distinguish pre-existing failures from regressions.
+
+Baseline environment: branch `refactor/distributed-only-runtime`, starting commit `8a7daf7a`, .NET SDK `10.0.100`, `WFC_TEST_PG` unset, and .NET 6 runtime unavailable. No source edits were made before these checks.
+
+| Baseline check | Outcome |
+| --- | --- |
+| `dotnet build WorkflowCore.slnx -c Release` | Passed; 76 projects restored, 0 errors. Existing warnings include unsupported .NET 6 targets, analyzer warnings and vulnerable `System.Text.Json` transitive dependencies. |
+| `dotnet test tests/core/WorkflowCore.UnitTests/WorkflowCore.UnitTests.csproj -c Release --no-build` | .NET 8: 68/68 passed; .NET 10: 68/68 passed; .NET 6 testhost could not start because runtime 6.0.0 is not installed. |
+| `dotnet test tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release --no-build` | 338 total: 251 passed, 87 failed. DB-backed tests failed at prerequisite checks because `WFC_TEST_PG` is unset. `HubPushProcessorTransportTests.TwoWorkersOnSameHostDoNotShareAProcessJournalOrIdentity` also failed (expected 2, got 1); this is a baseline failure to recheck after code changes. |
+| Initial docs navigation and repository link checks | `python -B scripts/check_docs_site.py` passed; `python -B scripts/test_docs_repo_links.py` passed (1 test), as recorded for baseline `0571111d`. |
 
 | Baseline dependency | Required change |
 | --- | --- |
@@ -105,3 +114,4 @@ Run from the repository root unless indicated. Use an isolated PostgreSQL databa
 ## Evidence log
 
 - Baseline `0571111d` — `python -B scripts/check_docs_site.py` passed and `python -B scripts/test_docs_repo_links.py` passed one test. These checks did not detect the mixed architecture guidance.
+- Baseline build and tests at `8a7daf7a` — see the Phase 0 table. PostgreSQL tests did not have database coverage; 87 failures were primarily missing-connection prerequisite failures, with one processor transport failure.
