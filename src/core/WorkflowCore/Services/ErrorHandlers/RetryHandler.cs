@@ -8,10 +8,10 @@ namespace WorkflowCore.Services.ErrorHandlers
     public class RetryHandler : IWorkflowErrorHandler
     {
         private readonly IDateTimeProvider _datetimeProvider;
-        private readonly WorkflowOptions _options;
+        private readonly WorkflowEngineOptions _options;
         public WorkflowErrorHandling Type => WorkflowErrorHandling.Retry;
 
-        public RetryHandler(IDateTimeProvider datetimeProvider, WorkflowOptions options)
+        public RetryHandler(IDateTimeProvider datetimeProvider, WorkflowEngineOptions options)
         {
             _datetimeProvider = datetimeProvider;
             _options = options;

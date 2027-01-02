@@ -22,11 +22,9 @@ namespace WorkflowCore.Services
         private readonly IExecutionResultProcessor _executionResultProcessor;
         private readonly ICancellationProcessor _cancellationProcessor;
         private readonly ILifeCycleEventPublisher _publisher;
-        private readonly WorkflowOptions _options;
+        private readonly WorkflowEngineOptions _options;
 
-        private IWorkflowHost Host => _serviceProvider.GetService<IWorkflowHost>();
-
-        public WorkflowExecutor(IWorkflowRegistry registry, IServiceProvider serviceProvider, IScopeProvider scopeProvider, IDateTimeProvider datetimeProvider, IExecutionResultProcessor executionResultProcessor, ILifeCycleEventPublisher publisher, ICancellationProcessor cancellationProcessor, WorkflowOptions options, ILoggerFactory loggerFactory)
+        public WorkflowExecutor(IWorkflowRegistry registry, IServiceProvider serviceProvider, IScopeProvider scopeProvider, IDateTimeProvider datetimeProvider, IExecutionResultProcessor executionResultProcessor, ILifeCycleEventPublisher publisher, ICancellationProcessor cancellationProcessor, WorkflowEngineOptions options, ILoggerFactory loggerFactory)
         {
             _serviceProvider = serviceProvider;
             _scopeProvider = scopeProvider;
@@ -93,7 +91,6 @@ namespace WorkflowCore.Services
                     });
 
                     _executionResultProcessor.HandleStepException(workflow, def, pointer, step, ex);
-                    Host.ReportStepError(workflow, step, ex);
                 }
                 _cancellationProcessor.ProcessCancellations(workflow, def, wfResult);
             }

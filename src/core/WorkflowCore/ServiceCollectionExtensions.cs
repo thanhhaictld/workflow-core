@@ -14,7 +14,7 @@ namespace Microsoft.Extensions.DependencyInjection
     {
         public static IServiceCollection AddWorkflow(this IServiceCollection services, Action<WorkflowOptions> setupAction = null)
         {
-            if (services.Any(x => x.ServiceType == typeof(WorkflowOptions)))
+            if (services.Any(x => x.ServiceType == typeof(WorkflowOptions) || x.ServiceType == typeof(WorkflowEngineOptions)))
                 throw new InvalidOperationException("Workflow services already registered");
 
             var options = new WorkflowOptions(services);
@@ -33,9 +33,11 @@ namespace Microsoft.Extensions.DependencyInjection
             services.AddSingleton<ILifeCycleEventHub>(options.EventHubFactory);
             services.AddSingleton<ISearchIndex>(options.SearchIndexFactory);
 
-            services.AddSingleton<IWorkflowRegistry, WorkflowRegistry>();
             services.AddSingleton<WorkflowOptions>(options);
+            services.AddSingleton<WorkflowEngineOptions>(options);
             services.AddSingleton<ILifeCycleEventPublisher, LifeCycleEventPublisher>();
+
+            AddWorkflowEngineServices(services);
 
             if (options.EnableWorkflows)
             {
@@ -59,15 +61,44 @@ namespace Microsoft.Extensions.DependencyInjection
 
             services.AddTransient<IBackgroundTask>(sp => sp.GetRequiredService<ILifeCycleEventPublisher>());
 
-            services.AddTransient<IWorkflowErrorHandler, CompensateHandler>();
-            services.AddTransient<IWorkflowErrorHandler, RetryHandler>();
-            services.AddTransient<IWorkflowErrorHandler, TerminateHandler>();
-            services.AddTransient<IWorkflowErrorHandler, SuspendHandler>();
-
             services.AddSingleton<IGreyList, GreyList>();
             services.AddSingleton<IWorkflowController, WorkflowController>();
             services.AddSingleton<IActivityController, ActivityController>();
             services.AddSingleton<IWorkflowHost, WorkflowHost>();
+
+            services.AddTransient<IPooledObjectPolicy<IPersistenceProvider>, InjectedObjectPoolPolicy<IPersistenceProvider>>();
+            services.AddTransient<IPooledObjectPolicy<IWorkflowExecutor>, InjectedObjectPoolPolicy<IWorkflowExecutor>>();
+
+            services.AddTransient<ISyncWorkflowRunner, SyncWorkflowRunner>();
+
+            return services;
+        }
+
+        /// <summary>
+        /// Registers the workflow registry, builder and executor without embedded
+        /// persistence providers, a WorkflowHost, or background consumers.
+        /// </summary>
+        public static IServiceCollection AddWorkflowEngine(this IServiceCollection services,
+            Action<WorkflowEngineOptions> setupAction = null)
+        {
+            if (services.Any(x => x.ServiceType == typeof(WorkflowOptions) || x.ServiceType == typeof(WorkflowEngineOptions)))
+                throw new InvalidOperationException("Workflow services already registered");
+
+            var options = new WorkflowEngineOptions();
+            setupAction?.Invoke(options);
+            services.AddSingleton(options);
+            services.AddSingleton<ILifeCycleEventPublisher, NullLifeCycleEventPublisher>();
+            AddWorkflowEngineServices(services);
+            return services;
+        }
+
+        private static void AddWorkflowEngineServices(IServiceCollection services)
+        {
+            services.AddSingleton<IWorkflowRegistry, WorkflowRegistry>();
+            services.AddTransient<IWorkflowErrorHandler, CompensateHandler>();
+            services.AddTransient<IWorkflowErrorHandler, RetryHandler>();
+            services.AddTransient<IWorkflowErrorHandler, TerminateHandler>();
+            services.AddTransient<IWorkflowErrorHandler, SuspendHandler>();
             services.AddTransient<IStepExecutor, StepExecutor>();
             services.AddTransient<IWorkflowMiddlewareErrorHandler, DefaultWorkflowMiddlewareErrorHandler>();
             services.AddTransient<IWorkflowMiddlewareRunner, WorkflowMiddlewareRunner>();
@@ -78,15 +109,7 @@ namespace Microsoft.Extensions.DependencyInjection
             services.AddTransient<IDateTimeProvider, DateTimeProvider>();
             services.AddTransient<IExecutionResultProcessor, ExecutionResultProcessor>();
             services.AddTransient<IExecutionPointerFactory, ExecutionPointerFactory>();
-
-            services.AddTransient<IPooledObjectPolicy<IPersistenceProvider>, InjectedObjectPoolPolicy<IPersistenceProvider>>();
-            services.AddTransient<IPooledObjectPolicy<IWorkflowExecutor>, InjectedObjectPoolPolicy<IWorkflowExecutor>>();
-
-            services.AddTransient<ISyncWorkflowRunner, SyncWorkflowRunner>();
-
             services.AddTransient<Foreach>();
-
-            return services;
         }
 
         /// <summary>

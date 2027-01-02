@@ -15,7 +15,6 @@ namespace WorkflowCore.UnitTests.Services
     public class WorkflowExecutorFixture
     {
         protected IWorkflowExecutor Subject;
-        protected IWorkflowHost Host;
         protected IPersistenceProvider PersistenceProvider;
         protected IWorkflowRegistry Registry;
         protected IExecutionResultProcessor ResultProcesser;
@@ -30,7 +29,6 @@ namespace WorkflowCore.UnitTests.Services
 
         public WorkflowExecutorFixture()
         {
-            Host = A.Fake<IWorkflowHost>();
             PersistenceProvider = A.Fake<IPersistenceProvider>();
             ServiceProvider = A.Fake<IServiceProvider>();
             ScopeProvider = A.Fake<IScopeProvider>();
