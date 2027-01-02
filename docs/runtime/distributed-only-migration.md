@@ -12,7 +12,7 @@ This page tracks implementation. The baseline is `origin/master` at `0571111d`. 
 | 1 | Distributed-only README and documentation | Complete (Cairo PNG render pending) | `76b3628f` |
 | 2 | Processor engine independent of embedded hosting | Complete | `9c7372be` |
 | 3 | Hub-only Monitor and development stack | Complete (live Hub smoke not run locally) | `03e5cd04` |
-| 4 | Legacy runtime, providers and host code deleted | Pending | — |
+| 4 | Legacy runtime, providers and host code deleted | Complete | `8ba018e1` |
 | 5 | Solution, packaging, tests and CI aligned | Pending | — |
 | 6 | Distributed behavior verified | Pending | — |
 | 7 | Final audit and migration notes | Pending | — |
@@ -93,10 +93,19 @@ Use the onboarding timer v4 sample in the Provisioner for the delay example. The
 
 ## 4. Delete retired code
 
-- [ ] Remove Scaling.Worker, legacy Scaling.Samples, obsolete Hub.Management and Scaling.PostgreSQL including DistributedWorkPump after moving or removing consumers. Preserve Hub native, remote and existing Hub-managed execution modes.
-- [ ] Physically delete all of `src/core/providers/`, including storage, lock, queue and cloud projects. Delete embedded host, controllers, consumers, pollers, synchronous host runner, default memory providers, host-only interfaces, factories, samples and tests. Remove obsolete infrastructure without compatibility stubs.
-- [ ] Keep the standalone DSL loader and host-independent AI, Azure Foundry and Users functionality. Remove Users host extensions, embedded WebAPI controllers and host-dependent testing helpers. Adapt retained AI and core tests that currently depend on WorkflowCore.Testing or shared fixtures. Preserve meaningful coverage.
-- [ ] Keep distributed onboarding, offboarding, mixed-language samples and both SDKs. Preserve the database migration baseline and all existing data. No table drops, schema resets or automatic conversion of old instances.
+- [x] Remove Scaling.Worker, legacy Scaling.Samples, obsolete Hub.Management and Scaling.PostgreSQL including DistributedWorkPump after moving or removing consumers. Preserve Hub native, remote and existing Hub-managed execution modes.
+- [x] Physically delete all of `src/core/providers/`, including storage, lock, queue and cloud projects. Delete embedded host, controllers, consumers, pollers, synchronous host runner, default memory providers, host-only interfaces, factories, samples and tests. Remove obsolete infrastructure without compatibility stubs.
+- [x] Keep the standalone DSL loader and host-independent AI, Azure Foundry and Users functionality. Remove Users host extensions, embedded WebAPI controllers and host-dependent testing helpers. Adapt retained AI and core tests that currently depend on WorkflowCore.Testing or shared fixtures. Preserve meaningful coverage.
+- [x] Keep distributed onboarding, offboarding, mixed-language samples and both SDKs. Preserve the database migration baseline and all existing data. No table drops, schema resets or automatic conversion of old instances.
+
+| Phase 4 check | Outcome |
+| --- | --- |
+| `dotnet build src/core/WorkflowCore/WorkflowCore.csproj -c Release` | Passed; 0 warnings, 0 errors. |
+| `dotnet test tests/core/WorkflowCore.UnitTests/WorkflowCore.UnitTests.csproj -c Release --framework net10.0` | Passed: 50/50. Host and provider-specific tests were removed with their retired surfaces. |
+| `dotnet test tests/core/WorkflowCore.AI.Tests/WorkflowCore.AI.Tests.csproj -c Release --framework net10.0` | Passed: 6/6 using direct engine execution. Restore reported two existing `System.Text.Json` vulnerability advisories. |
+| `dotnet test tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release --framework net10.0 --filter FullyQualifiedName~HubNativeExecutionTests` | Passed: 21/21. In-memory Hub-native snapshots only; no PostgreSQL configured or exercised. |
+| `dotnet build WorkflowCore.slnx -c Release --no-restore` | Passed; 0 errors, 17 warnings (unused test package references, unsupported .NET 6 target warnings, and the existing AI dependency advisories). |
+| Removed tree audit | Confirmed `src/core/providers`, `WorkflowCore.Scaling.PostgreSQL`, `WorkflowCore.Hub.Management`, `WorkflowCore.Testing`, embedded WebAPI, old core samples, and Scaling Worker/Samples directories are absent, including ignored build output. |
 
 ## 5. Build, test and release integration
 
@@ -143,3 +152,4 @@ Run from the repository root unless indicated. Use an isolated PostgreSQL databa
 - Phase 1 `76b3628f` — distributed-only README and current guide rewrite, embedded/provider/sample/WIP guide deletion, compatibility corrections, timer v4 documentation and navigation checks. Curated links, repository links and MkDocs build passed. Cairo-native PNG rendering is unavailable on this host; the diagram check consequently reports the expected missing rendered PNGs.
 - Phase 2 `9c7372be` — added `AddWorkflowEngine` and `WorkflowEngineOptions`, moved executor and error policy dependencies off legacy `WorkflowOptions`, removed the executor's host lookup and `ReportStepError` call, and made Hub processor registration host/provider-free. Build, core unit tests and the focused native execution suite passed; the focused suite did not exercise PostgreSQL.
 - Phase 3 `03e5cd04` — deleted Monitor's local workflow, event, management, EF inspection and definition archive routes, project references and startup branch; renamed the host to `WorkflowCore.Monitor.Api`; made readiness check authenticated Hub diagnostics; retired local worker/EF/reset commands; and updated both deployments and CI. Build, Monitor checks, docs checks, Compose validation and the missing-Hub 503 probe passed. The live Hub path is covered by changed CI but was not run on this workstation.
+- Phase 4 `8ba018e1` — removed the legacy direct-worker runtime and consumers, the entire core provider tree, embedded host and APIs, local samples, host-dependent test helpers and provider suites. Kept the engine, DSL and host-independent extensions, Hub runtime and test project, remote SDKs, distributed samples and migrations. Core build, 50 core unit tests, 6 AI tests, 21 Hub-native tests and the full solution build passed. No PostgreSQL was configured or exercised in these checks.
