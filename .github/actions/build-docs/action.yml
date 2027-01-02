@@ -19,6 +19,7 @@ runs:
       shell: bash
       run: |
         python scripts/check_docs_site.py
+        python scripts/check_distributed_only.py
         python scripts/test_docs_repo_links.py
     - name: Build MkDocs site
       shell: bash
