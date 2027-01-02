@@ -75,7 +75,7 @@
     <Project Path="samples/offboarding/dotnet/WorkflowCore.Offboarding.Processor/WorkflowCore.Offboarding.Processor.csproj" />
   </Folder>
   <Folder Name="/monitor/">
-    <Project Path="monitor/api/WorkflowCore.Scaling.Api.csproj" />
+    <Project Path="monitor/api/WorkflowCore.Monitor.Api.csproj" />
   </Folder>
   <Folder Name="/tests/core/">
     <Project Path="tests/core/Docker.Testify/Docker.Testify.csproj" />

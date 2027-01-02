@@ -1,6 +1,6 @@
-using WorkflowCore.Scaling.PostgreSQL;
+using static WorkflowCore.Monitor.Api.HubMonitorClient;
 
-namespace WorkflowCore.Scaling.Api;
+namespace WorkflowCore.Monitor.Api;
 
 internal static class ReadinessEndpoints
 {
@@ -8,15 +8,16 @@ internal static class ReadinessEndpoints
     {
         app.MapGet("/health/ready", GetReadiness);
 
-        async Task<IResult> GetReadiness(FencedWorkQueue queue, CancellationToken ct)
+        async Task<IResult> GetReadiness()
         {
+            if (!HubConfigured)
+                return ErrorResult("Workflow Hub connection is not configured on the monitor server", 503);
             try
             {
-                await using var command = queue.DataSource.CreateCommand("SELECT 1");
-                await command.ExecuteScalarAsync(ct);
-                return Results.Ok(new { status = "healthy" });
+                await GetHubAsync("diagnostics", 5);
+                return Results.Ok(new { status = "healthy", hub = "connected" });
             }
-            catch { return Results.StatusCode(503); }
+            catch { return ErrorResult("Workflow Hub is unavailable", 503); }
         }
     }
 }

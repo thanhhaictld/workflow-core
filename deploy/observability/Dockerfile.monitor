@@ -10,7 +10,7 @@ FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY . .
 COPY --from=frontend /app/dist ./monitor/dist
-RUN --mount=type=secret,id=build_dns,target=/etc/resolv.conf dotnet publish monitor/api/WorkflowCore.Scaling.Api.csproj -c Release -o /out /p:UseAppHost=false
+RUN --mount=type=secret,id=build_dns,target=/etc/resolv.conf dotnet publish monitor/api/WorkflowCore.Monitor.Api.csproj -c Release -o /out /p:UseAppHost=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 ARG VERSION=dev
@@ -20,4 +20,4 @@ WORKDIR /app
 COPY --from=build /out ./
 USER app
 EXPOSE 3000
-ENTRYPOINT ["dotnet", "WorkflowCore.Scaling.Api.dll"]
+ENTRYPOINT ["dotnet", "WorkflowCore.Monitor.Api.dll"]

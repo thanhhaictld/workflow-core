@@ -1,6 +1,6 @@
 using Microsoft.Extensions.FileProviders;
 
-namespace WorkflowCore.Scaling.Api;
+namespace WorkflowCore.Monitor.Api;
 
 internal static class MonitorSpa
 {

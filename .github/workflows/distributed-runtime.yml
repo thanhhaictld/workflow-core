@@ -17,7 +17,6 @@ on:
       - 'deploy/compose.monitor.yaml'
       - 'scripts/dev.ps1'
       - 'scripts/test-hub-native.ps1'
-      - 'scripts/test-definition-management.ps1'
       - 'scripts/test-hub-gateway.ps1'
       - 'Makefile'
       - 'WorkflowCore.slnx'
@@ -78,8 +77,7 @@ jobs:
             bootstrap:
               - 'deploy/compose.monitor.yaml'
               - 'scripts/dev.ps1'
-              - 'scripts/test-onboarding.ps1'
-              - 'scripts/test-definition-management.ps1'
+              - 'monitor/api/**'
               - 'scripts/test-hub-gateway.ps1'
               - 'Makefile'
             windows:
@@ -165,29 +163,32 @@ jobs:
           docker compose -f deploy/compose.monitor.yaml config --quiet
       - name: Bootstrap complete local stack
         run: pwsh -NoProfile -File scripts/dev.ps1 bootstrap
-      - name: Validate monitor API and definition metadata
+      - name: Verify Monitor readiness rejects a missing Hub connection
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build monitor/api/WorkflowCore.Monitor.Api.csproj -c Release
+          env -u WFC_PG -u WORKFLOW_HUB_URL -u WORKFLOW_HUB_TOKEN \
+            ASPNETCORE_URLS=http://127.0.0.1:5001 \
+            dotnet run -c Release --no-build --no-launch-profile --project monitor/api/WorkflowCore.Monitor.Api.csproj \
+            > /tmp/monitor-unconfigured.log 2>&1 &
+          monitor_pid=$!
+          trap 'kill "$monitor_pid" 2>/dev/null || true' EXIT
+          status=''
+          for attempt in {1..40}; do
+            status="$(curl -sS -o /tmp/monitor-unconfigured.json -w '%{http_code}' http://127.0.0.1:5001/health/ready || true)"
+            if [ "$status" = '503' ]; then break; fi
+            sleep 2
+          done
+          test "$status" = '503'
+          grep -q 'not configured' /tmp/monitor-unconfigured.json
+          echo 'PASS: Monitor starts without database credentials and reports missing Hub configuration as 503'
+      - name: Start Hub, register definitions and validate Hub-only Monitor
         shell: bash
         env:
           WFC_HUB_AUTH_TOKEN: 'ci-local-hub-secret-please-change-2026'
         run: |
           set -euo pipefail
-          pwsh -NoProfile -File scripts/dev.ps1 api > /tmp/monitor-api.log 2>&1 &
-          api_pid=$!
-          remote_pid=''
-          hub_pid=''
-          trap 'kill "$api_pid" "$remote_pid" "$hub_pid" 2>/dev/null || true' EXIT
-          for attempt in {1..40}; do
-            if curl -fsS http://127.0.0.1:5000/health/ready > /dev/null; then break; fi
-            sleep 2
-          done
-          curl --fail-with-body -sS http://127.0.0.1:5000/health/ready
-          curl --fail-with-body -sS http://127.0.0.1:5000/api/monitor/overview
-          if ! pwsh -NoProfile -File scripts/test-definition-management.ps1; then
-            echo 'API output:'
-            tail -150 /tmp/monitor-api.log
-            exit 1
-          fi
-          # Hub runs as a separate deployable process with its own bounded pool.
           WFC_HUB_PUSH_ENABLED=true WFC_HUB_MATCHING_ENABLED=true \
           WFC_HUB_MATCHING_CANDIDATES_ENABLED=true \
           WFC_HUB_MATCHING_ADVERTISE_URL=http://127.0.0.1:5100 \
@@ -197,29 +198,55 @@ jobs:
             dotnet run --no-launch-profile --project src/runtime/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj \
             --urls http://127.0.0.1:5100 > /tmp/hub-standalone.log 2>&1 &
           hub_pid=$!
+          remote_pid=''
+          monitor_pid=''
+          trap 'kill "$hub_pid" "$remote_pid" "$monitor_pid" 2>/dev/null || true' EXIT
           for attempt in {1..40}; do
             if curl -fsS http://127.0.0.1:5100/health/ready > /dev/null; then break; fi
             sleep 2
           done
           curl --fail-with-body -sS http://127.0.0.1:5100/health/ready
-          # Publish registered activity policies through REST before the
-          # existing standalone worker starts; the Gateway stays business-agnostic.
+          # Publish executable versions and activity policies before the Monitor
+          # reads the Hub catalog or a processor accepts work.
           env -u WFC_PG WFC_HUB_URL=http://127.0.0.1:5100 \
+            WFC_HUB_AUTH_TOKEN="$WFC_HUB_AUTH_TOKEN" \
             dotnet run --no-launch-profile \
             --project samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj \
             -- --register-only
-          # Combined Provisioner receives no workflow PostgreSQL credentials.
           env -u WFC_PG WFC_HUB_URL=http://127.0.0.1:5100 WFC_HUB_PUSH_ENABLED=true \
+            WFC_HUB_AUTH_TOKEN="$WFC_HUB_AUTH_TOKEN" \
             WFC_HUB_MATCHING_PARTITIONS=1 WORKFLOW_WORKERS=4 ACTIVITY_WORKERS=4 \
             dotnet run --no-launch-profile \
             --project samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj \
             > /tmp/hub-remote-worker.log 2>&1 &
           remote_pid=$!
+          env -u WFC_PG WORKFLOW_HUB_URL=http://127.0.0.1:5100 \
+            WORKFLOW_HUB_TOKEN="$WFC_HUB_AUTH_TOKEN" ASPNETCORE_URLS=http://127.0.0.1:5000 \
+            dotnet run --no-launch-profile --project monitor/api/WorkflowCore.Monitor.Api.csproj \
+            > /tmp/monitor.log 2>&1 &
+          monitor_pid=$!
+          for attempt in {1..40}; do
+            if curl -fsS http://127.0.0.1:5000/health/ready > /dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail-with-body -sS http://127.0.0.1:5000/health/ready
+          curl --fail-with-body -sS http://127.0.0.1:5000/api/hub-overview > /tmp/monitor-overview.json
+          curl --fail-with-body -sS http://127.0.0.1:5000/api/hub-definitions > /tmp/monitor-definitions.json
+          python3 - <<'PY'
+          import json
+          definitions=json.load(open('/tmp/monitor-definitions.json'))
+          assert any(x.get('hubId')=='onboarding' and x.get('definitionId')=='tenant-onboarding' and x.get('version')==5 for x in definitions), definitions
+          overview=json.load(open('/tmp/monitor-overview.json'))
+          assert 'diagnostics' in overview and isinstance(overview.get('runs'),list), overview
+          print('PASS: Monitor reads live Hub overview and registered workflow definitions without PostgreSQL credentials')
+          PY
           if ! pwsh -NoProfile -File scripts/test-hub-gateway.ps1 -ApiUrl http://127.0.0.1:5100 -TimeoutSeconds 90; then
             echo 'Standalone Hub output:'
             tail -150 /tmp/hub-standalone.log
             echo 'Remote worker output:'
             tail -150 /tmp/hub-remote-worker.log
+            echo 'Monitor output:'
+            tail -150 /tmp/monitor.log
             exit 1
           fi
       - name: Stop local PostgreSQL
