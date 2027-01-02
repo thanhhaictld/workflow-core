@@ -197,12 +197,8 @@ public static class HubWorkflowRuntimeExtensions
         if(options.WorkflowConcurrency is <1 or >256 || options.ActivityConcurrency is <1 or >256 ||
            options.MatchingPartitions is < 1 or > 64)throw new ArgumentException("Invalid Hub worker options");
         services.AddSingleton(options);
-        services.AddWorkflow(o=>{
-            o.EnableWorkflows=false;o.EnableEvents=false;o.EnableIndexes=false;o.EnablePolling=false;
-            o.EnableLifeCycleEventsPublisher=false;o.UseErrorRetryInterval(options.ErrorRetryInterval);
-        });
-        // Register the native engine services, but no legacy host/background consumers.
-        services.RemoveAll<IBackgroundTask>();
+        services.AddWorkflowEngine(o=>o.UseErrorRetryInterval(options.ErrorRetryInterval));
+        // Replace the engine's no-op publisher with the processor-local history adapter.
         services.RemoveAll<ILifeCycleEventPublisher>();
         services.AddSingleton<HubExecutionSessionAccessor>();
         services.AddSingleton<HubRuntimeStartup>();

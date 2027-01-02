@@ -6,7 +6,7 @@ using WorkflowCore.Services;
 
 namespace WorkflowCore.Models
 {
-    public class WorkflowOptions
+    public class WorkflowOptions : WorkflowEngineOptions
     {
         internal Func<IServiceProvider, IPersistenceProvider> PersistenceFactory;
         internal Func<IServiceProvider, IQueueProvider> QueueFactory;
@@ -15,7 +15,6 @@ namespace WorkflowCore.Models
         internal Func<IServiceProvider, ISearchIndex> SearchIndexFactory;
         internal TimeSpan PollInterval;
         internal TimeSpan IdleTime;
-        internal TimeSpan ErrorRetryInterval;
         internal int MaxConcurrentWorkflows = Math.Max(Environment.ProcessorCount, 4);
         internal int MaxWorkflowLoadAttempts = 5;
 
@@ -26,7 +25,6 @@ namespace WorkflowCore.Models
             Services = services;
             PollInterval = TimeSpan.FromSeconds(10);
             IdleTime = TimeSpan.FromMilliseconds(100);
-            ErrorRetryInterval = TimeSpan.FromSeconds(60);
 
             QueueFactory = new Func<IServiceProvider, IQueueProvider>(sp => new SingleNodeQueueProvider());
             LockFactory = new Func<IServiceProvider, IDistributedLockProvider>(sp => new SingleNodeLockProvider());
@@ -69,11 +67,6 @@ namespace WorkflowCore.Models
         public void UsePollInterval(TimeSpan interval)
         {
             PollInterval = interval;
-        }
-
-        public void UseErrorRetryInterval(TimeSpan interval)
-        {
-            ErrorRetryInterval = interval;
         }
 
         public void UseIdleTime(TimeSpan interval)

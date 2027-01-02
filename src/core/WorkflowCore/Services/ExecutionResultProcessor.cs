@@ -15,9 +15,9 @@ namespace WorkflowCore.Services
         private readonly ILogger _logger;
         private readonly ILifeCycleEventPublisher _eventPublisher;
         private readonly IEnumerable<IWorkflowErrorHandler> _errorHandlers;
-        private readonly WorkflowOptions _options;
+        private readonly WorkflowEngineOptions _options;
 
-        public ExecutionResultProcessor(IExecutionPointerFactory pointerFactory, IDateTimeProvider datetimeProvider, ILifeCycleEventPublisher eventPublisher, IEnumerable<IWorkflowErrorHandler> errorHandlers, WorkflowOptions options, ILoggerFactory loggerFactory)
+        public ExecutionResultProcessor(IExecutionPointerFactory pointerFactory, IDateTimeProvider datetimeProvider, ILifeCycleEventPublisher eventPublisher, IEnumerable<IWorkflowErrorHandler> errorHandlers, WorkflowEngineOptions options, ILoggerFactory loggerFactory)
         {
             _pointerFactory = pointerFactory;
             _datetimeProvider = datetimeProvider;
