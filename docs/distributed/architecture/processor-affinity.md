@@ -168,7 +168,7 @@ Use `POST /api/hub/affinity-tasks/v3` with the normal Hub authorization header a
 | Old epoch heartbeat/completion | Rejected after a new lease is granted |
 | Wrong topology or missing required labels | Cannot obtain a constrained lease |
 
-External activity effects remain at least once; use downstream idempotency. See the [general failover concepts](../operations/failover.md) and [affinity-specific process tests](https://github.com/thanhhaictld/workflow-core/blob/master/docs/runtime/failover-chaos-test-matrix.md). The affinity matrix tests Hub and processor hard kill/SIGTERM and different-node fallback against real PostgreSQL on one CI host, not cross-region network partitions.
+External activity effects remain at least once; use downstream idempotency. See the [general failover concepts](../operations/failover.md) and [affinity-specific process tests](../../runtime/failover-chaos-test-matrix.md). The affinity matrix tests Hub and processor hard kill/SIGTERM and different-node fallback against real PostgreSQL on one CI host, not cross-region network partitions.
 
 ## Monitor placement
 
@@ -205,11 +205,11 @@ The following are historical paired CI results for the SSE implementation, not t
 
 Both runs completed 6,000 measured workflows with zero extra attempts and invalid placements. Both passed the provisional disabled-path screening gate (at least 80% baseline throughput; p95 and p99 at most 135% baseline). Disabled-path throughput was about 7% lower in both comparisons. Absolute throughput differs by CI runner; do not compare the columns as a before/after telemetry experiment. Sixteen-processor/16,000-workflow scaling, real regional latency and production SLOs are not qualified by these tests.
 
-- [P5 benchmark evidence](https://github.com/thanhhaictld/workflow-core/actions/runs/48095770295)
-- [P6 benchmark evidence](https://github.com/thanhhaictld/workflow-core/actions/runs/48099072681)
-- [P6 failover matrix](https://github.com/thanhhaictld/workflow-core/actions/runs/48099072557)
-- [P6 observability smoke](https://github.com/thanhhaictld/workflow-core/actions/runs/48099072860)
+- [P5 benchmark evidence](https://github.com/thanhhaictld/outpost-oss/actions/runs/48095770295)
+- [P6 benchmark evidence](https://github.com/thanhhaictld/outpost-oss/actions/runs/48099072681)
+- [P6 failover matrix](https://github.com/thanhhaictld/outpost-oss/actions/runs/48099072557)
+- [P6 observability smoke](https://github.com/thanhhaictld/outpost-oss/actions/runs/48099072860)
 
 ## Further reading
 
-[Implementation and rollout record](https://github.com/thanhhaictld/workflow-core/blob/master/docs/runtime/processor-affinity.md) · [Topology and policy contracts](https://github.com/thanhhaictld/workflow-core/blob/master/src/runtime/WorkflowCore.Hub/HubProcessorTopology.cs) · [Native activity registration sample](https://github.com/thanhhaictld/workflow-core/blob/master/samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/Program.cs) · [Configuration reference](../reference/configuration.md)
+[Implementation and rollout record](../../runtime/processor-affinity.md) · [Topology and policy contracts](../../../src/runtime/WorkflowCore.Hub/HubProcessorTopology.cs) · [Native activity registration sample](../../../samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/Program.cs) · [Configuration reference](../reference/configuration.md)

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/thanhhaictld/workflow-core/sdk/go/internal/clients"
+	"github.com/thanhhaictld/outpost-oss/sdk/go/internal/clients"
 )
 
 type reservation struct {

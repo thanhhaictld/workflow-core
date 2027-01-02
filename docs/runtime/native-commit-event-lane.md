@@ -130,7 +130,7 @@ durable history tests continue to run in CI.
 
 ## Measured 1,000-workflow same-runner A/B
 
-Verified: [GitHub Actions lock A/B benchmark](https://github.com/thanhhaictld/workflow-core/actions/runs/42148738423).
+Verified: [GitHub Actions lock A/B benchmark](https://github.com/thanhhaictld/outpost-oss/actions/runs/42148738423).
 
 Environment: 8 native processor containers, 100 k6 VUs, one Hub, one PostgreSQL
 instance, identical synthetic three-step offboarding definitions. Each arm

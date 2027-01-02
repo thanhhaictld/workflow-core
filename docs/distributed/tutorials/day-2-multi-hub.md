@@ -58,6 +58,6 @@ Two Hubs help availability and matching scale-out. They share one writable Postg
 
 Use the [dedicated lifecycle tests](../operations/failover.md), not an arbitrary kill during a shared benchmark. They prove survivor-only completion while the victim stays down, and recovery with newer lease epochs.
 
-[Latest verified runtime CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47668157066) (9/9 jobs passed), including the [corrected direct-SIGKILL suite](https://github.com/thanhhaictld/workflow-core/actions/runs/47667045451).
+[Latest verified runtime CI](https://github.com/thanhhaictld/outpost-oss/actions/runs/47668157066) (9/9 jobs passed), including the [corrected direct-SIGKILL suite](https://github.com/thanhhaictld/outpost-oss/actions/runs/47667045451).
 
 Next: [batching and latency](day-2-batching.md), [PostgreSQL topology](day-2-postgresql.md).

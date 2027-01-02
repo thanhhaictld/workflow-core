@@ -1,11 +1,21 @@
-# Workflow Core
+# OutPost.Framework
 
 [<img src="https://api.gitsponsors.com/api/badge/img?id=73864802" height="20">](https://api.gitsponsors.com/api/badge/link?p=xj6mObb7nZAJGyuABfd8nD5XWf3SE4oUfw0vmCgSiJeIfNlzJAej0FWX8oFdYm6D7bvZpCf6qANVBNPWid4dRQ==)
 
-Workflow Core is a distributed workflow platform built from the embeddable
+OutPost.Framework is an independent distributed workflow platform built from the embeddable
 Workflow Core engine. Core models and evaluates workflows. The distributed
 runtime durably coordinates scheduling and execution across remote processors,
 with .NET and Go SDKs for application workflows and workers.
+
+
+The preview ships Hub and Monitor Docker images and one .NET client package,
+`OutPost.Framework.Hub.Client` version `0.1.0-preview.1` on NuGet. The Go SDK module
+is `github.com/thanhhaictld/outpost-oss/sdk/go` (Go 1.23 or later).
+See the [preview Compose bundle](deploy/preview/README.md),
+[release notes and setup](docs/release-preview.md), and
+[documentation site](https://thanhhaictld.github.io/outpost-oss/).
+Use the source tree for .NET remote execution, the engine, providers and DSL examples. Existing CLR namespaces and persisted identities retain their Workflow Core names.
+The project retains the upstream Workflow Core MIT attribution in [LICENSE.md](LICENSE.md).
 
 ### Announcements
 
@@ -16,7 +26,7 @@ https://github.com/danielgerlag/conductor
 
 ## Documentation
 
-### Distributed Workflow Core (this fork)
+### Distributed OutPost.Framework
 
 **New developers:** Start with the [Day 1–Day 2 development guide](docs/runtime/developer-guide.md) for the data model, scheduling, matching, admission, execution, debugging and first-change exercises.
 

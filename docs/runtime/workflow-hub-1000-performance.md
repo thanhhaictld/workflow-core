@@ -68,8 +68,8 @@ for 10 sampled workflow instances.
 | Complete workflow histories inspected | 10 | 10 |
 
 Source runs, both passed:
-- Run 1: https://github.com/thanhhaictld/workflow-core/actions/runs/41567989259
-- Run 2: https://github.com/thanhhaictld/workflow-core/actions/runs/41568076193
+- Run 1: https://github.com/thanhhaictld/outpost-oss/actions/runs/41567989259
+- Run 2: https://github.com/thanhhaictld/outpost-oss/actions/runs/41568076193
 
 The GitHub Actions artifact **workflow-hub-1000-performance** contains the
 machine-readable result JSON and Hub/worker logs. The most recent result

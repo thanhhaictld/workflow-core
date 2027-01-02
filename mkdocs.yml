@@ -1,11 +1,13 @@
-site_name: Workflow Core | Distributed Hub
+site_name: OutPost.Framework | Distributed Hub
 site_description: Build, scale and operate the distributed workflow runtime and Core engine.
-site_url: https://thanhhaictld.github.io/workflow-core/
-repo_url: https://github.com/thanhhaictld/workflow-core
-repo_name: thanhhaictld/workflow-core
+site_url: https://thanhhaictld.github.io/outpost-oss/
+repo_url: https://github.com/thanhhaictld/outpost-oss
+repo_name: thanhhaictld/outpost-oss
 edit_uri: edit/master/docs/
 docs_dir: docs
 site_dir: site
+hooks:
+  - scripts/docs_repo_links.py
 
 # Runtime engineering notes link directly to source, migrations, compose files,
 # and archived experiment artifacts. They remain in the repository for GitHub
@@ -59,7 +61,7 @@ nav:
       - Choose a runtime: distributed/index.md
       - Quick start with Docker Compose: distributed/application/quick-start.md
       - Build your first workflow (.NET 10): distributed/tutorials/day-1-first-workflow.md
-      - Embedded Workflow Core quick start: getting-started.md
+      - Embedded OutPost.Framework quick start: getting-started.md
       - Samples: samples.md
   - Application Development:
       - Development guide: distributed/application/index.md

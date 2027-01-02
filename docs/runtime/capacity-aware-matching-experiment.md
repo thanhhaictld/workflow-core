@@ -2,8 +2,8 @@
 
 > Historical reference. Reproduction commands apply to the revision measured below. The current native worker uses [push sessions](current-runtime.md#sse-sessions-and-capacity).
 
-**Branch:** `feat/hub-capacity-aware-matching-from-pr27`  
-**Base:** [PR #27](https://github.com/thanhhaictld/workflow-core/pull/27) at `818ec2183a3e4b72a0ea8b8d76d7b287d6254326`. **The existing PostgreSQL optimization migrations 020–022, including `ix_hub_task_claim_sequence`, are inherited unchanged.**  
+**Branch:** `feat/hub-capacity-aware-matching-from-pr27`
+**Base:** [PR #27](https://github.com/thanhhaictld/outpost-oss/pull/27) at `818ec2183a3e4b72a0ea8b8d76d7b287d6254326`. **The existing PostgreSQL optimization migrations 020–022, including `ix_hub_task_claim_sequence`, are inherited unchanged.**
 **Status:** Experimental, default OFF; not Microsoft Durable Task-style push.
 
 **Diagrams:** [High-level topology, task-dispatch sequence and failover](capacity-aware-matching-diagrams.md).
@@ -55,7 +55,7 @@ For the existing bottleneck evidence and scope limitations see [throughput inves
 
 ## First completed CI outcome (2026-11-08)
 
-[Capacity-aware OFF→ON→OFF run 42447369071](https://github.com/thanhhaictld/workflow-core/actions/runs/42447369071) **passed** all 9 cohorts with 200 workflows each, durable history and FIFO/partition ordering checks. This tests **eight worker replicas**, two Hubs and four matching shards on shared GitHub-hosted infrastructure with migrations 020–022.
+[Capacity-aware OFF→ON→OFF run 42447369071](https://github.com/thanhhaictld/outpost-oss/actions/runs/42447369071) **passed** all 9 cohorts with 200 workflows each, durable history and FIFO/partition ordering checks. This tests **eight worker replicas**, two Hubs and four matching shards on shared GitHub-hosted infrastructure with migrations 020–022.
 
 | Policy | OFF1 WF/s | ON WF/s | OFF2 WF/s | ON / mean OFF | OFF drift |
 |---|---:|---:|---:|---:|---:|
@@ -71,7 +71,7 @@ For the existing bottleneck evidence and scope limitations see [throughput inves
 
 **Assessment:** Promising unordered (+45% throughput) and keyed FIFO (+99%) single-run gains with unusually stable OFF controls; cannot interpret partition FIFO because of 49% OFF drift. **Important costs:** extra HTTP polls claim `MaxTasks=1`, giving ~17–24% more PostgreSQL commits/workflow on unordered and keyed cases, and saturating shared runner CPU when enabled. The measured result shows dispatch parallelism can improve utilization, but is not yet a production scaling or efficiency win. OTel metrics need to break down empty match claims and connection usage, including DB transaction cost per completed activity, before promotion.
 
-**CI integration caveat:** [OTEL Observability Smoke run 42447369037](https://github.com/thanhhaictld/workflow-core/actions/runs/42447369037) failed while waiting for the *removed* legacy monitor service on port 5000. The head inherited a PR #27 change removing the legacy monitor API from Compose; the smoke workflow still asserted its existence. That check runs with capacity fanout OFF and therefore is **not evidence of a feature regression**. Commit `64876e7` updates the smoke test to validate the Hub-only UI and REST proxy. Confirm the replacement CI succeeds before declaring all checks green.
+**CI integration caveat:** [OTEL Observability Smoke run 42447369037](https://github.com/thanhhaictld/outpost-oss/actions/runs/42447369037) failed while waiting for the *removed* legacy monitor service on port 5000. The head inherited a PR #27 change removing the legacy monitor API from Compose; the smoke workflow still asserted its existence. That check runs with capacity fanout OFF and therefore is **not evidence of a feature regression**. Commit `64876e7` updates the smoke test to validate the Hub-only UI and REST proxy. Confirm the replacement CI succeeds before declaring all checks green.
 
 **Next gate:** Re-run the experiment on dedicated Hub/PostgreSQL/processor compute with 4/8/16 worker replicas and repeat each treatment. Monitor resource head handoff latency, ready-to-claim p95/p99, Hub waiter counts, empty SQL claims, PostgreSQL transactions/WAL per completed activity and CPU headroom. If throughput advantage disappears after CPU isolation, keep existing single-poll mode. No gRPC push or durable worker credits are warranted solely from this benchmark.
 

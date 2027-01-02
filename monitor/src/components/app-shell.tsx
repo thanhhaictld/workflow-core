@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Activity, BarChart3, BookOpen, ChevronRight, CircleHelp, GitBranch, Layers3, ListTree, Menu, Moon, Sun, X } from "lucide-react";
 import { Button, cn } from "./ui";
 
-const documentation = "https://github.com/thanhhaictld/workflow-core/blob/feat/workflow-monitor-dashboard/docs/runtime/execution-history.md";
+const documentation = "https://github.com/thanhhaictld/outpost-oss/blob/master/docs/runtime/execution-history.md";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = useLocation().pathname;
@@ -41,7 +41,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <GitBranch size={18} strokeWidth={2.2} />
         </div>
         <div className="min-w-0 leading-tight">
-          <div className="text-sm font-bold tracking-tight">Workflow Core</div>
+          <div className="text-sm font-bold tracking-tight">OutPost.Framework</div>
           <div className="text-xs text-muted-foreground">Execution monitor</div>
         </div>
         <button className="ml-auto rounded p-1 lg:hidden" aria-label="Close sidebar" onClick={() => setSidebarOpen(false)}>
@@ -99,13 +99,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Button variant="ghost" size="sm" onClick={toggleTheme} aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}>
             {dark ? <Sun size={17} /> : <Moon size={17} />}
           </Button>
-          <a title="Workflow Core documentation" href={documentation} target="_blank" rel="noreferrer"
+          <a title="OutPost.Framework documentation" href={documentation} target="_blank" rel="noreferrer"
             className="rounded-md p-2 text-muted-foreground hover:bg-muted"><CircleHelp size={17} /></a>
         </div>
       </header>
       <main className="mx-auto w-full max-w-[1680px] flex-1 px-4 py-7 sm:px-7 lg:py-9">{children}</main>
       <footer className="border-t border-border px-7 py-4 text-xs text-muted-foreground">
-        Workflow Core monitoring · live PostgreSQL state · durable execution history
+        OutPost.Framework monitoring · live PostgreSQL state · durable execution history
       </footer>
     </div>
   </div>;

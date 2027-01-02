@@ -11,8 +11,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/thanhhaictld/workflow-core/sdk/go/internal/clients"
-	"github.com/thanhhaictld/workflow-core/sdk/go/internal/model"
+	"github.com/thanhhaictld/outpost-oss/sdk/go/internal/clients"
+	"github.com/thanhhaictld/outpost-oss/sdk/go/internal/model"
 )
 
 // Config describes the public worker endpoint and one Hub namespace.

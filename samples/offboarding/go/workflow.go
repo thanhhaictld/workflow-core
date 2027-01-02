@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/thanhhaictld/workflow-core/sdk/go"
+	"github.com/thanhhaictld/outpost-oss/sdk/go"
 )
 
 const (

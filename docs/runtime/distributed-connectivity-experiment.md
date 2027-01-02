@@ -2,7 +2,7 @@
 
 Base: experiment/grpc-dual-stream at b6f209364efba26bde255c091362a8d80b38ea41.
 Validated golden state: 9df61660da1d6309a876ba2f59c06ca40e1ab476
-([CI run 47653601267](https://github.com/thanhhaictld/workflow-core/actions/runs/47653601267),
+([CI run 47653601267](https://github.com/thanhhaictld/outpost-oss/actions/runs/47653601267),
 all nine jobs passed, including four and sixteen processors and six lifecycle faults).
 The selected state is now the default launch configuration. See [golden state](golden-state.md).
 

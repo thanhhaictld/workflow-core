@@ -2,8 +2,8 @@
 
 The smallest supported golden lab has two Hubs, four matching partitions and four remote processors. This starts the same implementation used by the validated failover suite, including mTLS, two duplex streams, the fast path and Grafana.
 
-!!! important "Run the golden branch"
-    The Pages site is published from `master`; the validated runtime and launcher live on `experiment/distributed-connectivity`. Check out that branch before running these commands. The documentation publication does not promote runtime code to master.
+!!! important "Development lab"
+    The source checkout contains the development launcher. For the versioned preview images, see the [preview Compose bundle](../../../deploy/preview/README.md).
 
 
 ## 1. Prerequisites and startup
@@ -11,10 +11,10 @@ The smallest supported golden lab has two Hubs, four matching partitions and fou
 Install Git, Docker Engine/Desktop with Compose v2, GNU Make, PowerShell 7, Python 3 (available as `python`, or pass `OWNER_PYTHON=python3`) and OpenSSL. A .NET 10 SDK is needed for local code development, not for building inside the supplied Docker images. Run commands from the repository root.
 
 ```bash
-git clone https://github.com/thanhhaictld/workflow-core.git
-cd workflow-core
+git clone https://github.com/thanhhaictld/outpost-oss.git
+cd outpost-oss
 git fetch origin
-git switch experiment/distributed-connectivity
+git switch master
 make obs-setup
 # Review local database/admin credentials in deploy/observability/.env.
 make ups-4
@@ -76,7 +76,7 @@ Open [Grafana](http://localhost:3001) and the [workflow monitor](http://localhos
 
 ## 4. Author your own workflow
 
-Use the actual [policy workflow](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/samples/offboarding/dotnet/WorkflowCore.Offboarding.Processor/PolicyBenchmarkWorkflows.cs) and [processor host](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/samples/offboarding/dotnet/WorkflowCore.Offboarding.Processor/Program.cs) as templates. Register the C# definition and routed activity using `AddHubWorkflowRuntime`, keep definition/activity versions consistent, and publish compatible capabilities. The processor needs the worker endpoint and certificate, not PostgreSQL.
+Use the actual [policy workflow](../../../samples/offboarding/dotnet/WorkflowCore.Offboarding.Processor/PolicyBenchmarkWorkflows.cs) and [processor host](../../../samples/offboarding/dotnet/WorkflowCore.Offboarding.Processor/Program.cs) as templates. Register the C# definition and routed activity using `AddHubWorkflowRuntime`, keep definition/activity versions consistent, and publish compatible capabilities. The processor needs the worker endpoint and certificate, not PostgreSQL.
 
 For example, the sample fluent definition:
 
@@ -92,7 +92,7 @@ public sealed class PolicyUnorderedWorkflow : IWorkflow<PolicyBenchmarkData>
 }
 ```
 
-This excerpt uses the existing sample types; it is not a standalone project scaffold. See the [native authoring contract](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/docs/runtime/hub-native-fluent-runtime.md).
+This excerpt uses the existing sample types; it is not a standalone project scaffold. See the [native authoring contract](../../runtime/hub-native-fluent-runtime.md).
 
 ## Checkpoint and cleanup
 

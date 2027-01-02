@@ -29,4 +29,4 @@ flowchart TD
 
 Snapshot commits fence the current task lease and expected workflow revision. Matching ownership is a separate epoch from the task lease; neither should be substituted for the workflow revision. An activity completion records a durable inbox result. Direct continuation can atomically grant the next workflow lease on the qualified golden path; otherwise work returns through normal matching.
 
-Read [matching and leasing](matching-and-leases.md), [scheduling](scheduling.md) and [fast path](fast-path.md). For the master/SSE data model and source paths, use the [developer guide](https://github.com/thanhhaictld/workflow-core/blob/master/docs/runtime/developer-guide.md); consult the branch's migrations and tests before changing durable contracts.
+Read [matching and leasing](matching-and-leases.md), [scheduling](scheduling.md) and [fast path](fast-path.md). For the master/SSE data model and source paths, use the [developer guide](../../runtime/developer-guide.md); consult the branch's migrations and tests before changing durable contracts.

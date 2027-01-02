@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thanhhaictld/workflow-core/sdk/go/internal/clients"
-	"github.com/thanhhaictld/workflow-core/sdk/go/internal/model"
+	"github.com/thanhhaictld/outpost-oss/sdk/go/internal/clients"
+	"github.com/thanhhaictld/outpost-oss/sdk/go/internal/model"
 )
 
 func TestLeaseRenewalAndCancellation(t *testing.T) {

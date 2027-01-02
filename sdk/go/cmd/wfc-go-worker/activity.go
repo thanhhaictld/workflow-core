@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/thanhhaictld/workflow-core/sdk/go"
+	"github.com/thanhhaictld/outpost-oss/sdk/go"
 )
 
 type output struct {

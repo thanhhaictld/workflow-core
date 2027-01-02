@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/thanhhaictld/workflow-core/sdk/go/internal/clients/wire"
+	"github.com/thanhhaictld/outpost-oss/sdk/go/internal/clients/wire"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"

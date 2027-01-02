@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/thanhhaictld/workflow-core/sdk/go"
+	"github.com/thanhhaictld/outpost-oss/sdk/go"
 )
 
 const mixedActivity = "workflow-double"

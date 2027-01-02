@@ -1,8 +1,8 @@
-module github.com/thanhhaictld/workflow-core/samples/offboarding/go
+module github.com/thanhhaictld/outpost-oss/samples/offboarding/go
 
 go 1.23.0
 
-require github.com/thanhhaictld/workflow-core/sdk/go v0.0.0
+require github.com/thanhhaictld/outpost-oss/sdk/go v0.1.0-preview.1
 
 require (
 	golang.org/x/net v0.32.0 // indirect
@@ -13,4 +13,4 @@ require (
 	google.golang.org/protobuf v1.36.5 // indirect
 )
 
-replace github.com/thanhhaictld/workflow-core/sdk/go => ../../../sdk/go
+replace github.com/thanhhaictld/outpost-oss/sdk/go => ../../../sdk/go

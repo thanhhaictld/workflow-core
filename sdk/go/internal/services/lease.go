@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/thanhhaictld/workflow-core/sdk/go/internal/clients"
-	"github.com/thanhhaictld/workflow-core/sdk/go/internal/model"
+	"github.com/thanhhaictld/outpost-oss/sdk/go/internal/clients"
+	"github.com/thanhhaictld/outpost-oss/sdk/go/internal/model"
 )
 
 // The Hub heartbeat grants 45 seconds from the server write. Measure from

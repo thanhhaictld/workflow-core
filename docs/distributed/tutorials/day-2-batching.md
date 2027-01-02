@@ -51,9 +51,9 @@ Compare against default 32. Change one parameter at a time. Repeat baseline/vari
 
 Owner-directed SSE and owner-directed dual gRPC are explicit A/B controls. Follow [performance tuning](../operations/performance-tuning.md) for the exact flag combinations. They are not the recommended remote-network deployment.
 
-Candidate claim batching groups admission transactions. Direct continuation fuses completion and next lease. The independent [native activity completion-batch microbenchmark](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/docs/runtime/native-task-completion-batch-commit-experiment.md) groups already-completed tasks; it is not the live golden completion route. Its historical throughput results are not current golden measurements.
+Candidate claim batching groups admission transactions. Direct continuation fuses completion and next lease. The independent [native activity completion-batch microbenchmark](../../runtime/native-task-completion-batch-commit-experiment.md) groups already-completed tasks; it is not the live golden completion route. Its historical throughput results are not current golden measurements.
 
-The [A–D native commit optimizations](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/docs/runtime/native-commit-phased-optimization.md) are inherited as enabled defaults from the owner-recovery overlay. For a mixed-version deployment, ensure all Hubs read v1/v2 compact receipts before enabling new receipt writes.
+The [A–D native commit optimizations](../../runtime/native-commit-phased-optimization.md) are inherited as enabled defaults from the owner-recovery overlay. For a mixed-version deployment, ensure all Hubs read v1/v2 compact receipts before enabling new receipt writes.
 
 ## 5. Decide with evidence
 

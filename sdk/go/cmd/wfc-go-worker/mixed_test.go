@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/thanhhaictld/workflow-core/sdk/go"
+	"github.com/thanhhaictld/outpost-oss/sdk/go"
 )
 
 func TestMixedActivityReply(t *testing.T) {

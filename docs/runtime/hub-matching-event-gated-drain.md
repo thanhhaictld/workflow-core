@@ -6,7 +6,7 @@ against PR #18 adaptive polling and the first PR #21 matching algorithm.
 
 ## What the prior trace proved
 
-[Four-shard CI 42238342002](https://github.com/thanhhaictld/workflow-core/actions/runs/42238342002)
+[Four-shard CI 42238342002](https://github.com/thanhhaictld/outpost-oss/actions/runs/42238342002)
 reported 4,029 matching claim RPCs / 2,788 empty (vs 2,340 / 1,221
 adaptive) for 2,400 task leases. Activity-only filtering found 2,590 claim
 RPCs for 600 leases; 2,259 were empty, 87.2% of activity claim RPCs.

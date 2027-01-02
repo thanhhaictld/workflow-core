@@ -23,7 +23,7 @@ same check on that PR. Manual runs remain independent.
 | `docs-pages.yml` | Build and validate documentation on affected PRs. Deploy only on master pushes affecting documentation or manual runs on master. |
 | `workflow-lint.yml` | Validate workflow and composite action changes |
 
-NuGet publishing stays manual in `nuget-publish.yml`.
+The manual `release.yml` workflow publishes Hub and Monitor images and the .NET Hub client to NuGet. The Go SDK uses a separate module tag.
 
 ## Manual benchmark runs
 

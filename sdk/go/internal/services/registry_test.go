@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/thanhhaictld/workflow-core/sdk/go/internal/clients"
-	"github.com/thanhhaictld/workflow-core/sdk/go/internal/model"
+	"github.com/thanhhaictld/outpost-oss/sdk/go/internal/clients"
+	"github.com/thanhhaictld/outpost-oss/sdk/go/internal/model"
 )
 
 func TestActivityRegistrationMatchesDispatch(t *testing.T) {

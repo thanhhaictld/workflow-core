@@ -17,6 +17,6 @@ flowchart LR
 4. Publish the event using the native client's `PublishEventAsync` (embedded: `IWorkflowHost.PublishEvent`).
 5. Map event data into the workflow, then branch on approval or rejection. Define expiry, cancellation and escalation behavior explicitly.
 
-See [external events](../../external-events.md) and [control structures](../../control-structures.md) for syntax. In the native Hub, the waiting workflow releases its execution slot and durable subscriptions correlate incoming events. Use the [native contract](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/docs/runtime/hub-native-fluent-runtime.md) for event payload and replay semantics.
+See [external events](../../external-events.md) and [control structures](../../control-structures.md) for syntax. In the native Hub, the waiting workflow releases its execution slot and durable subscriptions correlate incoming events. Use the [native contract](../../runtime/hub-native-fluent-runtime.md) for event payload and replay semantics.
 
 Test event-before-subscription, duplicate event delivery, unauthorized decisions and an approval arriving near its deadline. The application must own reviewer permissions, audit and any user-facing task list.

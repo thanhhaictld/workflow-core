@@ -5,7 +5,7 @@ import (
 	"crypto/tls"
 	"testing"
 
-	sdk "github.com/thanhhaictld/workflow-core/sdk/go"
+	sdk "github.com/thanhhaictld/outpost-oss/sdk/go"
 )
 
 func TestExternalApplicationCanConfigureAndRegisterWorker(t *testing.T) {

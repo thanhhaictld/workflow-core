@@ -48,4 +48,4 @@ The hostname is illustrative; the repository does not provision public DNS or a 
 
 The disposable lab uses a shared worker credential, shared peer certificate and fixed test tokens. It does not enforce production per-worker identity, namespace-level authorization, revocation or automatic certificate rotation. Use independent credentials, scoped authorization, managed secrets, HA ingress and certificate lifecycle controls before exposing production. The one HAProxy container and PostgreSQL primary are not HA services.
 
-[Golden overlay](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/deploy/observability/compose.connectivity.yaml) · [Implementation details](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/docs/runtime/distributed-connectivity-experiment.md) · [Recovery tests](../operations/failover.md)
+[Golden overlay](../../../deploy/observability/compose.connectivity.yaml) · [Implementation details](../../runtime/distributed-connectivity-experiment.md) · [Recovery tests](../operations/failover.md)

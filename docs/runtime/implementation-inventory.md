@@ -67,7 +67,7 @@ silently lost.
 
 ## Prior test evidence
 
-- Run [41207213239](https://github.com/thanhhaictld/workflow-core/actions/runs/41207213239):
+- Run [41207213239](https://github.com/thanhhaictld/outpost-oss/actions/runs/41207213239):
   sample API built, 8/8 integration tests passed.
 - This tests one PostgreSQL 17 instance; no measured throughput, multi-zone
   failover or disaster recovery guarantee.

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	sdk "github.com/thanhhaictld/workflow-core/sdk/go"
+	sdk "github.com/thanhhaictld/outpost-oss/sdk/go"
 )
 
 type counterState struct {

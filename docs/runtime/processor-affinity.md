@@ -227,7 +227,7 @@ benchmark artifact before declaring performance qualification complete.
 
 ### P5 measured evidence (2026-12-08)
 
-[CI run 48095770295](https://github.com/thanhhaictld/workflow-core/actions/runs/48095770295)
+[CI run 48095770295](https://github.com/thanhhaictld/outpost-oss/actions/runs/48095770295)
 built pre-affinity `489c92f` and PR #75 test merge `4590f43` (head `6ed9e18`).
 The artifact `processor-affinity-performance` contains raw logs and per-arm
 reports. All 6,000 measured workflows completed; no extra attempts, unfinished

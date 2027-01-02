@@ -23,8 +23,8 @@ measured throughput. The projections below are illustrative, not a capacity SLA.
 | Included artificial delays | 15ms + 400ms + 15ms and remote hops | None |
 | Peak PostgreSQL sessions | 14 (12 active) | Not independently sampled |
 
-CI: [1k onboarding](https://github.com/thanhhaictld/workflow-core/actions/runs/42024270613),
-[1k offboarding](https://github.com/thanhhaictld/workflow-core/actions/runs/42132852192).
+CI: [1k onboarding](https://github.com/thanhhaictld/outpost-oss/actions/runs/42024270613),
+[1k offboarding](https://github.com/thanhhaictld/outpost-oss/actions/runs/42132852192).
 
 The workflows were created in a burst. Measured `p95` and `p99` are
 `completed_at - created_at`, therefore **include time spent in queue**.

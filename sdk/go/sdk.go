@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/thanhhaictld/workflow-core/sdk/go/internal/model"
-	"github.com/thanhhaictld/workflow-core/sdk/go/internal/services"
+	"github.com/thanhhaictld/outpost-oss/sdk/go/internal/model"
+	"github.com/thanhhaictld/outpost-oss/sdk/go/internal/services"
 )
 
 // Config identifies a Hub worker endpoint and the namespace it serves.

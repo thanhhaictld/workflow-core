@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thanhhaictld/workflow-core/sdk/go"
+	"github.com/thanhhaictld/outpost-oss/sdk/go"
 )
 
 func TestSequenceEffectsUseDurableState(t *testing.T) {
