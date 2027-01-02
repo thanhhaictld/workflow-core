@@ -67,6 +67,7 @@ public static class HubOpenTelemetryExtensions
                 metrics.AddView("workflow_hub_claim_unconstrained_batch_duration_seconds", latencyBuckets);
                 metrics.AddView("workflow_hub_claim_legacy_fallback_duration_seconds", latencyBuckets);
                 metrics.AddView("workflow_hub_candidate_admission_seconds", latencyBuckets);
+                metrics.AddView("workflow_hub_connectivity_grant_duration_seconds", latencyBuckets);
                 metrics.AddView("workflow_hub_candidate_capacity_wait_seconds", latencyBuckets);
                 metrics.AddView("workflow_hub_candidate_batch_fill", new ExplicitBucketHistogramConfiguration
                 {

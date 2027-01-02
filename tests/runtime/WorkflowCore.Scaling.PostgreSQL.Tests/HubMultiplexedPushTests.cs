@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using System.Threading.Channels;
 using Npgsql;
 using WorkflowCore.Hub;
 using WorkflowCore.Hub.Gateway;
@@ -57,6 +58,51 @@ public sealed class HubMultiplexedPushTests
         Assert.False(stale.Uncertain);
         Assert.Equal(1, push.ConnectedCount);
         push.Close(id, streamEnded: true);
+    }
+
+    [Fact]
+    public async Task LogicalStreamDeliversReadyGrantBeforePendingSiblingAndKeepsLeaseOnCancellation()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        var identity = fixture.Push.OpenLogical(fixture.Registration);
+        await fixture.SqlAsync("""
+            INSERT INTO wfc_scale.hub_task(id,hub_id,partition_id,task_type,task_version,payload)
+            VALUES (@workflow,@hub,0,'activity',1,'{}'),
+                   (gen_random_uuid(),@hub,0,'activity',1,'{}')
+            """);
+        var ready = fixture.Grant(1, 0, HubPushTaskKind.Activity);
+        var pending = fixture.Grant(2, 1, HubPushTaskKind.Workflow);
+        var input = Channel.CreateUnbounded<HubPushGrant[]>();
+        var output = Channel.CreateUnbounded<HubPushGrantResult>();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stream = fixture.Push.StreamLogicalAsync(identity,
+            async ct => await input.Reader.ReadAsync(ct),
+            async (result,ct) => await output.Writer.WriteAsync(result,ct),
+            ct => { started.SetResult(); return Task.CompletedTask; },stop.Token);
+        await started.Task.WaitAsync(timeout.Token);
+        await input.Writer.WriteAsync([ready,pending],timeout.Token);
+        var first = await output.Reader.ReadAsync(timeout.Token);
+        Assert.Equal(ready, first.Grant);
+        var leased = Assert.Single(first.Tasks);
+        Assert.False(output.Reader.TryRead(out _));
+        // A later batch must not wait for the earlier empty workflow lane.
+        var later = fixture.Grant(3, 0, HubPushTaskKind.Activity);
+        await input.Writer.WriteAsync([later],timeout.Token);
+        var next = await output.Reader.ReadAsync(timeout.Token);
+        Assert.Equal(later,next.Grant);
+        Assert.Single(next.Tasks);
+        Assert.False(output.Reader.TryRead(out _));
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stream);
+        var deliveredRecovery = new HubPushGrantRecovery(identity,ready);
+        Assert.True(await fixture.Store.IsCandidateLeaseCurrentAsync(leased,deliveredRecovery.LeaseOwner,timeout.Token));
+        Assert.False(await fixture.Push.IsRetiredAsync(deliveredRecovery,timeout.Token));
+        var unresolved = new HubPushGrantRecovery(identity,pending);
+        for (var i=0;i<100 && !await fixture.Push.IsRetiredAsync(unresolved,timeout.Token);i++)
+            await Task.Delay(20,timeout.Token);
+        Assert.True(await fixture.Push.IsRetiredAsync(unresolved,timeout.Token));
     }
 
     [Fact]

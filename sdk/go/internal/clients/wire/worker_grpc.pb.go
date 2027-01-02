@@ -148,15 +148,17 @@ var WorkerTransport_ServiceDesc = grpc.ServiceDesc{
 
 const (
 	MatchingPeer_Invoke_FullMethodName = "/workflow.worker.v1.MatchingPeer/Invoke"
+	MatchingPeer_Admit_FullMethodName  = "/workflow.worker.v1.MatchingPeer/Admit"
 )
 
 // MatchingPeerClient is the client API for MatchingPeer service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// Shared unary peer channels, not a stream or connection per worker.
+// Shared private peer channels; admission streams carry logical-session grants.
 type MatchingPeerClient interface {
 	Invoke(ctx context.Context, in *Frame, opts ...grpc.CallOption) (*Frame, error)
+	Admit(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[Frame, Frame], error)
 }
 
 type matchingPeerClient struct {
@@ -177,13 +179,27 @@ func (c *matchingPeerClient) Invoke(ctx context.Context, in *Frame, opts ...grpc
 	return out, nil
 }
 
+func (c *matchingPeerClient) Admit(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[Frame, Frame], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &MatchingPeer_ServiceDesc.Streams[0], MatchingPeer_Admit_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[Frame, Frame]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type MatchingPeer_AdmitClient = grpc.BidiStreamingClient[Frame, Frame]
+
 // MatchingPeerServer is the server API for MatchingPeer service.
 // All implementations must embed UnimplementedMatchingPeerServer
 // for forward compatibility.
 //
-// Shared unary peer channels, not a stream or connection per worker.
+// Shared private peer channels; admission streams carry logical-session grants.
 type MatchingPeerServer interface {
 	Invoke(context.Context, *Frame) (*Frame, error)
+	Admit(grpc.BidiStreamingServer[Frame, Frame]) error
 	mustEmbedUnimplementedMatchingPeerServer()
 }
 
@@ -196,6 +212,9 @@ type UnimplementedMatchingPeerServer struct{}
 
 func (UnimplementedMatchingPeerServer) Invoke(context.Context, *Frame) (*Frame, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Invoke not implemented")
+}
+func (UnimplementedMatchingPeerServer) Admit(grpc.BidiStreamingServer[Frame, Frame]) error {
+	return status.Errorf(codes.Unimplemented, "method Admit not implemented")
 }
 func (UnimplementedMatchingPeerServer) mustEmbedUnimplementedMatchingPeerServer() {}
 func (UnimplementedMatchingPeerServer) testEmbeddedByValue()                      {}
@@ -236,6 +255,13 @@ func _MatchingPeer_Invoke_Handler(srv interface{}, ctx context.Context, dec func
 	return interceptor(ctx, in, info, handler)
 }
 
+func _MatchingPeer_Admit_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(MatchingPeerServer).Admit(&grpc.GenericServerStream[Frame, Frame]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type MatchingPeer_AdmitServer = grpc.BidiStreamingServer[Frame, Frame]
+
 // MatchingPeer_ServiceDesc is the grpc.ServiceDesc for MatchingPeer service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -248,6 +274,13 @@ var MatchingPeer_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _MatchingPeer_Invoke_Handler,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "Admit",
+			Handler:       _MatchingPeer_Admit_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+	},
 	Metadata: "worker.proto",
 }
