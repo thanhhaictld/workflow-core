@@ -10,7 +10,7 @@ This page tracks implementation. The baseline is `origin/master` at `0571111d`. 
 | --- | --- | --- | --- |
 | 0 | Inventory, baseline and tracking | Complete | `44b7ebb9` |
 | 1 | Distributed-only README and documentation | Complete (Cairo PNG render pending) | `76b3628f` |
-| 2 | Processor engine independent of embedded hosting | Pending | — |
+| 2 | Processor engine independent of embedded hosting | Complete | `9c7372be` |
 | 3 | Hub-only Monitor and development stack | Pending | — |
 | 4 | Legacy runtime, providers and host code deleted | Pending | — |
 | 5 | Solution, packaging, tests and CI aligned | Pending | — |
@@ -61,10 +61,16 @@ Use the onboarding timer v4 sample in the Provisioner for the delay example. The
 
 ## 2. Isolate the processor engine
 
-- [ ] In `HubWorkflowRegistration.cs`, replace `AddWorkflow` followed by consumer removal with engine-only registration through the existing `AddHubWorkflowRuntime` entry point. Preserve registration-only behavior, concurrency options and error intervals.
-- [ ] Keep the registry, builders, primitives, pointer factory, step and workflow executors, scopes, clock, middleware, cancellation, result processing, error policies and native lifecycle reporting. Strip legacy factories from engine options.
-- [ ] Remove the host lookup and `Host.ReportStepError` dependency from `WorkflowExecutor`. Preserve exception logging, execution errors, policy handling and native history. Detach `ILifeCycleEventPublisher` from background consumption and adapt the native publisher.
-- [ ] Test dependency resolution, workflow registration, routed activities, throwing steps, retry, suspend, compensation, cancellation and event handling without an embedded host or provider. Preserve snapshot discriminators, assembly identities and protocol contracts.
+- [x] In `HubWorkflowRegistration.cs`, replace `AddWorkflow` followed by consumer removal with engine-only registration through the existing `AddHubWorkflowRuntime` entry point. Preserve registration-only behavior, concurrency options and error intervals.
+- [x] Keep the registry, builders, primitives, pointer factory, step and workflow executors, scopes, clock, middleware, cancellation, result processing, error policies and native lifecycle reporting. Strip legacy factories from engine options.
+- [x] Remove the host lookup and `Host.ReportStepError` dependency from `WorkflowExecutor`. Preserve exception logging, execution errors, policy handling and native history. Detach `ILifeCycleEventPublisher` from background consumption and adapt the native publisher.
+- [x] Test dependency resolution, workflow registration, routed activities, throwing steps, retry, suspend, compensation, cancellation and event handling without an embedded host or provider. Preserve snapshot discriminators, assembly identities and protocol contracts.
+
+| Engine check | Outcome |
+| --- | --- |
+| `dotnet build WorkflowCore.slnx -c Release --no-restore` | Passed; 0 errors (174 warnings on the final phase 2 run). |
+| `dotnet test tests/core/WorkflowCore.UnitTests/WorkflowCore.UnitTests.csproj -c Release --no-build --framework net10.0` | Passed: 68/68. |
+| `dotnet test tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release --framework net10.0 --filter FullyQualifiedName~HubNativeExecutionTests` | Passed: 21/21. These tests use in-memory native snapshots; no PostgreSQL was configured or exercised. |
 
 ## 3. Hub-only Monitor and development tooling
 
@@ -123,3 +129,4 @@ Run from the repository root unless indicated. Use an isolated PostgreSQL databa
 - Baseline `0571111d` — `python -B scripts/check_docs_site.py` passed and `python -B scripts/test_docs_repo_links.py` passed one test. These checks did not detect the mixed architecture guidance.
 - Baseline build and tests at `8a7daf7a` — see the Phase 0 table. PostgreSQL tests did not have database coverage; 87 failures were primarily missing-connection prerequisite failures, with one processor transport failure.
 - Phase 1 `76b3628f` — distributed-only README and current guide rewrite, embedded/provider/sample/WIP guide deletion, compatibility corrections, timer v4 documentation and navigation checks. Curated links, repository links and MkDocs build passed. Cairo-native PNG rendering is unavailable on this host; the diagram check consequently reports the expected missing rendered PNGs.
+- Phase 2 `9c7372be` — added `AddWorkflowEngine` and `WorkflowEngineOptions`, moved executor and error policy dependencies off legacy `WorkflowOptions`, removed the executor's host lookup and `ReportStepError` call, and made Hub processor registration host/provider-free. Build, core unit tests and the focused native execution suite passed; the focused suite did not exercise PostgreSQL.
