@@ -7,19 +7,35 @@ Workflow Core engine. Core models and evaluates workflows. The distributed
 runtime durably coordinates scheduling and execution across remote processors,
 with .NET and Go SDKs for application workflows and workers.
 
-
 The preview ships Hub and Monitor Docker images and one .NET client package,
-`OutPost.Framework.Hub.Client` (see [VERSION](VERSION)) on NuGet. The Go SDK module
+[`OutPost.Framework.Hub.Client`](https://www.nuget.org/packages/OutPost.Framework.Hub.Client) on NuGet. The Go SDK module
 is `github.com/thanhhaictld/outpost-oss/sdk/go` (Go 1.23 or later).
 See the [preview Compose bundle](deploy/preview/README.md),
-[release notes and setup](docs/release-preview.md), and
+[published releases](https://github.com/thanhhaictld/outpost-oss/releases), and
 [documentation site](https://thanhhaictld.github.io/outpost-oss/).
 Use the source tree for .NET remote execution, the engine, providers and DSL examples. Existing CLR namespaces and persisted identities retain their Workflow Core names.
 The project retains the upstream Workflow Core MIT attribution in [LICENSE.md](LICENSE.md).
 
-### Announcements
+## Releasing the next preview
 
-#### New related project: Conductor
+1. Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)
+   for commit subjects and PR titles, such as `fix(hub): renew worker leases`.
+   Squash merge into `master` using the PR title.
+2. Release Please opens or updates a release PR for releasable changes.
+   Review the proposed [version](VERSION) and [changelog](CHANGELOG.md),
+   then merge the release PR when ready.
+3. Pause other merges to `master`. After validation passes, a reviewer approves
+   the `release` deployment in [Publish OutPost](https://github.com/thanhhaictld/outpost-oss/actions/workflows/release.yml).
+   Resume merges once publishing finishes.
+
+The workflow creates both Git tags and publishes the Go SDK, NuGet client,
+Docker images and GitHub release. No manual tagging is needed.
+See the [release guide](docs/release-preview.md) for version examples,
+verification and recovery.
+
+## Announcements
+
+### New related project: Conductor
 Conductor is a stand-alone workflow server as opposed to a library that uses Workflow Core internally. It exposes an API that allows you to store workflow definitions, track running workflows, manage events and define custom steps and scripts for usage in your workflows.
 
 https://github.com/danielgerlag/conductor

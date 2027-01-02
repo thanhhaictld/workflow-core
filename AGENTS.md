@@ -4,6 +4,24 @@ This repository is an independent distributed workflow platform built from the
 Workflow Core engine. It does not target synchronization with upstream
 Workflow Core.
 
+## Commit and PR lint
+
+- Write every Git commit subject and PR title as a Conventional Commit.
+  Use a lowercase type, an optional scope in parentheses, an optional `!`,
+  then a colon, one space and a concise imperative description.
+- Allowed types are `feat`, `fix`, `perf`, `revert`, `docs`, `style`, `refactor`,
+  `test`, `build`, `ci` and `chore`. Match the actual change. Examples include
+  `fix(hub): renew worker leases` and `docs: explain preview releases`.
+  Mark incompatible changes with `!`, as in `feat(sdk)!: remove the legacy client`,
+  and explain the migration in the body.
+- Before committing or opening a PR, check the subject or title against
+  [the PR title pattern](.github/workflows/pr-title.yml). CI lints PR titles
+  targeting `master`. Check individual commit subjects yourself.
+- Preserve the Conventional Commit title when squash merging. Release Please
+  reads the resulting commit on `master` to determine release contents.
+  Leave routine version bumps, changelog updates and both Git tags to the
+  [release workflows](docs/release-preview.md).
+
 ## Where to look
 
 - `src/core/` contains workflow data structures, DSL, execution engine,
