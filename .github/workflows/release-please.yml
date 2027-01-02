@@ -14,6 +14,26 @@ jobs:
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
+      # Publishing happens in release.yml, so Release Please cannot update
+      # its own pending label. Reconcile only a fully published release.
+      - name: Reconcile the last published release PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=$(gh api "repos/$GH_REPO/contents/VERSION?ref=master" --jq .content | base64 -d)
+          pending=$(gh pr list --base master --head release-please--branches--master --state merged \
+            --limit 1 --json number,mergeCommit,labels \
+            --jq '.[] | select(any(.labels[]; .name == "autorelease: pending")) | [.number,.mergeCommit.oid] | @tsv')
+          if [[ -n "$pending" ]]; then
+            test "$(gh release view "v$version" --json isDraft --jq .isDraft)" = false
+            read -r number sha <<< "$pending"
+            for tag in "v$version" "sdk/go/v$version"; do
+              test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$sha"
+            done
+            gh label create 'autorelease: tagged' --color 0E8A16 --force
+            gh pr edit "$number" --add-label 'autorelease: tagged' --remove-label 'autorelease: pending'
+          fi
       - uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
         with:
           skip-github-release: true
