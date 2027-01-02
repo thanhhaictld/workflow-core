@@ -11,7 +11,7 @@ This page tracks implementation. The baseline is `origin/master` at `0571111d`. 
 | 0 | Inventory, baseline and tracking | Complete | `44b7ebb9` |
 | 1 | Distributed-only README and documentation | Complete (Cairo PNG render pending) | `76b3628f` |
 | 2 | Processor engine independent of embedded hosting | Complete | `9c7372be` |
-| 3 | Hub-only Monitor and development stack | Pending | — |
+| 3 | Hub-only Monitor and development stack | Complete (live Hub smoke not run locally) | `03e5cd04` |
 | 4 | Legacy runtime, providers and host code deleted | Pending | — |
 | 5 | Solution, packaging, tests and CI aligned | Pending | — |
 | 6 | Distributed behavior verified | Pending | — |
@@ -74,10 +74,22 @@ Use the onboarding timer v4 sample in the Provisioner for the delay example. The
 
 ## 3. Hub-only Monitor and development tooling
 
-- [ ] Promote the existing monitor-only startup path to the sole path. Retain routing, SPA, workflow feed, Hub workflow detail, definitions, affinity, overview, operations and real backend error states. Preserve UI topology behavior. Remove legacy EF startup, registrations, catalog reconciliation, local API routes and dependency references.
-- [ ] Keep Hub Server separate. Configure Monitor with `WORKFLOW_HUB_URL` and `WORKFLOW_HUB_TOKEN`. Confirm that Monitor and processors run without database credentials. Replace database readiness checks with appropriate service checks and test failure behavior.
-- [ ] Retire direct worker and EF commands in `scripts/dev.ps1`. Keep useful Hub, provisioner, Monitor, UI and SQL migration workflows. Correct Compose, Docker, Make, smoke scripts and CI in the same change. Check both preview and observability deployments.
-- [ ] In distributed-runtime CI, start the Hub before checking Monitor and register sample definitions before asserting on Hub data. Replace the local overview and definition archive checks. Keep crash recovery coverage.
+- [x] Promote the existing monitor-only startup path to the sole path. Retain routing, SPA, workflow feed, Hub workflow detail, definitions, affinity, overview, operations and real backend error states. Preserve UI topology behavior. Remove legacy EF startup, registrations, catalog reconciliation, local API routes and dependency references.
+- [x] Keep Hub Server separate. Configure Monitor with `WORKFLOW_HUB_URL` and `WORKFLOW_HUB_TOKEN`. Confirm that Monitor and processors run without database credentials. Replace database readiness checks with appropriate service checks and test failure behavior.
+- [x] Retire direct worker and EF commands in `scripts/dev.ps1`. Keep useful Hub, provisioner, Monitor, UI and SQL migration workflows. Correct Compose, Docker, Make, smoke scripts and CI in the same change. Check both preview and observability deployments.
+- [x] In distributed-runtime CI, start the Hub before checking Monitor and register sample definitions before asserting on Hub data. Replace the local overview and definition archive checks. Keep crash recovery coverage.
+
+| Monitor check | Outcome |
+| --- | --- |
+| `dotnet build WorkflowCore.slnx -c Release --no-restore` | Passed; 0 errors, 174 existing warnings. |
+| `dotnet build monitor/api/WorkflowCore.Monitor.Api.csproj -c Release` | Passed; 0 warnings, 0 errors. |
+| `corepack pnpm run check-types` (from `monitor/`) | Passed. |
+| `corepack pnpm run test:topology` (from `monitor/`) | Passed: 17/17. |
+| `corepack pnpm run build` (from `monitor/`) | Passed. |
+| `pwsh -NoProfile -File ./scripts/dev.ps1 help` and `check-tools -SkipDocker` | Passed. |
+| Monitor readiness with no `WORKFLOW_HUB_URL`, token or `WFC_PG` | Passed: `/health/ready` returned HTTP 503 with the missing-Hub configuration message. |
+| `docker compose -f deploy/compose.monitor.yaml config --quiet`, observability overlays and preview Compose config | Passed. No deployment services were started. |
+| Live Hub Monitor/processor integration | CI now starts the Hub, registers definitions, then starts DB-free processor and Monitor processes. Not run locally because no isolated test database was configured. |
 
 ## 4. Delete retired code
 
@@ -130,3 +142,4 @@ Run from the repository root unless indicated. Use an isolated PostgreSQL databa
 - Baseline build and tests at `8a7daf7a` — see the Phase 0 table. PostgreSQL tests did not have database coverage; 87 failures were primarily missing-connection prerequisite failures, with one processor transport failure.
 - Phase 1 `76b3628f` — distributed-only README and current guide rewrite, embedded/provider/sample/WIP guide deletion, compatibility corrections, timer v4 documentation and navigation checks. Curated links, repository links and MkDocs build passed. Cairo-native PNG rendering is unavailable on this host; the diagram check consequently reports the expected missing rendered PNGs.
 - Phase 2 `9c7372be` — added `AddWorkflowEngine` and `WorkflowEngineOptions`, moved executor and error policy dependencies off legacy `WorkflowOptions`, removed the executor's host lookup and `ReportStepError` call, and made Hub processor registration host/provider-free. Build, core unit tests and the focused native execution suite passed; the focused suite did not exercise PostgreSQL.
+- Phase 3 `03e5cd04` — deleted Monitor's local workflow, event, management, EF inspection and definition archive routes, project references and startup branch; renamed the host to `WorkflowCore.Monitor.Api`; made readiness check authenticated Hub diagnostics; retired local worker/EF/reset commands; and updated both deployments and CI. Build, Monitor checks, docs checks, Compose validation and the missing-Hub 503 probe passed. The live Hub path is covered by changed CI but was not run on this workstation.
