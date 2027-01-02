@@ -86,7 +86,7 @@ export function WorkflowList() {
 
   useEffect(() => {
     const selection = new URLSearchParams(window.location.search).get("hub");
-    if (selection && selection !== "legacy" && /^[a-zA-Z0-9_.:-]{1,80}$/.test(selection)) setHub(selection);
+    if (selection && /^[a-zA-Z0-9_.:-]{1,80}$/.test(selection)) setHub(selection);
   }, []);
 
   function changeHub(value: string) {
@@ -170,7 +170,7 @@ export function WorkflowList() {
     </div>}
 
     {warnings.length > 0 && <div role="status" className="rounded-lg border border-amber-300/50 bg-amber-500/5 px-4 py-3 text-sm text-amber-700 dark:text-amber-300">
-      {warnings.join(" ")} Showing results from the available sources.
+      {warnings.join(" ")} Showing the available Hub data.
     </div>}
 
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

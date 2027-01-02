@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
-using static WorkflowCore.Scaling.Api.HubMonitorClient;
+using static WorkflowCore.Monitor.Api.HubMonitorClient;
 
-namespace WorkflowCore.Scaling.Api;
+namespace WorkflowCore.Monitor.Api;
 
 internal static class OperationsEndpoints
 {

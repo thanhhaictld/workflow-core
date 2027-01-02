@@ -1,8 +1,8 @@
-using static WorkflowCore.Scaling.Api.HubMonitorClient;
+using static WorkflowCore.Monitor.Api.HubMonitorClient;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
-namespace WorkflowCore.Scaling.Api;
+namespace WorkflowCore.Monitor.Api;
 
 internal static class HubMonitorEndpoints
 {
