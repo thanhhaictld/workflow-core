@@ -31,7 +31,7 @@ Distributed examples live in the [sample index](samples/README.md), including on
 
 ## Breaking architecture change
 
-This release line has one execution model: applications submit and manage work through Hub APIs, and processors execute remotely. Embedded host startup, embedded persistence providers, direct PostgreSQL workers, and Monitor's local database APIs are retired. Existing database data and migrations are preserved; the migration does not convert legacy instances into Hub workflows. See the [distributed-only migration guide](docs/runtime/distributed-only-migration.md) for the affected surfaces and migration steps.
+This release line has one execution model: applications submit and manage work through Hub APIs, and processors execute remotely. Embedded host startup, embedded persistence providers, direct PostgreSQL workers, and Monitor's local database APIs are retired. Existing database data and migrations are preserved; the migration does not convert legacy instances into Hub workflows. See the [migration guide](docs/distributed/migration.md) for affected surfaces and application steps, and the [implementation tracker](docs/runtime/distributed-only-migration.md) for phase evidence.
 
 ## Releasing the next preview
 

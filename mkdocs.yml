@@ -60,6 +60,7 @@ nav:
   - Getting Started:
       - Quick start with Docker Compose: distributed/application/quick-start.md
       - Build your first workflow (.NET 10): distributed/tutorials/day-1-first-workflow.md
+      - Migrate from embedded hosting: distributed/migration.md
       - Distributed runtime overview: distributed/index.md
       - Samples: distributed/samples.md
       - Verify preview images: preview-verification.md
