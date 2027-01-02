@@ -9,7 +9,7 @@ This page tracks implementation. The baseline is `origin/master` at `0571111d`. 
 | Phase | Result required | Status | Evidence or commit |
 | --- | --- | --- | --- |
 | 0 | Inventory, baseline and tracking | Complete | `44b7ebb9` |
-| 1 | Distributed-only README and documentation | Complete | `docs!: migrate documentation to the distributed-only runtime` |
+| 1 | Distributed-only README and documentation | Complete (Cairo PNG render pending) | `76b3628f` |
 | 2 | Processor engine independent of embedded hosting | Pending | — |
 | 3 | Hub-only Monitor and development stack | Pending | — |
 | 4 | Legacy runtime, providers and host code deleted | Pending | — |
@@ -122,3 +122,4 @@ Run from the repository root unless indicated. Use an isolated PostgreSQL databa
 
 - Baseline `0571111d` — `python -B scripts/check_docs_site.py` passed and `python -B scripts/test_docs_repo_links.py` passed one test. These checks did not detect the mixed architecture guidance.
 - Baseline build and tests at `8a7daf7a` — see the Phase 0 table. PostgreSQL tests did not have database coverage; 87 failures were primarily missing-connection prerequisite failures, with one processor transport failure.
+- Phase 1 `76b3628f` — distributed-only README and current guide rewrite, embedded/provider/sample/WIP guide deletion, compatibility corrections, timer v4 documentation and navigation checks. Curated links, repository links and MkDocs build passed. Cairo-native PNG rendering is unavailable on this host; the diagram check consequently reports the expected missing rendered PNGs.
