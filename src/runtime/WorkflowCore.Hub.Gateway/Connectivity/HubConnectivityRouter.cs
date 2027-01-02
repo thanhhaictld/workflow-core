@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Threading.Channels;
 using Grpc.Core;
 using Grpc.Net.Client;
@@ -44,16 +45,26 @@ internal sealed class HubConnectivityRouter(HubMatchingOwnership ownership,HubMu
     {
         if(url==ownership.AdvertiseUrl)return await LocalAsync(frame,ct);
         if(!_peers.Contains(url,StringComparer.Ordinal))throw new InvalidOperationException("Untrusted matching peer");
-        var channel=_channels.GetOrAdd(url,u=>new Lazy<GrpcChannel>(()=>GrpcChannel.ForAddress(
-            new UriBuilder(u){Scheme="https",Port=5103}.Uri,
-            new GrpcChannelOptions{MaxReceiveMessageSize=8*1024*1024,MaxSendMessageSize=8*1024*1024,
-                HttpHandler=HubPeerTls.CreateHandler()}))).Value;
-        var token=Environment.GetEnvironmentVariable("WFC_HUB_PEER_TOKEN");
-        if(string.IsNullOrEmpty(token)||token.Length<24)throw new InvalidOperationException("Missing peer authentication");
+        var channel=PeerChannel(url);
+        var token=PeerToken();
         using var call=new MatchingPeer.MatchingPeerClient(channel).InvokeAsync(frame,
             new Metadata{{"authorization","Bearer "+token}},
             deadline:DateTime.UtcNow.AddSeconds(frame.Kind=="complete"?35:3),cancellationToken:ct);
         return await call.ResponseAsync;
+    }
+    private GrpcChannel PeerChannel(string url)
+    {
+        if(!_peers.Contains(url,StringComparer.Ordinal))throw new InvalidOperationException("Untrusted matching peer");
+        return _channels.GetOrAdd(url,u=>new Lazy<GrpcChannel>(()=>GrpcChannel.ForAddress(
+            new UriBuilder(u){Scheme="https",Port=5103}.Uri,
+            new GrpcChannelOptions{MaxReceiveMessageSize=8*1024*1024,MaxSendMessageSize=8*1024*1024,
+                HttpHandler=HubPeerTls.CreateHandler()}))).Value;
+    }
+    private static string PeerToken()
+    {
+        var token=Environment.GetEnvironmentVariable("WFC_HUB_PEER_TOKEN");
+        if(string.IsNullOrEmpty(token)||token.Length<24)throw new InvalidOperationException("Missing peer authentication");
+        return token;
     }
     internal async Task<Frame> LocalAsync(Frame frame,CancellationToken ct)
     {
@@ -144,13 +155,63 @@ internal sealed class HubConnectivityRouter(HubMatchingOwnership ownership,HubMu
         return WorkerWire.Pack("reply",(result as IValueHttpResult)?.Value,frame.Correlation,
             status:(result as IStatusCodeHttpResult)?.StatusCode??200);
     }
-    private sealed class LogicalPeer(string url,HubPushOwnerSession identity)
+    internal sealed class LogicalPeer(string url,HubPushOwnerSession identity)
     {
         public string Url {get;}=url;
         public HubPushOwnerSession Identity {get;}=identity;
         public Channel<HubPushGrant[]> Batches {get;}=Channel.CreateBounded<HubPushGrant[]>(32);
         public Task Run {get;set;}=Task.CompletedTask;
         public volatile bool Failed;
+        private readonly record struct Dispatch(HubPushGrant Grant,long Started,bool Held=false);
+        private readonly ConcurrentDictionary<long,Dispatch> _outstanding=new();
+
+        // Only the sender dequeues until it has stopped. Register before writing:
+        // a failed write may already have reached the owner.
+        public bool TryBeginDispatch(out HubPushGrant[] batch)
+        {
+            batch=[];
+            if(Failed || !Batches.Reader.TryRead(out var next))return false;
+            batch=next;
+            var started=Stopwatch.GetTimestamp();
+            foreach(var grant in batch)
+                if(!_outstanding.TryAdd(grant.Sequence,new(grant,started)))
+                    throw new InvalidOperationException("Duplicate grant");
+            return true;
+        }
+
+        public void Validate(HubPushGrantResult result)
+        {
+            if(result.SessionId!=Identity.SessionId || !_outstanding.TryGetValue(result.Grant.Sequence,out var expected) ||
+                result.Grant!=expected.Grant || expected.Held)
+                throw new InvalidOperationException("Unexpected peer result");
+        }
+
+        public void HoldForFaultWindow(long sequence)=>
+            _outstanding[sequence]=_outstanding[sequence] with { Held=true };
+
+        public TimeSpan Complete(long sequence)
+        {
+            if(!_outstanding.TryRemove(sequence,out var entry))throw new InvalidOperationException("Duplicate peer result");
+            return Stopwatch.GetElapsedTime(entry.Started);
+        }
+
+        public bool HasStalled(long now)
+        {
+            foreach(var entry in _outstanding.Values)
+                if(!entry.Held && Stopwatch.GetElapsedTime(entry.Started,now)>TimeSpan.FromSeconds(3))return true;
+            return false;
+        }
+
+        // After the sender and receiver stop, only attempted writes need reconciliation.
+        public IEnumerable<HubPushGrantResult> DrainFailed()
+        {
+            Batches.Writer.TryComplete();
+            foreach(var entry in _outstanding.Values)
+                if(_outstanding.TryRemove(entry.Grant.Sequence,out _))
+                    yield return new(Identity.SessionId,entry.Grant,[],true);
+            while(Batches.Reader.TryRead(out var batch))
+                foreach(var grant in batch)yield return new(Identity.SessionId,grant,[]);
+        }
     }
     internal async Task RunControlAsync(HubMultiplexedPush.Session outer,IAsyncStreamReader<Frame> input,
         IServerStreamWriter<Frame> output,CancellationToken ct)
@@ -282,14 +343,148 @@ internal sealed class HubConnectivityRouter(HubMatchingOwnership ownership,HubMu
         }
         async Task Pump(LogicalPeer peer)
         {
+            using var streamStop=CancellationTokenSource.CreateLinkedTokenSource(token);
+            var streamToken=streamStop.Token;
+            AsyncDuplexStreamingCall<Frame,Frame>? call=null;
+            Task? local=null;
+            var handshakeCompleted=false;
+            var requests=Channel.CreateBounded<HubPushGrant[]>(32);
+            var replies=Channel.CreateBounded<Frame>(Math.Max(8,outer.Registration.ActivitySlots+outer.Registration.WorkflowSlots));
             try
             {
-                await foreach(var batch in peer.Batches.Reader.ReadAllAsync(token))
+                Func<HubPushGrant[],Task> send;
+                Func<Task<Frame>> receive;
+                if(peer.Url==ownership.AdvertiseUrl)
                 {
+                    local=push.StreamLogicalAsync(peer.Identity,
+                        async c=>await requests.Reader.WaitToReadAsync(c)?await requests.Reader.ReadAsync(c):null,
+                        async (result,c)=>await replies.Writer.WriteAsync(WorkerWire.Pack("assignment",result),c),
+                        async c=>await replies.Writer.WriteAsync(WorkerWire.Pack("ready"),c),streamToken);
+                    _=local.ContinueWith(t=>replies.Writer.TryComplete(t.Exception?.GetBaseException()),
+                        CancellationToken.None,TaskContinuationOptions.ExecuteSynchronously,TaskScheduler.Default);
+                    send=async batch=>await requests.Writer.WriteAsync(batch,streamToken);
+                    receive=async ()=>await replies.Reader.ReadAsync(streamToken);
+                }
+                else
+                {
+                    call=new MatchingPeer.MatchingPeerClient(PeerChannel(peer.Url)).Admit(
+                        new Metadata{{"authorization","Bearer "+PeerToken()}},cancellationToken:streamToken);
+                    await call.RequestStream.WriteAsync(WorkerWire.Pack("open",peer.Identity),streamToken)
+                        .WaitAsync(TimeSpan.FromSeconds(3),token);
+                    send=async batch=>await call.RequestStream.WriteAsync(WorkerWire.Pack("admit",batch),streamToken);
+                    receive=async ()=>await call.ResponseStream.MoveNext(streamToken)?call.ResponseStream.Current:
+                        throw new IOException("Peer admission stream ended");
+                }
+                try
+                {
+                    var ready=await receive().WaitAsync(TimeSpan.FromSeconds(3),token);
+                    if(ready.Kind!="ready")throw new InvalidOperationException("Invalid peer admission handshake");
+                }
+                catch(RpcException e) when(e.StatusCode==StatusCode.Unimplemented)
+                {
+                    // No grant has been submitted, so unary fallback cannot replay admission.
+                    await PumpLegacy(peer);
+                    return;
+                }
+                handshakeCompleted=true;
+                async Task Send()
+                {
+                    while(await peer.Batches.Reader.WaitToReadAsync(streamToken))
+                    {
+                        streamToken.ThrowIfCancellationRequested();
+                        if(!peer.TryBeginDispatch(out var batch))return;
+                        HubTelemetry.ConnectivityDispatch.Add(batch.Length,new("path",peer.Url==ownership.AdvertiseUrl?"local":"remote"),new("operation","admit"));
+                        await send(batch);
+                    }
+                }
+                Task? heldDelivery=null;
+                async Task DeliverResult(HubPushGrantResult result)
+                {
+                    await Deliver(result);
+                    var elapsed=peer.Complete(result.Grant.Sequence);
+                    HubTelemetry.ConnectivityGrantDuration.Record(elapsed.TotalSeconds,
+                        new("path",peer.Url==ownership.AdvertiseUrl?"local":"remote"),
+                        new("outcome",result.Uncertain?"uncertain":result.Tasks.Length==0?"empty":"assigned"));
+                }
+                async Task DeliverAfterFaultWindow(HubPushGrantResult result)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(30),streamToken);
+                    await DeliverResult(result);
+                }
+                async Task Receive()
+                {
+                    while(true)
+                    {
+                        var frame=await receive();
+                        if(frame.Kind!="assignment")throw new InvalidOperationException("Invalid peer result");
+                        var result=WorkerWire.Read<HubPushGrantResult>(frame);
+                        peer.Validate(result);
+                        // Keep the deterministic remote post-commit/pre-delivery crash window.
+                        if(peer.Url!=ownership.AdvertiseUrl &&
+                            Environment.GetEnvironmentVariable("WFC_HUB_CONNECTIVITY_TEST_FAULT_WINDOW")=="remote-after-admit" &&
+                            result.Tasks.Length>0 && Interlocked.Exchange(ref _faultWindowUsed,1)==0)
+                        {
+                            // Keep reading siblings while only this committed grant is held.
+                            peer.HoldForFaultWindow(result.Grant.Sequence);
+                            var task=result.Tasks[0];
+                            Console.WriteLine($"CONNECTIVITY_FAULT_AFTER_ADMIT {task.Id:D} {task.Epoch} {peer.Identity.OwnerId}");
+                            heldDelivery=DeliverAfterFaultWindow(result);
+                            continue;
+                        }
+                        await DeliverResult(result);
+                    }
+                }
+                async Task Watch()
+                {
+                    using var tick=new PeriodicTimer(TimeSpan.FromMilliseconds(250));
+                    while(await tick.WaitForNextTickAsync(streamToken))
+                    {
+                        if(peer.HasStalled(Stopwatch.GetTimestamp()))
+                            throw new TimeoutException("Logical admission stream stalled");
+                    }
+                }
+                var sender=Send(); var receiver=Receive(); var watchdog=Watch();
+                try { await await Task.WhenAny(sender,receiver,watchdog); }
+                finally
+                {
+                    await streamStop.CancelAsync();
+                    try { await Task.WhenAll(sender,receiver,watchdog); } catch when(streamToken.IsCancellationRequested) { }
+                    if(heldDelivery is not null)
+                        try { await heldDelivery; } catch(OperationCanceledException) when(streamToken.IsCancellationRequested) { }
+                }
+                throw new IOException("Peer admission stream ended");
+            }
+            catch(RpcException e) when(e.StatusCode==StatusCode.Unimplemented && !handshakeCompleted && !token.IsCancellationRequested)
+            {
+                await PumpLegacy(peer);
+            }
+            catch(Exception) when(!token.IsCancellationRequested)
+            {
+                peer.Failed=true;
+                peer.Batches.Writer.TryComplete();
+                await streamStop.CancelAsync();
+                await ClosePeer(peer);
+                foreach(var result in peer.DrainFailed())await Deliver(result);
+            }
+            catch(OperationCanceledException) when(token.IsCancellationRequested) { }
+            finally
+            {
+                await streamStop.CancelAsync();
+                call?.Dispose();
+                if(local is not null)try { await local; } catch when(streamToken.IsCancellationRequested) { }
+            }
+        }
+        async Task PumpLegacy(LogicalPeer peer)
+        {
+            try
+            {
+                while(await peer.Batches.Reader.WaitToReadAsync(token))
+                {
+                    token.ThrowIfCancellationRequested();
+                    if(!peer.TryBeginDispatch(out var batch))break;
                     HubPushGrantResult[] results;
                     try
                     {
-                        if(peer.Failed)throw new InvalidOperationException("Retired logical session");
                         HubTelemetry.ConnectivityDispatch.Add(batch.Length,new("path",peer.Url==ownership.AdvertiseUrl?"local":"remote"),new("operation","admit"));
                         results=WorkerWire.Read<HubPushGrantResult[]>(await InvokeAsync(peer.Url,
                             WorkerWire.Pack("admit",new HubLogicalGrantBatch(peer.Identity,batch)),token));
@@ -311,11 +506,17 @@ internal sealed class HubConnectivityRouter(HubMatchingOwnership ownership,HubMu
                     catch(Exception)when(!token.IsCancellationRequested)
                     {
                         peer.Failed=true;
+                        peer.Batches.Writer.TryComplete();
                         await ClosePeer(peer);
-                        results=batch.Select(g=>new HubPushGrantResult(peer.Identity.SessionId,g,[],true)).ToArray();
+                        break;
                     }
-                    foreach(var result in results)await Deliver(result);
+                    foreach(var result in results)
+                    {
+                        await Deliver(result);
+                        peer.Complete(result.Grant.Sequence);
+                    }
                 }
+                foreach(var result in peer.DrainFailed())await Deliver(result);
             }
             catch(OperationCanceledException)when(token.IsCancellationRequested){}
             catch{await stop.CancelAsync();}

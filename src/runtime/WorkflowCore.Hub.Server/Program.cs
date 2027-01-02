@@ -87,7 +87,7 @@ var app = builder.Build();
 if(distributed)app.Use(async(context,next)=>
 {
     if(context.Connection.LocalPort==5103 &&
-        context.Request.Path.Value!="/workflow.worker.v1.MatchingPeer/Invoke")
+        context.Request.Path.Value is not ("/workflow.worker.v1.MatchingPeer/Invoke" or "/workflow.worker.v1.MatchingPeer/Admit"))
     {context.Response.StatusCode=404;return;}
     if(context.Connection.LocalPort==5102)
     {

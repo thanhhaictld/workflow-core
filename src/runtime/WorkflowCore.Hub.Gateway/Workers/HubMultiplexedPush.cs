@@ -186,6 +186,49 @@ internal sealed class HubMultiplexedPush(
         finally{lock(_gate)s.LogicalBusy=false;}
     }
 
+    // A single ordered input owns the session; results are drained independently.
+    // Closing the stream cancels uncommitted demand but never releases leases.
+    internal async Task StreamLogicalAsync(HubPushOwnerSession identity,
+        Func<CancellationToken,Task<HubPushGrant[]?>> receive,
+        Func<HubPushGrantResult,CancellationToken,Task> send,
+        Func<CancellationToken,Task> ready,CancellationToken ct)
+    {
+        Session s;
+        lock(_gate)
+        {
+            if(!_sessions.TryGetValue(identity.SessionId,out s!)||s.Identity!=identity||!s.Logical||
+                s.LogicalBusy||s.Closing)throw new InvalidOperationException("Logical owner session unavailable");
+            s.LogicalBusy=true;
+        }
+        using var stop=CancellationTokenSource.CreateLinkedTokenSource(ct,s.Stop.Token);
+        try
+        {
+            await ready(stop.Token);
+            async Task Read()
+            {
+                while(await receive(stop.Token) is { } grants)
+                    if(grants.Length==0||!Offer(identity.SessionId,grants))
+                        throw new InvalidOperationException("Invalid logical grant batch");
+            }
+            async Task Write()
+            {
+                while(true)await send(await s.Results.Reader.ReadAsync(stop.Token),stop.Token);
+            }
+            var reader=Read(); var writer=Write();
+            try { await await Task.WhenAny(reader,writer); }
+            finally
+            {
+                await stop.CancelAsync();
+                try { await Task.WhenAll(reader,writer); } catch when(stop.IsCancellationRequested) { }
+            }
+        }
+        finally
+        {
+            CloseLogical(identity);
+            lock(_gate)s.LogicalBusy=false;
+        }
+    }
+
     internal Session? AttachExecution(HubPushOwnerSession identity)
     {
         lock (_gate)

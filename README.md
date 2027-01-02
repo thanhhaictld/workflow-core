@@ -14,12 +14,14 @@ Applications and processors do not connect directly to the workflow database. A 
 
 ## Start here
 
+- [Documentation site](https://thanhhaictld.github.io/outpost-oss/)
 - [Distributed quick start](docs/distributed/application/quick-start.md)
 - [Your first workflow](docs/distributed/tutorials/day-1-first-workflow.md)
 - [Architecture and execution state](docs/distributed/architecture/index.md)
 - [Deployment and operations](docs/distributed/operations/deployment.md)
 - [Current runtime contracts and evidence](docs/runtime/README.md)
 - [Preview Compose bundle](deploy/preview/README.md)
+- [Published releases](https://github.com/thanhhaictld/outpost-oss/releases)
 
 For the source development lab, use the commands in the [quick start](docs/distributed/application/quick-start.md). For versioned Hub and Monitor images, follow the [preview instructions](deploy/preview/README.md). The source lab and preview images have separate release and configuration lifecycles.
 

@@ -13,9 +13,9 @@ HTTPS carries registrations and durable task operations. Stream delivery is a
 readiness/lease transport. PostgreSQL remains authoritative for task state,
 lease ownership, retry, history, and fencing.
 
-`MatchingPeer.Invoke` is an internal Hub-to-Hub channel. It is not a worker SDK
-surface and must remain on the trusted peer boundary. Worker SDKs must not call
-it or take a dependency on peer-only credentials.
+`MatchingPeer.Invoke` and `MatchingPeer.Admit` are internal Hub-to-Hub RPCs.
+They are not worker SDK surfaces and must remain on the trusted peer boundary.
+Worker SDKs must not call them or depend on peer-only credentials.
 
 ## Protobuf and JSON conventions
 

@@ -9,6 +9,8 @@ still available at baseline revision
 
 ## Reports
 
+- [gRPC grant delivery](reports/grpc-grant-delivery/report.md) — before and
+  after workflow throughput, latency and PostgreSQL CPU.
 - [Batch admission](reports/hub-batch-admission/report.md) — synthetic query
   comparison, correctness checks and captured PostgreSQL evidence.
 - [Audit export](reports/hub-audit-export/report.md) — full-row export query

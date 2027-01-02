@@ -6,7 +6,7 @@
 
 Each worker opens a reusable logical gRPC channel with two bidirectional RPCs, sharing a session and capacity ledger. Control sends credits and receives topology/assignments; execution loads snapshots and exchanges completion/native commit requests and correlated ACKs. Neither stream needs private Hub DNS. Failure of either stream retires the logical session; uncertainty is reconciled using durable grant/lease identity.
 
-The connectivity module runs in each Hub. Local matching is an in-process call; remote matching uses batched unary peer gRPC on shared channels. Logical owner sessions do not create a separate physical peer connection for every worker. Owner topology is cached by the gateway; opaque identities preserve fencing/recovery. This is not a central gateway leader or message broker.
+The connectivity module runs in each Hub. Local matching is in process; remote grants use bidirectional peer gRPC streams on shared channels. A logical owner session accepts ordered grant batches and returns each completed grant independently, while candidate admission can still batch SQL. A gateway falls back to the unary RPC when an older owner does not support the stream. Logical owner sessions do not create a separate physical peer connection for every worker. Owner topology is cached by the gateway; opaque identities preserve fencing/recovery. This is not a central gateway leader or message broker.
 
 ## Network and port boundary
 
