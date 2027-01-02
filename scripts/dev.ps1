@@ -1,33 +1,28 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-  Cross-platform local developer tasks for Workflow Core monitoring.
-.EXAMPLE
-  pwsh -NoProfile -File ./scripts/dev.ps1 bootstrap
-  pwsh -NoProfile -File ./scripts/dev.ps1 up -PgPort 55433 -ApiPort 5001
-  pwsh -NoProfile -File ./scripts/dev.ps1 db-reset -ConfirmReset
+  Start and verify the distributed Workflow Core development stack.
 .NOTES
-  Windows, macOS and Linux with PowerShell 7+. Requires Docker Compose v2 for
-  database tasks, .NET SDK 10, Node.js 22+, and Corepack. GNU Make is optional.
+  The Hub owns PostgreSQL access. Processors and the Monitor connect through
+  the Hub URL and bearer token and never receive WFC_PG.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
     [ValidateSet('help', 'check-tools', 'bootstrap', 'setup', 'up', 'dev',
-        'api', 'worker', 'hub', 'remote-worker', 'provisioner', 'ui', 'install', 'db-up', 'db-ef', 'db-schema', 'db-undo', 'db-down',
-        'db-logs', 'db-reset', 'test', 'build', 'check', 'clean')]
+        'hub', 'processor', 'monitor', 'ui', 'install', 'db-up', 'db-schema',
+        'db-down', 'db-logs', 'test', 'build', 'check', 'clean')]
     [string] $Task = 'help',
-    [ValidateRange(0, 65535)][int] $PgPort = 0,
-    [ValidateRange(0, 65535)][int] $ApiPort = 0,
-    [ValidateRange(0, 65535)][int] $UiPort = 0,
-    [ValidateRange(0, 65535)][int] $HubPort = 0,
-    [string] $PgUser,
-    [string] $PgPassword,
-    [string] $PgDatabase,
-    [switch] $ConfirmReset,
-    # CI runs on macOS/Windows where Docker is not always available.
+    [ValidateRange(1, 65535)][int] $PgPort = 55432,
+    [Alias('ApiPort')][ValidateRange(1, 65535)][int] $MonitorPort = 5000,
+    [ValidateRange(1, 65535)][int] $UiPort = 3000,
+    [ValidateRange(1, 65535)][int] $HubPort = 5100,
+    [string] $PgUser = 'workflow',
+    [string] $PgPassword = 'workflow_dev_only',
+    [string] $PgDatabase = 'workflow',
     [switch] $SkipDocker
 )
+
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -35,30 +30,17 @@ $PSNativeCommandUseErrorActionPreference = $false
 $RepoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $MonitorDir = Join-Path $RepoRoot 'monitor'
 $ComposeFile = Join-Path $RepoRoot 'deploy/compose.monitor.yaml'
-$ApiProject = Join-Path $RepoRoot 'monitor/api/WorkflowCore.Scaling.Api.csproj'
-$WorkerProject = Join-Path $RepoRoot 'samples/onboarding/dotnet/WorkflowCore.Scaling.Worker/WorkflowCore.Scaling.Worker.csproj'
+$MonitorProject = Join-Path $RepoRoot 'monitor/api/WorkflowCore.Monitor.Api.csproj'
 $HubProject = Join-Path $RepoRoot 'src/runtime/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj'
 $ProvisionerProject = Join-Path $RepoRoot 'samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj'
 $TestProject = Join-Path $RepoRoot 'tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj'
 $CorepackCommand = if ($IsWindows) { 'corepack.cmd' } else { 'corepack' }
+$LocalConnection = "Host=127.0.0.1;Port=$PgPort;Database=$PgDatabase;Username=$PgUser;Password=$PgPassword"
 
-if ($PgPort -eq 0) { $PgPort = if ($env:PG_PORT) { [int]$env:PG_PORT } else { 55432 } }
-if ($ApiPort -eq 0) { $ApiPort = if ($env:API_PORT) { [int]$env:API_PORT } else { 5000 } }
-if ($UiPort -eq 0) { $UiPort = if ($env:UI_PORT) { [int]$env:UI_PORT } else { 3002 } }
-if ($HubPort -eq 0) { $HubPort = if ($env:HUB_PORT) { [int]$env:HUB_PORT } else { 5100 } }
-if (-not $PgUser) { $PgUser = if ($env:PG_USER) { $env:PG_USER } else { 'workflow' } }
-if (-not $PgPassword) { $PgPassword = if ($env:PG_PASSWORD) { $env:PG_PASSWORD } else { 'workflow_dev_only' } }
-if (-not $PgDatabase) { $PgDatabase = if ($env:PG_DATABASE) { $env:PG_DATABASE } else { 'workflow' } }
-if ($env:CONFIRM -eq 'reset') { $ConfirmReset = $true }
-
-if (@($PgPort, $ApiPort, $UiPort, $HubPort) | Where-Object { $_ -lt 1 }) {
-    throw 'Port settings must be in range 1..65535.'
-}
 foreach ($setting in @(@('PG_PORT', "$PgPort"), @('PG_USER', $PgUser),
     @('PG_PASSWORD', $PgPassword), @('PG_DATABASE', $PgDatabase))) {
     [Environment]::SetEnvironmentVariable($setting[0], $setting[1], 'Process')
 }
-$LocalConnection = "Host=127.0.0.1;Port=$PgPort;Database=$PgDatabase;Username=$PgUser;Password=$PgPassword"
 
 function Assert-Executable([string] $Name) {
     if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
@@ -106,94 +88,94 @@ function Start-Database {
     Invoke-Compose -ComposeArgs @('up', '-d', '--wait', 'postgres')
 }
 
-function Apply-EfMigrations {
-    Start-Database
-    Write-Host 'Applying Workflow Core EF migrations...'
-    $env:WFC_PG = $LocalConnection
-    $env:WFC_MIGRATE_ONLY = '1'
-    try {
-        Invoke-External -Executable 'dotnet' -Arguments @('run', '--no-launch-profile', '--project', $ApiProject)
-    } finally {
-        Remove-Item Env:WFC_MIGRATE_ONLY -ErrorAction SilentlyContinue
-    }
-}
-
 function Apply-DatabaseSchema {
-    Apply-EfMigrations
-    Write-Host 'Applying scaling SQL baseline through golang-migrate...'
+    Start-Database
+    Write-Host 'Applying ordered Hub PostgreSQL migrations...'
     Invoke-Compose -ComposeArgs @('run', '--rm', 'migrate')
-}
-
-function Undo-ScalingSchema {
-    $databaseUrl = "postgres://${PgUser}:${PgPassword}@postgres:5432/${PgDatabase}?sslmode=disable"
-    Invoke-Compose -ComposeArgs @('run', '--rm', 'migrate', '-path=/migrations', "-database=$databaseUrl", 'down', '1')
 }
 
 function Install-Monitor {
     Invoke-External -Executable $CorepackCommand -Arguments @('pnpm', 'install', '--frozen-lockfile') -Directory $MonitorDir
-    $localEnv = Join-Path $MonitorDir '.env.local'
-    if (-not (Test-Path $localEnv)) {
-        Copy-Item -LiteralPath (Join-Path $MonitorDir '.env.example') -Destination $localEnv
-        Write-Host 'Created monitor/.env.local'
-    }
 }
 
 function Invoke-Bootstrap {
     Test-Prerequisites
     Apply-DatabaseSchema
     Install-Monitor
-    Write-Host 'Bootstrap complete.'
+    Write-Host 'Distributed development prerequisites are ready.'
 }
 
-function Start-Api {
-    Apply-DatabaseSchema
-    $env:WFC_PG = $LocalConnection
-    $env:WFC_EMBEDDED_WORKER = 'false'
-    Invoke-External -Executable 'dotnet' -Arguments @('run', '--no-launch-profile', '--project',
-        $ApiProject, '--urls', "http://127.0.0.1:$ApiPort")
+function Require-HubToken {
+    if ([string]::IsNullOrWhiteSpace($env:WFC_HUB_AUTH_TOKEN) -or $env:WFC_HUB_AUTH_TOKEN.Length -lt 24) {
+        throw 'Set WFC_HUB_AUTH_TOKEN to a development token with at least 24 characters.'
+    }
 }
 
-function Start-Worker {
-    Apply-DatabaseSchema
+function Set-LocalHubEnvironment {
+    Require-HubToken
+    $env:WFC_HUB_URL = "http://127.0.0.1:$HubPort"
     $env:WFC_PG = $LocalConnection
-    Invoke-External -Executable 'dotnet' -Arguments @('run', '--no-launch-profile', '--project', $WorkerProject)
+    $env:WFC_HUB_PUSH_ENABLED = if ($env:WFC_HUB_PUSH_ENABLED) { $env:WFC_HUB_PUSH_ENABLED } else { 'true' }
+    $env:WFC_HUB_MATCHING_ENABLED = if ($env:WFC_HUB_MATCHING_ENABLED) { $env:WFC_HUB_MATCHING_ENABLED } else { 'true' }
+    $env:WFC_HUB_MATCHING_ADVERTISE_URL = if ($env:WFC_HUB_MATCHING_ADVERTISE_URL) { $env:WFC_HUB_MATCHING_ADVERTISE_URL } else { $env:WFC_HUB_URL }
+    $env:WFC_HUB_MATCHING_PEERS = if ($env:WFC_HUB_MATCHING_PEERS) { $env:WFC_HUB_MATCHING_PEERS } else { $env:WFC_HUB_MATCHING_ADVERTISE_URL }
+}
+
+function Set-ProcessorEnvironment {
+    Require-HubToken
+    if (-not $env:WFC_HUB_URL) { $env:WFC_HUB_URL = "http://127.0.0.1:$HubPort" }
+    Remove-Item Env:WFC_PG -ErrorAction SilentlyContinue
+}
+
+function Set-MonitorEnvironment {
+    Require-HubToken
+    if (-not $env:WFC_HUB_URL) { $env:WFC_HUB_URL = "http://127.0.0.1:$HubPort" }
+    $env:WORKFLOW_HUB_URL = $env:WFC_HUB_URL
+    $env:WORKFLOW_HUB_TOKEN = $env:WFC_HUB_AUTH_TOKEN
+    $env:ASPNETCORE_URLS = "http://127.0.0.1:$MonitorPort"
+    Remove-Item Env:WFC_PG -ErrorAction SilentlyContinue
 }
 
 function Start-Hub {
-    if (-not $env:WFC_HUB_AUTH_TOKEN) { throw "Set WFC_HUB_AUTH_TOKEN (24+ characters) before starting the Hub" }
     Apply-DatabaseSchema
-    $env:WFC_PG = $LocalConnection
-    $env:WFC_HUB_PUSH_ENABLED ??= 'true'
-    $env:WFC_HUB_MATCHING_ENABLED ??= 'true'
-    $env:WFC_HUB_MATCHING_ADVERTISE_URL ??= "http://127.0.0.1:$HubPort"
-    $env:WFC_HUB_MATCHING_PEERS ??= $env:WFC_HUB_MATCHING_ADVERTISE_URL
+    Set-LocalHubEnvironment
     Invoke-External -Executable 'dotnet' -Arguments @('run', '--no-launch-profile', '--project',
         $HubProject, '--urls', "http://127.0.0.1:$HubPort")
 }
 
-function Start-RemoteWorker {
-    if (-not $env:WFC_HUB_AUTH_TOKEN) { throw 'Set WFC_HUB_AUTH_TOKEN' }
-    if (-not $env:WFC_HUB_URL) { $env:WFC_HUB_URL = "http://127.0.0.1:$HubPort" }
-    Remove-Item Env:WFC_PG -ErrorAction SilentlyContinue
-    Invoke-External -Executable 'dotnet' -Arguments @('run', '--no-launch-profile', '--project', $WorkerProject)
+function Start-Processor {
+    Set-ProcessorEnvironment
+    Invoke-External -Executable 'dotnet' -Arguments @('run', '--no-launch-profile', '--project', $ProvisionerProject)
+}
+
+function Start-Monitor {
+    Set-MonitorEnvironment
+    Invoke-External -Executable 'dotnet' -Arguments @('run', '--no-launch-profile', '--project',
+        $MonitorProject, '--urls', "http://127.0.0.1:$MonitorPort")
 }
 
 function Start-Ui {
-    Install-Monitor
-    $env:WORKFLOW_API_URL = "http://127.0.0.1:$ApiPort"
+    $env:WORKFLOW_MONITOR_API_URL = "http://127.0.0.1:$MonitorPort"
     Invoke-External -Executable $CorepackCommand -Arguments @('pnpm', 'run', 'dev',
         '--host', '127.0.0.1', '--port', "$UiPort") -Directory $MonitorDir
 }
 
-# Start both programs without Unix shell operators or package-manager subprocesses.
-function Start-ChildProcess([string] $Executable, [string[]] $Arguments,
-    [string] $Directory) {
+function Start-ChildProcess {
+    param(
+        [Parameter(Mandatory)][string] $Executable,
+        [string[]] $Arguments = @(),
+        [string] $Directory = $RepoRoot,
+        [hashtable] $Environment = @{},
+        [string[]] $RemoveEnvironment = @()
+    )
     $command = Get-Command $Executable -ErrorAction Stop
     $psi = [System.Diagnostics.ProcessStartInfo]::new()
     $psi.FileName = $command.Source
     $psi.WorkingDirectory = $Directory
     $psi.UseShellExecute = $false
     foreach ($argument in $Arguments) { [void] $psi.ArgumentList.Add($argument) }
+    foreach ($name in $RemoveEnvironment) { [void] $psi.Environment.Remove($name) }
+    foreach ($name in $Environment.Keys) { $psi.Environment[$name] = [string]$Environment[$name] }
     $process = [System.Diagnostics.Process]::Start($psi)
     if (-not $process) { throw "Unable to launch $Executable" }
     return $process
@@ -213,115 +195,141 @@ function Stop-ChildProcess([System.Diagnostics.Process] $Process) {
     }
 }
 
+function Wait-Http([string] $Uri, [int] $TimeoutSeconds = 90) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        try {
+            $response = Invoke-WebRequest -Uri $Uri -TimeoutSec 3 -SkipHttpErrorCheck
+            if ($response.StatusCode -ge 200 -and $response.StatusCode -lt 300) { return }
+        } catch {
+            # The service may still be starting; retry until the explicit deadline.
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    throw "Service did not become ready at $Uri within $TimeoutSeconds seconds."
+}
+
 function Start-Development {
     Invoke-Bootstrap
-    $env:WFC_PG = $LocalConnection
-    $env:WFC_EMBEDDED_WORKER = 'false'
-    $env:WORKFLOW_API_URL = "http://127.0.0.1:$ApiPort"
-    Write-Host "API: http://127.0.0.1:$ApiPort | Dashboard: http://127.0.0.1:$UiPort/workflows"
-    $api = $null
-    $worker = $null
+    Set-LocalHubEnvironment
+    $hub = $null
+    $processor = $null
+    $monitor = $null
     $ui = $null
     try {
-        $api = Start-ChildProcess -Executable 'dotnet' -Arguments @('run', '--no-launch-profile', '--project',
-            $ApiProject, '--urls', "http://127.0.0.1:$ApiPort") -Directory $RepoRoot
-        $worker = Start-ChildProcess -Executable 'dotnet' -Arguments @('run', '--no-launch-profile', '--project',
-            $WorkerProject) -Directory $RepoRoot
-        $viteCli = Join-Path $MonitorDir 'node_modules/vite/bin/vite.js'
-        if (-not (Test-Path $viteCli)) { throw "Missing Vite CLI: $viteCli" }
-        $ui = Start-ChildProcess -Executable 'node' -Arguments @($viteCli, '--host', '127.0.0.1',
-            '--port', "$UiPort") -Directory $MonitorDir
-        while (-not $api.HasExited -and -not $worker.HasExited -and -not $ui.HasExited) {
+        $hub = Start-ChildProcess -Executable 'dotnet' -Arguments @('run', '--no-launch-profile', '--project',
+            $HubProject, '--urls', "http://127.0.0.1:$HubPort") -Environment @{
+                WFC_HUB_AUTH_TOKEN = $env:WFC_HUB_AUTH_TOKEN
+                WFC_PG = $LocalConnection
+                WFC_HUB_URL = $env:WFC_HUB_URL
+                WFC_HUB_PUSH_ENABLED = $env:WFC_HUB_PUSH_ENABLED
+                WFC_HUB_MATCHING_ENABLED = $env:WFC_HUB_MATCHING_ENABLED
+                WFC_HUB_MATCHING_ADVERTISE_URL = $env:WFC_HUB_MATCHING_ADVERTISE_URL
+                WFC_HUB_MATCHING_PEERS = $env:WFC_HUB_MATCHING_PEERS
+            }
+        Wait-Http "http://127.0.0.1:$HubPort/health/ready"
+
+        $processorEnvironment = @{
+            WFC_HUB_URL = "http://127.0.0.1:$HubPort"
+            WFC_HUB_AUTH_TOKEN = $env:WFC_HUB_AUTH_TOKEN
+            WFC_HUB_PUSH_ENABLED = 'true'
+        }
+        $hubDatabaseConnection = $env:WFC_PG
+        Remove-Item Env:WFC_PG -ErrorAction SilentlyContinue
+        try {
+            Invoke-External -Executable 'dotnet' -Arguments @('run', '--no-launch-profile', '--project',
+                $ProvisionerProject, '--', '--register-only')
+        } finally {
+            $env:WFC_PG = $hubDatabaseConnection
+        }
+        $processor = Start-ChildProcess -Executable 'dotnet' -Arguments @('run', '--no-launch-profile', '--project',
+            $ProvisionerProject) -Environment $processorEnvironment -RemoveEnvironment @('WFC_PG')
+
+        $monitorEnvironment = @{
+            WORKFLOW_HUB_URL = "http://127.0.0.1:$HubPort"
+            WORKFLOW_HUB_TOKEN = $env:WFC_HUB_AUTH_TOKEN
+            ASPNETCORE_URLS = "http://127.0.0.1:$MonitorPort"
+        }
+        $monitor = Start-ChildProcess -Executable 'dotnet' -Arguments @('run', '--no-launch-profile', '--project',
+            $MonitorProject) -Environment $monitorEnvironment -RemoveEnvironment @('WFC_PG')
+        Wait-Http "http://127.0.0.1:$MonitorPort/health/ready"
+
+        $ui = Start-ChildProcess -Executable $CorepackCommand -Arguments @('pnpm', 'run', 'dev',
+            '--host', '127.0.0.1', '--port', "$UiPort") -Directory $MonitorDir -Environment @{
+                WORKFLOW_MONITOR_API_URL = "http://127.0.0.1:$MonitorPort"
+            }
+        Write-Host "Hub: http://127.0.0.1:$HubPort | Monitor: http://127.0.0.1:$MonitorPort | UI: http://127.0.0.1:$UiPort/workflows"
+        while (-not $hub.HasExited -and -not $processor.HasExited -and -not $monitor.HasExited -and -not $ui.HasExited) {
             Start-Sleep -Milliseconds 500
         }
-        throw 'A development process exited. Check its console output.'
+        throw 'A development service exited. Check its console output.'
     } finally {
         Stop-ChildProcess $ui
-        Stop-ChildProcess $worker
-        Stop-ChildProcess $api
+        Stop-ChildProcess $monitor
+        Stop-ChildProcess $processor
+        Stop-ChildProcess $hub
     }
 }
 
 function Show-Help {
     Write-Host @'
-Workflow Core Monitor — PowerShell 7+ (Windows, macOS, Linux)
-  pwsh ./scripts/dev.ps1 bootstrap   PostgreSQL + EF/SQL migrations + pnpm
-  pwsh ./scripts/dev.ps1 up          Bootstrap and start API + worker + UI
-  pwsh ./scripts/dev.ps1 dev         Alias for up
-  pwsh ./scripts/dev.ps1 api         Run .NET API only (no embedded workers)
-  pwsh ./scripts/dev.ps1 worker      Run legacy PostgreSQL-backed worker
-  pwsh ./scripts/dev.ps1 hub         Run standalone REST+SSE Hub gateway (set WFC_HUB_AUTH_TOKEN)
-  pwsh ./scripts/dev.ps1 remote-worker  Run legacy Hub activity worker without PostgreSQL
-  pwsh ./scripts/dev.ps1 provisioner  Run native workflow/activity Provisioner (no DB)
-  pwsh ./scripts/dev.ps1 ui          Run monitor dashboard only
-  pwsh ./scripts/dev.ps1 test        PostgreSQL integration tests
-  pwsh ./scripts/dev.ps1 build       Build API, worker and monitor
-  pwsh ./scripts/dev.ps1 check       Type-check monitor
-  pwsh ./scripts/dev.ps1 db-up       Start PostgreSQL 17
-  pwsh ./scripts/dev.ps1 db-ef       Apply EF migrations
-  pwsh ./scripts/dev.ps1 db-schema   Apply EF + golden scaling SQL baseline
-  pwsh ./scripts/dev.ps1 db-undo     Undo the scaling SQL baseline (drops wfc_scale)
-  pwsh ./scripts/dev.ps1 db-down     Stop PostgreSQL (keep data)
-  pwsh ./scripts/dev.ps1 db-logs     Tail PostgreSQL logs
-  pwsh ./scripts/dev.ps1 db-reset -ConfirmReset    DELETE local DB volume
-  pwsh ./scripts/dev.ps1 clean       Delete monitor build cache
+Workflow Core distributed development — PowerShell 7+
+  pwsh ./scripts/dev.ps1 bootstrap   Start the dedicated PostgreSQL service, apply SQL migrations, install Monitor packages
+  pwsh ./scripts/dev.ps1 up          Start Hub, registered sample processor, Monitor and UI
+  pwsh ./scripts/dev.ps1 hub         Run Hub with local PostgreSQL (set WFC_HUB_AUTH_TOKEN)
+  pwsh ./scripts/dev.ps1 processor   Run the DB-free onboarding processor (set WFC_HUB_URL and WFC_HUB_AUTH_TOKEN)
+  pwsh ./scripts/dev.ps1 monitor     Run the Hub-only Monitor API host
+  pwsh ./scripts/dev.ps1 ui          Run the Monitor UI in Vite
+  pwsh ./scripts/dev.ps1 install     Install Monitor packages
+  pwsh ./scripts/dev.ps1 test        Run PostgreSQL tests against an explicitly configured isolated WFC_TEST_PG
+  pwsh ./scripts/dev.ps1 build       Build Hub, processor, Monitor and UI
+  pwsh ./scripts/dev.ps1 check       Type-check and test Monitor topology
+  pwsh ./scripts/dev.ps1 db-up       Start the dedicated local PostgreSQL service
+  pwsh ./scripts/dev.ps1 db-schema   Apply ordered Hub SQL migrations
+  pwsh ./scripts/dev.ps1 db-down     Stop this script's PostgreSQL service and keep its data
+  pwsh ./scripts/dev.ps1 db-logs     Tail this script's PostgreSQL logs
+  pwsh ./scripts/dev.ps1 clean       Delete Monitor build output and TypeScript cache
 
-Port overrides: -PgPort 55433 -ApiPort 5001 -UiPort 3001 -HubPort 5101
-Environment overrides: PG_PORT, PG_USER, PG_PASSWORD, PG_DATABASE, API_PORT, UI_PORT.
-  The root Makefile is reserved for the observability owner-recovery stack.
+Port overrides: -PgPort 55432 -MonitorPort 5000 -UiPort 3000 -HubPort 5100
+Environment overrides: PG_PORT, PG_USER, PG_PASSWORD, PG_DATABASE.
 '@
 }
 
 try {
     switch ($Task) {
-        'help'        { Show-Help }
+        'help' { Show-Help }
         'check-tools' { Test-Prerequisites -WithDocker:(-not $SkipDocker) }
-        'db-up'       { Start-Database }
-        'db-ef'       { Apply-EfMigrations }
-        'db-schema'   { Apply-DatabaseSchema }
-        'db-undo'     { Undo-ScalingSchema }
-        'install'     { Install-Monitor }
-        'bootstrap'   { Invoke-Bootstrap }
-        'setup'       { Invoke-Bootstrap }
-        'up'          { Start-Development }
-        'dev'         { Start-Development }
-        'api'         { Start-Api }
-        'worker'      { Start-Worker }
-        'hub'         { Start-Hub }
-        'remote-worker' { Start-RemoteWorker }
-        'provisioner' {
-            if (-not $env:WFC_HUB_AUTH_TOKEN) { throw 'Set WFC_HUB_AUTH_TOKEN' }
-            if (-not $env:WFC_HUB_URL) { $env:WFC_HUB_URL = "http://127.0.0.1:$HubPort" }
-            Remove-Item Env:WFC_PG -ErrorAction SilentlyContinue
-            $env:WFC_HUB_PUSH_ENABLED ??= 'true'
-            Invoke-External -Executable 'dotnet' -Arguments @('run', '--no-launch-profile', '--project', $ProvisionerProject)
-        }
-        'ui'          { Start-Ui }
+        'db-up' { Start-Database }
+        'db-schema' { Apply-DatabaseSchema }
+        'install' { Install-Monitor }
+        'bootstrap' { Invoke-Bootstrap }
+        'setup' { Invoke-Bootstrap }
+        'up' { Start-Development }
+        'dev' { Start-Development }
+        'hub' { Start-Hub }
+        'processor' { Start-Processor }
+        'monitor' { Start-Monitor }
+        'ui' { Start-Ui }
         'test' {
-            Apply-DatabaseSchema
-            $env:WFC_TEST_PG = $LocalConnection
+            if ([string]::IsNullOrWhiteSpace($env:WFC_TEST_PG)) {
+                throw 'Set WFC_TEST_PG to an isolated PostgreSQL database provisioned with current ordered migrations.'
+            }
             Invoke-External -Executable 'dotnet' -Arguments @('test', $TestProject, '-c', 'Release')
         }
         'check' {
             Install-Monitor
             Invoke-External -Executable $CorepackCommand -Arguments @('pnpm', 'run', 'check-types') -Directory $MonitorDir
+            Invoke-External -Executable $CorepackCommand -Arguments @('pnpm', 'run', 'test:topology') -Directory $MonitorDir
         }
         'build' {
             Install-Monitor
-            Invoke-External -Executable 'dotnet' -Arguments @('build', $ApiProject, '-c', 'Release')
-            Invoke-External -Executable 'dotnet' -Arguments @('build', $WorkerProject, '-c', 'Release')
             Invoke-External -Executable 'dotnet' -Arguments @('build', $HubProject, '-c', 'Release')
+            Invoke-External -Executable 'dotnet' -Arguments @('build', $ProvisionerProject, '-c', 'Release')
+            Invoke-External -Executable 'dotnet' -Arguments @('build', $MonitorProject, '-c', 'Release')
             Invoke-External -Executable $CorepackCommand -Arguments @('pnpm', 'run', 'build') -Directory $MonitorDir
         }
         'db-logs' { Invoke-Compose -ComposeArgs @('logs', '-f', 'postgres') }
         'db-down' { Invoke-Compose -ComposeArgs @('down') }
-        'db-reset' {
-            if (-not $ConfirmReset) {
-                throw 'Refusing to delete local PostgreSQL. Pass -ConfirmReset or use make db-reset CONFIRM=reset.'
-            }
-            Invoke-Compose -ComposeArgs @('down', '-v')
-            Write-Host 'Local PostgreSQL data deleted.'
-        }
         'clean' {
             foreach ($generated in @('dist', 'tsconfig.tsbuildinfo')) {
                 Remove-Item -LiteralPath (Join-Path $MonitorDir $generated) -Recurse -Force -ErrorAction SilentlyContinue
@@ -329,6 +337,6 @@ try {
         }
     }
 } catch {
-    [Console]::Error.WriteLine("Workflow Core setup failed: $($_.Exception.Message)")
+    [Console]::Error.WriteLine("Workflow Core development failed: $($_.Exception.Message)")
     exit 1
 }

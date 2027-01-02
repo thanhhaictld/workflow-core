@@ -2,8 +2,8 @@
 
 Run two onboarding workflows, stop the processor during `provision-tenant`, and compare where the activity resumes. With **required** placement the replacement must serve the same region and node. With **preferred** placement a worker in another region can take over after the durable fallback deadline, if it still satisfies the required label.
 
-!!! important "Master branch / REST and SSE"
-    Run this lab on `master` with the multiplexed SSE runtime. The [golden gRPC tutorials](../learning-path.md) use a separate runtime branch.
+!!! important "Transport qualification"
+    Processor affinity is implemented and tested on the multiplexed SSE worker path. The default golden development profile uses gRPC. Do not assume the gRPC assignment path has the same placement behavior until its transport-specific admission and failover tests establish it.
 
 ## 1. Prepare an isolated database
 

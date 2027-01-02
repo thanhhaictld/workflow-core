@@ -15,8 +15,6 @@ namespace WorkflowCore.UnitTests.Services
     public class WorkflowExecutorFixture
     {
         protected IWorkflowExecutor Subject;
-        protected IWorkflowHost Host;
-        protected IPersistenceProvider PersistenceProvider;
         protected IWorkflowRegistry Registry;
         protected IExecutionResultProcessor ResultProcesser;
         protected ILifeCycleEventPublisher EventHub;
@@ -26,12 +24,10 @@ namespace WorkflowCore.UnitTests.Services
         protected IDateTimeProvider DateTimeProvider;
         protected IStepExecutor StepExecutor;
         protected IWorkflowMiddlewareRunner MiddlewareRunner;
-        protected WorkflowOptions Options;
+        protected WorkflowEngineOptions Options;
 
         public WorkflowExecutorFixture()
         {
-            Host = A.Fake<IWorkflowHost>();
-            PersistenceProvider = A.Fake<IPersistenceProvider>();
             ServiceProvider = A.Fake<IServiceProvider>();
             ScopeProvider = A.Fake<IScopeProvider>();
             Registry = A.Fake<IWorkflowRegistry>();
@@ -42,7 +38,7 @@ namespace WorkflowCore.UnitTests.Services
             MiddlewareRunner = A.Fake<IWorkflowMiddlewareRunner>();
             StepExecutor = A.Fake<IStepExecutor>();
 
-            Options = new WorkflowOptions(A.Fake<IServiceCollection>());
+            Options = new WorkflowEngineOptions();
 
             var stepExecutionScope = A.Fake<IServiceScope>();
             A.CallTo(() => ScopeProvider.CreateScope(A<IStepExecutionContext>._)).Returns(stepExecutionScope);

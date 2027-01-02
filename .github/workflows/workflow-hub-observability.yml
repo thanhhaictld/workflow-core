@@ -74,6 +74,7 @@ jobs:
             if curl -fsS http://127.0.0.1:5110/health/ready >/dev/null 2>&1 &&
               curl -fsS http://127.0.0.1:9090/-/ready >/dev/null 2>&1 &&
               curl -fsS http://127.0.0.1:3001/api/health >/dev/null 2>&1 &&
+              curl -fsS http://127.0.0.1:3002/health/ready >/dev/null 2>&1 &&
               curl -fsS http://127.0.0.1:3002/api/hub-overview >/dev/null 2>&1; then
               break
             fi
@@ -82,6 +83,7 @@ jobs:
           curl --fail-with-body -fsS http://127.0.0.1:5110/health/ready
           curl --fail-with-body -fsS http://127.0.0.1:9090/-/ready
           curl --fail-with-body -fsS http://127.0.0.1:3001/api/health
+          curl --fail-with-body -fsS http://127.0.0.1:3002/health/ready
           curl --fail-with-body -fsS http://127.0.0.1:3002/api/hub-overview > /tmp/hub-monitor-overview.json
           curl --fail-with-body -fsS -u admin:local-grafana-change-this \
             http://127.0.0.1:3001/api/dashboards/uid/workflow-hub-otel > /tmp/otel-dashboard.json

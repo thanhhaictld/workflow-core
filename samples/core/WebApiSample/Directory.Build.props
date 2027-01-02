@@ -1,6 +1,0 @@
-<Project>
-  <PropertyGroup>
-    <ParentBuildProps>$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)..\'))</ParentBuildProps>
-  </PropertyGroup>
-  <Import Project="$(ParentBuildProps)" Condition="'$(ParentBuildProps)' != ''" />
-</Project>

@@ -1,5 +1,8 @@
 # Control Structures
 
+!!! warning "Standalone DSL reference"
+    This page describes constructs available to the standalone Workflow Core builder/DSL. The remote Hub processor currently supports a sequential Activity/Delay slice; branches, loops, parallel joins and schedules shown below are not Hub processor capabilities.
+
 ## Decision Branches
 
 You can define multiple independent branches within your workflow and select one based on an expression value.

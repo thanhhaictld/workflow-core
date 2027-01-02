@@ -19,7 +19,7 @@ namespace WorkflowCore.UnitTests.Services
         protected IDateTimeProvider DateTimeProvider;
         protected ILifeCycleEventPublisher EventHub;
         protected ICollection<IWorkflowErrorHandler> ErrorHandlers;
-        protected WorkflowOptions Options;
+        protected WorkflowEngineOptions Options;
 
         public ExecutionResultProcessorFixture()
         {
@@ -28,7 +28,7 @@ namespace WorkflowCore.UnitTests.Services
             EventHub = A.Fake<ILifeCycleEventPublisher>();
             ErrorHandlers = new HashSet<IWorkflowErrorHandler>();
 
-            Options = new WorkflowOptions(A.Fake<IServiceCollection>());
+            Options = new WorkflowEngineOptions();
 
             A.CallTo(() => DateTimeProvider.Now).Returns(DateTime.Now);
             A.CallTo(() => DateTimeProvider.UtcNow).Returns(DateTime.UtcNow);

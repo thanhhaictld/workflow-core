@@ -7,12 +7,19 @@ on:
     branches: [master, 'feat/processor-affinity*']
     paths:
       - 'src/core/**'
+      - 'src/runtime/**'
+      - 'sdk/dotnet/**'
       - 'tests/core/**'
-      - 'samples/core/**'
+      - 'tests/runtime/**'
+      - 'samples/onboarding/**'
+      - 'samples/offboarding/dotnet/**'
+      - 'monitor/api/**'
       - 'src/Directory.Build.*'
       - 'Directory.*'
       - 'global.json'
       - 'NuGet.config'
+      - 'AGENTS.md'
+      - 'scripts/check_distributed_only.py'
       - 'WorkflowCore.slnx'
       - '.github/workflows/dotnet.yml'
   merge_group:
@@ -34,14 +41,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { suite: Unit, project: WorkflowCore.UnitTests, artifact: unit, sdks: "6.0.x\n8.0.x" }
-          - { suite: Integration, project: WorkflowCore.IntegrationTests, artifact: integration, sdks: "6.0.x\n8.0.x" }
-          - { suite: MongoDB, project: WorkflowCore.Tests.MongoDB, artifact: mongodb }
-          - { suite: MySQL, project: WorkflowCore.Tests.MySQL, artifact: mysql }
-          - { suite: PostgreSQL, project: WorkflowCore.Tests.PostgreSQL, artifact: postgresql }
-          - { suite: Redis, project: WorkflowCore.Tests.Redis, artifact: redis }
-          - { suite: SQLServer, project: WorkflowCore.Tests.SqlServer, artifact: sqlserver, sdks: "8.0.x\n9.0.x" }
-          - { suite: Azure, project: WorkflowCore.Tests.Azure, artifact: azure }
+          - { suite: Unit, project: tests/core/WorkflowCore.UnitTests/WorkflowCore.UnitTests.csproj, artifact: unit, sdks: "6.0.x\n8.0.x" }
+          - { suite: AI, project: tests/core/WorkflowCore.AI.Tests/WorkflowCore.AI.Tests.csproj, artifact: ai, sdks: "6.0.x\n8.0.x" }
+          - { suite: "Azure Foundry", project: tests/core/WorkflowCore.AI.AzureFoundry.Tests/WorkflowCore.AI.AzureFoundry.Tests.csproj, artifact: ai-foundry, sdks: "8.0.x" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -55,7 +57,7 @@ jobs:
         run: dotnet build WorkflowCore.slnx -c Release
       - name: Run ${{ matrix.suite }} tests
         run: >-
-          dotnet test tests/core/${{ matrix.project }} -c Release
+          dotnet test ${{ matrix.project }} -c Release
           ${{ matrix.suite == 'Unit' && '--no-build' || '' }}
           --logger "trx;LogFilePrefix=${{ matrix.suite }}Tests"
           --results-directory ./test-results -p:ParallelizeTestCollections=false
@@ -65,7 +67,7 @@ jobs:
           (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: dorny/test-reporter@v1
         with:
-          name: ${{ matrix.suite == 'SQLServer' && 'SQL Server' || matrix.suite }} Test Results
+          name: ${{ matrix.suite }} Test Results
           path: test-results/*.trx
           reporter: dotnet-trx
           fail-on-error: false
@@ -75,3 +77,11 @@ jobs:
         with:
           name: ${{ matrix.artifact }}-test-results
           path: test-results/
+
+  distributed-only-guard:
+    name: Distributed-only architecture guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check retired dependencies and active code
+        run: python scripts/check_distributed_only.py

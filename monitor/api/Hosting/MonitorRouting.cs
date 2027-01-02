@@ -1,4 +1,4 @@
-namespace WorkflowCore.Scaling.Api;
+namespace WorkflowCore.Monitor.Api;
 
 internal static class MonitorRouting
 {

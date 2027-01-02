@@ -24,17 +24,20 @@ Workflow Core.
 
 ## Where to look
 
-- `src/core/` contains workflow data structures, DSL, execution engine,
-  providers and extensions.
-- `src/runtime/` contains the Hub, gateway, management, scheduling, telemetry
-  and PostgreSQL runtime.
+- `src/core/` contains workflow data structures, standalone DSL, processor
+  execution engine and host-independent extensions. Embedded hosting and
+  persistence providers have been retired.
+- `src/runtime/` contains the Hub, gateway, scheduling, telemetry and
+  PostgreSQL-backed Hub runtime. There is no direct database worker runtime.
 - `src/protocol/` contains the shared worker protocol and its .NET project.
 - `sdk/dotnet/` and `sdk/go/` contain the language SDKs.
-- `samples/` contains core samples, distributed onboarding and offboarding,
-  and the mixed-language example.
-- `tests/core/` contains Core and provider tests. `tests/runtime/` contains
-  PostgreSQL runtime integration tests. `tests/e2e/` documents cross-component
-  verification ownership.
+- `samples/` contains distributed onboarding and offboarding and the
+  mixed-language example.
+- `tests/core/` contains engine and retained extension tests. `tests/runtime/`
+  contains Hub and PostgreSQL integration tests. Its
+  `WorkflowCore.Scaling.PostgreSQL.Tests` name is retained for existing test
+  references and does not imply a direct worker runtime. `tests/e2e/` documents
+  cross-component verification ownership.
 - `monitor/` contains the React monitoring app and .NET API host.
 - `migrations/` contains ordered PostgreSQL migrations. `deploy/` contains
   Compose files and observability configuration. `scripts/dev.ps1` manages
@@ -48,18 +51,19 @@ Workflow Core.
 
 ## Runtime constraints
 
-- The PostgreSQL runtime uses Workflow Core's executor with a separate durable
-  work ledger. Do not run legacy background consumers alongside
-  `DistributedWorkPump` or use legacy host start and event APIs for that
-  runtime.
+- The Hub owns durable PostgreSQL state, matching, scheduling and lease-fenced
+  commits. Processors register the engine with `AddWorkflowEngine` and use Hub
+  transports; they do not open PostgreSQL connections or run embedded host
+  consumers.
 - Preserve transactional state changes, lease fencing, retries and durable
   history when changing execution or scheduling. External side effects are at
   least once and require idempotency or reconciliation.
 - Keep the Hub gateway generic. The embedded scheduler is Hub infrastructure
   with database access. Remote processors and provisioners use REST/SSE and do
   not access PostgreSQL directly.
-- Remote execution supports a sequential Activity/Delay slice. Check current
-  code before relying on branches, signals, subworkflows or other constructs.
+- Native fluent execution supports a sequential Activity/Delay slice. Check
+  current code and tests before relying on branches, signals, subworkflows or
+  other constructs.
 - Treat the sample API, development bearer token and observability stack as
   development facilities. Do not assume production authentication, tenant
   isolation or production readiness.
@@ -77,16 +81,18 @@ and PowerShell 7 for the development script.
 
 ```powershell
 dotnet build WorkflowCore.slnx -c Release
-dotnet test tests/core/WorkflowCore.UnitTests/WorkflowCore.UnitTests.csproj -c Release
+dotnet test tests/core/WorkflowCore.UnitTests/WorkflowCore.UnitTests.csproj -c Release --framework net10.0
+dotnet test tests/core/WorkflowCore.AI.Tests/WorkflowCore.AI.Tests.csproj -c Release --framework net10.0
+dotnet test tests/core/WorkflowCore.AI.AzureFoundry.Tests/WorkflowCore.AI.AzureFoundry.Tests.csproj -c Release --framework net8.0
 dotnet test tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release
 pwsh -NoProfile -File ./scripts/dev.ps1 help
 ```
 
-Runtime database tests require `WFC_TEST_PG` and a configured schema. Some
-tests return without exercising PostgreSQL when the variable is unset. The
-local Docker setup and schema provisioning are documented in
-`monitor/README.md` and `scripts/dev.ps1`. Do not reset an existing database
-as a routine check.
+Hub PostgreSQL integration tests require `WFC_TEST_PG` and a schema provisioned
+with the ordered migrations. Some tests return without exercising PostgreSQL
+when the variable is unset. The local Docker setup and schema provisioning are
+documented in `monitor/README.md` and `scripts/dev.ps1`. Do not reset an existing
+database as a routine check.
 
 For the monitor, run these commands from `monitor/`:
 

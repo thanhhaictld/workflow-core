@@ -7,7 +7,7 @@ import sys
 site = Path(__file__).resolve().parent.parent / "site"
 expected = {
     "distributed/index.html": ["golden-topology.svg"],
-    "index.html": ["golden-topology.svg"],
+    "index.html": [],
     "distributed/architecture/fast-path/index.html": ["fast-path-waterfall.svg"],
     "distributed/architecture/connectivity/index.html": ["golden-topology.svg"],
     "distributed/tutorials/day-1-first-workflow/index.html": ["fast-path-waterfall.svg"],
@@ -52,8 +52,8 @@ for rel, names in expected.items():
             data = png.read_bytes()
             if data[:8] != b"\x89PNG\r\n\x1a\n" or min(int.from_bytes(data[16:20],"big"),int.from_bytes(data[20:24],"big")) < 1000:
                 errors.append(f"{rel}: invalid or undersized PNG {png.name}")
-    if rel == "distributed/architecture/index.html" and not parser.mermaid:
-        errors.append(f"{rel}: secondary Mermaid diagram missing")
+    if rel in ("index.html", "distributed/architecture/index.html") and not parser.mermaid:
+        errors.append(f"{rel}: Mermaid diagram missing")
 if errors:
     sys.exit("\n".join(errors))
 print("Architecture SVG references, rendered PNGs and historical Mermaid verified.")

@@ -1,6 +1,6 @@
 # Learn the golden distributed runtime in two days
 
-Follow the golden branch throughout. The legacy SSE/owner-directed labs are comparison controls, not prerequisites.
+Follow the golden gRPC development profile throughout. The SSE worker transport is a separate distributed mode and is not a prerequisite for this path.
 
 ## Day 1 — Run and understand a real workflow
 
@@ -22,6 +22,6 @@ Checkpoint: explain durable fencing, reproduce the golden benchmark and use evid
 
 Next: [deployment](operations/deployment.md), [configuration](reference/configuration.md), [troubleshooting](reference/troubleshooting.md) and the [engineering archive](reference/engineering-archive.md).
 
-## Optional lab on master / SSE
+## Optional SSE affinity lab
 
-Run the [processor affinity lab](tutorials/processor-affinity.md) to compare required placement with preferred fallback after a processor failure.
+Run the [processor affinity lab](tutorials/processor-affinity.md) to compare required placement with preferred fallback after a processor failure. Its placement claims apply to the tested SSE worker path, not automatically to the gRPC profile above.

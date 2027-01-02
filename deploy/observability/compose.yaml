@@ -57,7 +57,6 @@ services:
         condition: service_healthy
     environment:
       ASPNETCORE_URLS: http://0.0.0.0:3000
-      WFC_MONITOR_ONLY: "true"
       # Used only by the monitor server; never expose these to the browser.
       WORKFLOW_PROMETHEUS_URL: http://prometheus:9090
       WORKFLOW_HUB_QUERIES_ENABLED: "${WORKFLOW_HUB_QUERIES_ENABLED:-true}"

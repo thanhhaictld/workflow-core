@@ -174,6 +174,17 @@ public sealed class HubNativeExecutionTests
             return ExecutionResult.Next();
         }
     }
+    public sealed class AlwaysFail : StepBody
+    {
+        public override ExecutionResult Run(IStepExecutionContext context) =>
+            throw new InvalidOperationException("suspend this workflow");
+    }
+    public sealed class SuspendWorkflow : IWorkflow<Data>
+    {
+        public string Id=>"suspend";public int Version=>1;
+        public void Build(IWorkflowBuilder<Data> b)=>b.StartWith<AlwaysFail>()
+            .OnError(WorkflowErrorHandling.Suspend,TimeSpan.FromSeconds(1));
+    }
     public sealed class Scenarios(string scenario) : IWorkflow<Data>
     {
         public string Id => "semantics-"+scenario;
@@ -274,7 +285,7 @@ public sealed class HubNativeExecutionTests
         }
         Assert.Equal(WorkflowStatus.Complete,actual!.Status);
         // Execute the identical definition with the upstream executor, without the adapter or serialization.
-        var upstreamServices=new ServiceCollection().AddLogging();upstreamServices.AddWorkflow();
+        var upstreamServices=new ServiceCollection().AddLogging();upstreamServices.AddWorkflowEngine();
         var upstreamClock=new Clock();upstreamServices.AddSingleton<IDateTimeProvider>(upstreamClock);
         using var upstream=upstreamServices.BuildServiceProvider();
         var registry=upstream.GetRequiredService<IWorkflowRegistry>();registry.RegisterWorkflow(workflow);
@@ -304,10 +315,62 @@ public sealed class HubNativeExecutionTests
     }
 
     [Fact]
-    public void NativeHostRegistersNoLegacyBackgroundConsumers()
+    public async Task ThrowingStepSuspendsAndRecordsNativeErrorHistoryInProcessor()
+    {
+        var services=new ServiceCollection().AddLogging();
+        services.AddHubWorkflowRuntime().AddWorkflow<SuspendWorkflow,Data>("tests");
+        using var provider=services.BuildServiceProvider();
+        var executor=provider.GetRequiredService<HubNativeExecutor>();
+        var codec=provider.GetRequiredService<HubSnapshotCodec>();
+        var id=Guid.NewGuid();
+        var runtime=new HubNativeRuntime(1,id,"tests","suspend",1,0,"Runnable",
+            JsonSerializer.SerializeToElement(new Data()),null,[],DateTime.UtcNow);
+        var task=new HubLeasedTask(Guid.NewGuid(),"tests",0,"__native_workflow__",1,id,
+            JsonSerializer.SerializeToElement(new{}),1,1,DateTime.UtcNow.AddSeconds(30));
+        var initialized=await executor.ExecuteAsync(runtime,task,"worker");
+        runtime=runtime with{Snapshot=initialized.Snapshot,Revision=1};
+
+        var decision=await executor.ExecuteAsync(runtime,task,"worker");
+        var workflow=codec.Decode<WorkflowInstance>(decision.Snapshot);
+        Assert.Equal(WorkflowStatus.Suspended,workflow.Status);
+        Assert.Contains(decision.History,item=>item.EventType=="WorkflowError");
+        Assert.Contains(decision.History,item=>item.EventType=="WorkflowSuspended");
+    }
+
+    [Fact]
+    public void ProcessorEngineRegistrationResolvesCoreServices()
     {
         var services=new ServiceCollection().AddLogging();services.AddHubWorkflowRuntime();
         using var provider=services.BuildServiceProvider();
-        Assert.Empty(provider.GetServices<IBackgroundTask>());
+        Assert.Single(provider.GetServices<ILifeCycleEventPublisher>());
+        Assert.NotNull(provider.GetRequiredService<IWorkflowRegistry>());
+        Assert.NotNull(provider.GetRequiredService<IWorkflowExecutor>());
+        Assert.NotNull(provider.GetRequiredService<IStepExecutor>());
+        Assert.NotNull(provider.GetRequiredService<IExecutionPointerFactory>());
+        Assert.NotNull(provider.GetRequiredService<IExecutionResultProcessor>());
+        Assert.NotNull(provider.GetRequiredService<ICancellationProcessor>());
+        Assert.NotNull(provider.GetRequiredService<IWorkflowMiddlewareRunner>());
+    }
+
+    [Fact]
+    public void RegistrationOnlyPreservesProcessorOptionsWithoutStartingExecutionWorkers()
+    {
+        var services=new ServiceCollection().AddLogging();
+        services.AddHubWorkflowRuntime(options=>
+        {
+            options.RegisterOnly=true;
+            options.WorkflowConcurrency=3;
+            options.ActivityConcurrency=5;
+            options.ErrorRetryInterval=TimeSpan.FromSeconds(9);
+        }).AddWorkflow<ObjectWorkflow,object>("tests");
+        using var provider=services.BuildServiceProvider();
+        var options=provider.GetRequiredService<HubRuntimeOptions>();
+        Assert.Equal(3,options.WorkflowConcurrency);
+        Assert.Equal(5,options.ActivityConcurrency);
+        Assert.Equal(TimeSpan.FromSeconds(9),options.ErrorRetryInterval);
+        Assert.Equal(TimeSpan.FromSeconds(9),provider.GetRequiredService<WorkflowEngineOptions>().ErrorRetryInterval);
+        Assert.Null(provider.GetService<HubNativeWorkflowWorker>());
+        Assert.Null(provider.GetService<HubNativeActivityWorker>());
+        Assert.NotNull(provider.GetRequiredService<HubNativeCatalog>());
     }
 }

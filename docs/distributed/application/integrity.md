@@ -10,4 +10,4 @@ Application responsibilities:
 - Avoid secrets in snapshots, event payloads, logs and traces. Configure encryption at rest, secure transport, retention and backups appropriate to the data.
 - Test stale lease rejection, duplicate events, recovery after a lost response and restoration from backups.
 
-Do not interpret a successful lease as cryptographic authentication or assume application-level encryption is shipped. See [workflow state internals](../architecture/state.md), [authorization](authorization.md) and [persistence for the embedded engine](../../persistence.md).
+Do not interpret a successful lease as cryptographic authentication or assume application-level encryption is shipped. See [workflow state internals](../architecture/state.md), [authorization](authorization.md) and the [native Hub persistence contract](../../runtime/hub-native-fluent-runtime.md).

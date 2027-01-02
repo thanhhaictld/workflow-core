@@ -1,6 +1,6 @@
 # Publish and maintain the golden documentation
 
-The GitHub Pages website uses MkDocs Material. The Distributed Hub track describes the runtime in this repository; the original engine track documents upstream embedded Workflow Core. The publishing branch is master. A docs-only merge does not promote runtime code.
+The GitHub Pages website uses MkDocs Material and documents the distributed-only OutPost.Framework runtime in this repository. The publishing branch is master. A docs-only merge does not promote runtime code.
 
 ## Build and preview
 
@@ -24,7 +24,7 @@ CairoSVG requires Cairo on some local platforms. The site embeds the versioned g
 3. Merge only after required checks. The master push runs the build and deploy jobs.
 4. Confirm the deployment succeeded, then open [the published site](https://thanhhaictld.github.io/outpost-oss/).
 
-The [golden runtime CI](https://github.com/thanhhaictld/outpost-oss/actions/runs/47668157066) is separate from documentation deployment. Keep current guides aligned with the validated branch and canonical profile. Preserve historical reports in docs/runtime and link them from the engineering archive.
+Runtime CI is separate from documentation deployment. Keep current guides aligned with the merged source and canonical gRPC development profile. Preserve distributed reports in `docs/runtime`, label them historical when they are experiments or proposals, and link them from the runtime index.
 
 [Architecture](../architecture/index.md) · [Configuration](../reference/configuration.md)
 

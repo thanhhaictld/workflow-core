@@ -2,7 +2,7 @@ module github.com/thanhhaictld/outpost-oss/samples/offboarding/go
 
 go 1.23.0
 
-require github.com/thanhhaictld/outpost-oss/sdk/go v0.1.0-preview.2 // x-release-please-version
+require github.com/thanhhaictld/outpost-oss/sdk/go v1.0.0-preview.2 // x-release-please-version
 
 require (
 	golang.org/x/net v0.32.0 // indirect

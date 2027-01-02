@@ -22,9 +22,9 @@ those versions. Build fingerprints are informational, not an execution gate. If 
 ~~~mermaid
 flowchart LR
   K6["k6 workflow stress test"] -->|REST| H["Hub Gateway"]
-  UI["React monitor"] -->|server-side Hub API| H
-  UI -->|legacy /backend proxy| API["Workflow Core monitor API"]
-  API --> P
+  UI["React Monitor UI"] -->|same-origin API| API["Hub-only Monitor host"]
+  API -->|authenticated REST proxy| H["Hub Gateway"]
+  API -->|optional PromQL| M["Prometheus"]
   H --> P[("PostgreSQL")]
   H -. SSE readiness hints .-> PR["Provisioner workflow lane"]
   H -. SSE readiness hints .-> W["Provisioner activity lane"]
@@ -260,19 +260,18 @@ clients continue to use `http://hub-lb:5100`.
 ### Finding offboarding under Workflow definitions
 
 The **Workflow definitions** page (`http://localhost:3002/definitions`)
-now displays both the legacy archived C# catalog and the Hub's persisted,
-remote-published catalog. The offboarding definition appears as:
+shows definitions registered with the Hub by remote processors. The
+offboarding definition appears as:
 
 - Hub: `offboarding`
 - Definition: `tenant-offboarding-fast`
 - Version: `1`
 - Execution mode: `native`
 
-Select it to inspect published steps, metadata, and compare distinct versions.
-The monitor uses its authenticated **server-side** `/api/hub-definitions`
+Select it to inspect published steps and metadata. The Monitor uses its
+authenticated **server-side** `/api/hub-definitions`
 proxy, backed by `GET /api/hub/definitions`; it does not place the Hub
-bearer token in the browser or require the legacy monitoring API to know
-about offboarding.
+bearer token in the browser and does not connect directly to PostgreSQL.
 
 The offboarding processor is an **optional Compose profile**. An ordinary
 `docker compose up` does not start it or register a new definition in an

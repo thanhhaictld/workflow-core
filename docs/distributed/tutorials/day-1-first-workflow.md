@@ -11,10 +11,8 @@ The smallest supported golden lab has two Hubs, four matching partitions and fou
 Install Git, Docker Engine/Desktop with Compose v2, GNU Make, PowerShell 7, Python 3 (available as `python`, or pass `OWNER_PYTHON=python3`) and OpenSSL. A .NET 10 SDK is needed for local code development, not for building inside the supplied Docker images. Run commands from the repository root.
 
 ```bash
-git clone https://github.com/thanhhaictld/outpost-oss.git
+git clone --branch master --single-branch https://github.com/thanhhaictld/outpost-oss.git
 cd outpost-oss
-git fetch origin
-git switch master
 make obs-setup
 # Review local database/admin credentials in deploy/observability/.env.
 make ups-4
@@ -32,7 +30,7 @@ The light test submits 100 workflows using 10 VUs and audits durable completion.
 
 ## 2. Submit one workflow manually
 
-The golden recovery overlay registers the routed `policy-unordered` v1 and `policy-partition-routed` v1 definitions in namespace `policy-benchmark`. The native-only offboarding and onboarding sample definitions are not registered by the policy-only golden processor. The synthetic activity waits about 75 ms and sets `Completed=true`; it does not contact a real tenant.
+The default golden policy lab registers the routed `policy-unordered` v1 and `policy-partition-routed` v1 definitions in namespace `policy-benchmark`. It does not register the onboarding timer workflow. The synthetic policy activity waits about 75 ms and sets `Completed=true`; it does not contact a real tenant.
 
 Use PowerShell 7 in a separate terminal:
 
@@ -93,6 +91,32 @@ public sealed class PolicyUnorderedWorkflow : IWorkflow<PolicyBenchmarkData>
 ```
 
 This excerpt uses the existing sample types; it is not a standalone project scaffold. See the [native authoring contract](../../runtime/hub-native-fluent-runtime.md).
+
+## 5. Understand a durable workflow delay
+
+The onboarding Provisioner registers `OnboardingTimerWorkflowV4` as `tenant-onboarding-timer` version 4. Its workflow definition uses the existing fluent builder:
+
+```csharp
+public sealed class OnboardingTimerWorkflowV4 : IWorkflow<OnboardingData>
+{
+    public string Id => "tenant-onboarding-timer";
+    public int Version => 4;
+
+    public void Build(IWorkflowBuilder<OnboardingData> builder) => builder
+        .StartWith<ValidateTenant>().Input(step => step.TenantId, data => data.TenantId)
+        .Output(data => data.Validated, step => step.Validated)
+        .Delay(data => TimeSpan.FromSeconds(2))
+        .Then<ProvisionTenantV4>().Input(step => step.TenantId, data => data.TenantId)
+        .Output(data => data.WorkspaceId, step => step.WorkspaceId)
+        .OnError(WorkflowErrorHandling.Retry, TimeSpan.FromSeconds(5))
+        .Then<SendWelcome>().Input(step => step.TenantId, data => data.TenantId)
+        .Output(data => data.WelcomeSent, step => step.WelcomeSent);
+}
+```
+
+This is the [onboarding Provisioner sample](../../../samples/onboarding/dotnet/WorkflowCore.Provisioner.Workflows/OnboardingWorkflow.cs), not a definition loaded by the default policy lab. On each workflow snapshot commit, the processor sends the snapshot and effects to the Hub, and the Hub commits them to PostgreSQL before acknowledging. A delay commit stores the wake deadline. The waiting workflow releases its processor slot; the Hub scheduler wakes it when due, and ordinary matching later admits it to a processor with capacity. Due means eligible, not guaranteed to start at that exact instant.
+
+The native dispatch envelope also has a `NotBefore` value for a delayed activity task. The Hub stores it as the task's `due_at`, which controls discovery and admission. It is separate from a workflow `Delay` timer, and the current fluent registration API does not expose a dispatch option for it.
 
 ## Checkpoint and cleanup
 

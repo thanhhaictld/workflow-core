@@ -1,37 +1,19 @@
 <Solution>
   <Folder Name="/src/core/">
     <Project Path="src/core/WorkflowCore.DSL/WorkflowCore.DSL.csproj" />
-    <Project Path="src/core/WorkflowCore.Testing/WorkflowCore.Testing.csproj" />
     <Project Path="src/core/WorkflowCore/WorkflowCore.csproj" />
   </Folder>
   <Folder Name="/src/core/extensions/">
     <Project Path="src/core/extensions/WorkflowCore.AI.AzureFoundry/WorkflowCore.AI.AzureFoundry.csproj" />
     <Project Path="src/core/extensions/WorkflowCore.AI/WorkflowCore.AI.csproj" />
     <Project Path="src/core/extensions/WorkflowCore.Users/WorkflowCore.Users.csproj" />
-    <Project Path="src/core/extensions/WorkflowCore.WebAPI/WorkflowCore.WebAPI.csproj" />
-  </Folder>
-  <Folder Name="/src/core/providers/">
-    <Project Path="src/core/providers/WorkflowCore.LockProviders.SqlServer/WorkflowCore.LockProviders.SqlServer.csproj" />
-    <Project Path="src/core/providers/WorkflowCore.Persistence.EntityFramework/WorkflowCore.Persistence.EntityFramework.csproj" />
-    <Project Path="src/core/providers/WorkflowCore.Persistence.MongoDB/WorkflowCore.Persistence.MongoDB.csproj" />
-    <Project Path="src/core/providers/WorkflowCore.Persistence.MySQL/WorkflowCore.Persistence.MySQL.csproj" />
-    <Project Path="src/core/providers/WorkflowCore.Persistence.PostgreSQL/WorkflowCore.Persistence.PostgreSQL.csproj" />
-    <Project Path="src/core/providers/WorkflowCore.Persistence.Sqlite/WorkflowCore.Persistence.Sqlite.csproj" />
-    <Project Path="src/core/providers/WorkflowCore.Persistence.SqlServer/WorkflowCore.Persistence.SqlServer.csproj" />
-    <Project Path="src/core/providers/WorkflowCore.Providers.AWS/WorkflowCore.Providers.AWS.csproj" />
-    <Project Path="src/core/providers/WorkflowCore.Providers.Azure/WorkflowCore.Providers.Azure.csproj" />
-    <Project Path="src/core/providers/WorkflowCore.Providers.Redis/WorkflowCore.Providers.Redis.csproj" />
-    <Project Path="src/core/providers/WorkflowCore.QueueProviders.RabbitMQ/WorkflowCore.QueueProviders.RabbitMQ.csproj" />
-    <Project Path="src/core/providers/WorkflowCore.QueueProviders.SqlServer/WorkflowCore.QueueProviders.SqlServer.csproj" />
   </Folder>
   <Folder Name="/src/runtime/">
     <Project Path="src/runtime/WorkflowCore.Hub.Gateway/WorkflowCore.Hub.Gateway.csproj" />
-    <Project Path="src/runtime/WorkflowCore.Hub.Management/WorkflowCore.Hub.Management.csproj" />
     <Project Path="src/runtime/WorkflowCore.Hub.Scheduling/WorkflowCore.Hub.Scheduling.csproj" />
     <Project Path="src/runtime/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj" />
     <Project Path="src/runtime/WorkflowCore.Hub.Telemetry/WorkflowCore.Hub.Telemetry.csproj" />
     <Project Path="src/runtime/WorkflowCore.Hub/WorkflowCore.Hub.csproj" />
-    <Project Path="src/runtime/WorkflowCore.Scaling.PostgreSQL/WorkflowCore.Scaling.PostgreSQL.csproj" />
   </Folder>
   <Folder Name="/src/protocol/dotnet/">
     <Project Path="src/protocol/dotnet/WorkflowCore.Hub.Grpc/WorkflowCore.Hub.Grpc.csproj" />
@@ -40,59 +22,22 @@
     <Project Path="sdk/dotnet/src/WorkflowCore.Hub.Client/WorkflowCore.Hub.Client.csproj" />
     <Project Path="sdk/dotnet/src/WorkflowCore.RemoteExecution/WorkflowCore.RemoteExecution.csproj" />
   </Folder>
-  <Folder Name="/samples/core/">
-    <Project Path="samples/core/WorkflowCore.Sample.AzureFoundry/WorkflowCore.Sample.AzureFoundry.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample01/WorkflowCore.Sample01.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample02/WorkflowCore.Sample02.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample03/WorkflowCore.Sample03.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample04/WorkflowCore.Sample04.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample05/WorkflowCore.Sample05.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample06/WorkflowCore.Sample06.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample07/WorkflowCore.Sample07.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample08/WorkflowCore.Sample08.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample09/WorkflowCore.Sample09.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample09s/WorkflowCore.Sample09s.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample10/WorkflowCore.Sample10.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample11/WorkflowCore.Sample11.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample12/WorkflowCore.Sample12.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample13/WorkflowCore.Sample13.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample14/WorkflowCore.Sample14.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample15/WorkflowCore.Sample15.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample16/WorkflowCore.Sample16.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample17/WorkflowCore.Sample17.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample18/WorkflowCore.Sample18.csproj" />
-    <Project Path="samples/core/WorkflowCore.Sample19/WorkflowCore.Sample19.csproj" />
-    <Project Path="samples/core/WorkflowCore.TestSample01/WorkflowCore.TestSample01.csproj" />
-  </Folder>
   <Folder Name="/samples/onboarding/dotnet/">
     <Project Path="samples/onboarding/dotnet/WorkflowCore.Hub.LoadTest/WorkflowCore.Hub.LoadTest.csproj" />
     <Project Path="samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/WorkflowCore.Provisioner.Host.csproj" />
     <Project Path="samples/onboarding/dotnet/WorkflowCore.Provisioner.Workflows/WorkflowCore.Provisioner.Workflows.csproj" />
-    <Project Path="samples/onboarding/dotnet/WorkflowCore.Scaling.Samples/WorkflowCore.Scaling.Samples.csproj" />
-    <Project Path="samples/onboarding/dotnet/WorkflowCore.Scaling.Worker/WorkflowCore.Scaling.Worker.csproj" />
   </Folder>
   <Folder Name="/samples/offboarding/dotnet/">
     <Project Path="samples/offboarding/dotnet/WorkflowCore.Offboarding.Processor/WorkflowCore.Offboarding.Processor.csproj" />
   </Folder>
   <Folder Name="/monitor/">
-    <Project Path="monitor/api/WorkflowCore.Scaling.Api.csproj" />
+    <Project Path="monitor/api/WorkflowCore.Monitor.Api.csproj" />
   </Folder>
   <Folder Name="/tests/core/">
     <Project Path="tests/core/Docker.Testify/Docker.Testify.csproj" />
-    <Project Path="tests/core/ScratchPad/ScratchPad.csproj" />
     <Project Path="tests/core/WorkflowCore.AI.AzureFoundry.Tests/WorkflowCore.AI.AzureFoundry.Tests.csproj" />
     <Project Path="tests/core/WorkflowCore.AI.Tests/WorkflowCore.AI.Tests.csproj" />
-    <Project Path="tests/core/WorkflowCore.IntegrationTests/WorkflowCore.IntegrationTests.csproj" />
     <Project Path="tests/core/WorkflowCore.TestAssets/WorkflowCore.TestAssets.csproj" />
-    <Project Path="tests/core/WorkflowCore.Tests.Azure/WorkflowCore.Tests.Azure.csproj" />
-    <Project Path="tests/core/WorkflowCore.Tests.DynamoDB/WorkflowCore.Tests.DynamoDB.csproj" />
-    <Project Path="tests/core/WorkflowCore.Tests.MongoDB/WorkflowCore.Tests.MongoDB.csproj" />
-    <Project Path="tests/core/WorkflowCore.Tests.MySQL/WorkflowCore.Tests.MySQL.csproj" />
-    <Project Path="tests/core/WorkflowCore.Tests.PostgreSQL/WorkflowCore.Tests.PostgreSQL.csproj" />
-    <Project Path="tests/core/WorkflowCore.Tests.QueueProviders.RabbitMQ/WorkflowCore.Tests.QueueProviders.RabbitMQ.csproj" />
-    <Project Path="tests/core/WorkflowCore.Tests.Redis/WorkflowCore.Tests.Redis.csproj" />
-    <Project Path="tests/core/WorkflowCore.Tests.Sqlite/WorkflowCore.Tests.Sqlite.csproj" />
-    <Project Path="tests/core/WorkflowCore.Tests.SqlServer/WorkflowCore.Tests.SqlServer.csproj" />
     <Project Path="tests/core/WorkflowCore.UnitTests/WorkflowCore.UnitTests.csproj" />
   </Folder>
   <Folder Name="/tests/runtime/">

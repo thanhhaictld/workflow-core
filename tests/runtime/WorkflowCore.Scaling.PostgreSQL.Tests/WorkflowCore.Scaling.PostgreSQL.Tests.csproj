@@ -9,7 +9,6 @@
   <ItemGroup>
     <None Include="../../../src/protocol/portable-contract.json"
           Link="portable-contract.json" CopyToOutputDirectory="PreserveNewest" />
-    <ProjectReference Include="..\..\..\src\runtime\WorkflowCore.Scaling.PostgreSQL\WorkflowCore.Scaling.PostgreSQL.csproj" />
     <ProjectReference Include="..\..\..\src\runtime\WorkflowCore.Hub\WorkflowCore.Hub.csproj" />
     <ProjectReference Include="..\..\..\src\runtime\WorkflowCore.Hub.Gateway\WorkflowCore.Hub.Gateway.csproj" />
     <ProjectReference Include="..\..\..\sdk\dotnet\src\WorkflowCore.RemoteExecution\WorkflowCore.RemoteExecution.csproj" />

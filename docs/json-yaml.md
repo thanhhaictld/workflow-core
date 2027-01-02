@@ -1,6 +1,9 @@
 # Loading workflow definitions from JSON or YAML
 
-Install the `WorkflowCore.DSL` package from nuget and call `AddWorkflowDSL` on your service collection.
+!!! warning "Standalone DSL only"
+    `WorkflowCore.DSL` remains a standalone loader. `AddWorkflowDSL` does not publish or load definitions in the Hub. Remote processors require explicit code-first registration and currently support a sequential Activity/Delay slice.
+
+Install the `WorkflowCore.DSL` package from NuGet and call `AddWorkflowDSL` on your service collection.
 Then grab the `DefinitionLoader` from the IoC container and call the `.LoadDefinition` method
 
 ```c#

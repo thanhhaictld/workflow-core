@@ -1,10 +1,7 @@
-# Samples
+# Distributed samples
 
-- `core/` contains examples for the workflow engine.
-- `onboarding/dotnet/` contains the distributed .NET onboarding hosts and
-  workflows.
-- `offboarding/dotnet/` and `offboarding/go/` contain language-specific
-  processors for the same sample definition. Do not run both against one Hub.
-- `multi-language/` demonstrates a .NET workflow calling a Go activity.
+- `onboarding/dotnet/` contains the .NET Hub provisioner and its workflow definitions, including the v4 timer example.
+- `offboarding/dotnet/` and `offboarding/go/` contain .NET and Go processors for the same distributed example. Do not run both processors against one Hub at the same time.
+- `multi-language/` demonstrates a .NET workflow calling an activity implemented by a Go processor.
 
-See each sample directory for prerequisites and run instructions.
+See the [distributed samples guide](../docs/distributed/samples.md) for runtime boundaries and the [source development quick start](../docs/distributed/application/quick-start.md) for local setup.
