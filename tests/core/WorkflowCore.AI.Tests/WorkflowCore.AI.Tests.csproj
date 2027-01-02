@@ -13,7 +13,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\core\extensions\WorkflowCore.AI\WorkflowCore.AI.csproj" />
     <ProjectReference Include="..\..\..\src\core\WorkflowCore\WorkflowCore.csproj" />
-    <ProjectReference Include="..\..\..\src\core\WorkflowCore.Testing\WorkflowCore.Testing.csproj" />
   </ItemGroup>
 
 </Project>

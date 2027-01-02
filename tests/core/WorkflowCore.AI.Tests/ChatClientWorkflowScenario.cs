@@ -1,10 +1,12 @@
 using System;
+using System.Linq;
+using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
-using WorkflowCore.Testing;
 using Xunit;
 
 namespace WorkflowCore.AI.Tests
@@ -30,32 +32,40 @@ namespace WorkflowCore.AI.Tests
         }
     }
 
-    public class ChatClientWorkflowScenario : WorkflowTest<SummarizeTicketWorkflow, SummaryData>
+    public class ChatClientWorkflowScenario
     {
-        private readonly FakeChatClient _client = new FakeChatClient();
-
-        public ChatClientWorkflowScenario()
-        {
-            Setup();
-        }
-
-        protected override void ConfigureServices(IServiceCollection services)
-        {
-            base.ConfigureServices(services);
-            services.AddSingleton<IChatClient>(_client);
-            services.AddWorkflowChatClientStep();
-        }
-
         [Fact]
-        public void workflow_resolves_chat_client_from_di_and_maps_reply_to_data()
+        public async Task workflow_resolves_chat_client_from_di_and_maps_reply_to_data()
         {
-            var workflowId = StartWorkflow(new SummaryData { Ticket = "Printer on floor 3 is jammed" });
-            WaitForWorkflowToComplete(workflowId, TimeSpan.FromSeconds(10));
+            var client = new FakeChatClient();
+            var services = new ServiceCollection()
+                .AddLogging()
+                .AddWorkflowEngine();
+            services.AddSingleton<IChatClient>(client);
+            services.AddWorkflowChatClientStep();
 
-            GetStatus(workflowId).Should().Be(WorkflowStatus.Complete);
-            UnhandledStepErrors.Should().BeEmpty();
-            GetData(workflowId).Summary.Should().Be("echo: Printer on floor 3 is jammed");
-            _client.Calls.Should().Be(1);
+            using var provider = services.BuildServiceProvider();
+            var registry = provider.GetRequiredService<IWorkflowRegistry>();
+            registry.RegisterWorkflow<SummaryData>(new SummarizeTicketWorkflow());
+            var definition = registry.GetDefinition("summarize-ticket", 1);
+            var pointers = provider.GetRequiredService<IExecutionPointerFactory>();
+            var data = new SummaryData { Ticket = "Printer on floor 3 is jammed" };
+            var workflow = new WorkflowInstance
+            {
+                Id = Guid.NewGuid().ToString(),
+                WorkflowDefinitionId = definition.Id,
+                Version = definition.Version,
+                Data = data,
+                Status = WorkflowStatus.Runnable,
+                ExecutionPointers = new ExecutionPointerCollection(new[] { pointers.BuildGenesisPointer(definition) })
+            };
+
+            var result = await provider.GetRequiredService<IWorkflowExecutor>().Execute(workflow);
+
+            result.Errors.Should().BeEmpty();
+            workflow.Status.Should().Be(WorkflowStatus.Complete);
+            data.Summary.Should().Be("echo: Printer on floor 3 is jammed");
+            client.Calls.Should().Be(1);
         }
     }
 }

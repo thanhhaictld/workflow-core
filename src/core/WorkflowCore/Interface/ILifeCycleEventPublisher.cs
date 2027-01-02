@@ -3,7 +3,7 @@ using WorkflowCore.Models.LifeCycleEvents;
 
 namespace WorkflowCore.Interface
 {
-    public interface ILifeCycleEventPublisher : IBackgroundTask
+    public interface ILifeCycleEventPublisher
     {
         void PublishNotification(LifeCycleEvent evt);
     }

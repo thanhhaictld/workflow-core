@@ -35,17 +35,10 @@ public class HumanWorkflow : IWorkflow
   }
 ```
 
-Get a list of available user actions for a given workflow with the .GetOpenUserActions on the WorkflowHost service.
-
-```C#
-var openItems = host.GetOpenUserActions(workflowId);
-```
-
-Respond to an open user action for a given workflow with the .PublishUserAction on the WorkflowHost service.
-
-```C#
-host.PublishUserAction(openItems.First().Key, "MYDOMAIN\\someuser", chosenValue);
-```
-
-[Sample App](../../../../samples/core/WorkflowCore.Sample08)
+`UserTask`, its workflow builder extensions and action models remain available
+for processor-side authoring. The former `IWorkflowHost` helpers for listing
+and publishing actions have been retired with embedded hosting. Distributed
+applications use Hub APIs for workflow state and event operations. The Hub
+native workflow slice currently supports sequential Activity and Delay steps;
+event-driven user tasks require a compatible execution mode.
 

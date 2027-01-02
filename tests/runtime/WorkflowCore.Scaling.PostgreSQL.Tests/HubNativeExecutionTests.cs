@@ -285,7 +285,7 @@ public sealed class HubNativeExecutionTests
         }
         Assert.Equal(WorkflowStatus.Complete,actual!.Status);
         // Execute the identical definition with the upstream executor, without the adapter or serialization.
-        var upstreamServices=new ServiceCollection().AddLogging();upstreamServices.AddWorkflow();
+        var upstreamServices=new ServiceCollection().AddLogging();upstreamServices.AddWorkflowEngine();
         var upstreamClock=new Clock();upstreamServices.AddSingleton<IDateTimeProvider>(upstreamClock);
         using var upstream=upstreamServices.BuildServiceProvider();
         var registry=upstream.GetRequiredService<IWorkflowRegistry>();registry.RegisterWorkflow(workflow);
@@ -315,7 +315,7 @@ public sealed class HubNativeExecutionTests
     }
 
     [Fact]
-    public async Task ThrowingStepSuspendsAndRecordsNativeErrorHistoryWithoutWorkflowHost()
+    public async Task ThrowingStepSuspendsAndRecordsNativeErrorHistoryInProcessor()
     {
         var services=new ServiceCollection().AddLogging();
         services.AddHubWorkflowRuntime().AddWorkflow<SuspendWorkflow,Data>("tests");
@@ -335,21 +335,14 @@ public sealed class HubNativeExecutionTests
         Assert.Equal(WorkflowStatus.Suspended,workflow.Status);
         Assert.Contains(decision.History,item=>item.EventType=="WorkflowError");
         Assert.Contains(decision.History,item=>item.EventType=="WorkflowSuspended");
-        Assert.Null(provider.GetService<IWorkflowHost>());
     }
 
     [Fact]
-    public void EngineOnlyRegistrationResolvesProcessorServicesWithoutEmbeddedHostOrProviders()
+    public void ProcessorEngineRegistrationResolvesCoreServices()
     {
         var services=new ServiceCollection().AddLogging();services.AddHubWorkflowRuntime();
         using var provider=services.BuildServiceProvider();
-        Assert.Empty(provider.GetServices<IBackgroundTask>());
-        Assert.Null(provider.GetService<IWorkflowHost>());
-        Assert.Null(provider.GetService<WorkflowOptions>());
-        Assert.Null(provider.GetService<IPersistenceProvider>());
-        Assert.Null(provider.GetService<IQueueProvider>());
-        Assert.Null(provider.GetService<IDistributedLockProvider>());
-        Assert.Null(provider.GetService<ISyncWorkflowRunner>());
+        Assert.Single(provider.GetServices<ILifeCycleEventPublisher>());
         Assert.NotNull(provider.GetRequiredService<IWorkflowRegistry>());
         Assert.NotNull(provider.GetRequiredService<IWorkflowExecutor>());
         Assert.NotNull(provider.GetRequiredService<IStepExecutor>());
