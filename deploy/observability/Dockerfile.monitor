@@ -1,12 +1,12 @@
 ARG NODE_IMAGE=node:22-alpine
-FROM ${NODE_IMAGE} AS frontend
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS frontend
 WORKDIR /app
 COPY monitor/package.json monitor/pnpm-lock.yaml ./
 RUN --mount=type=secret,id=build_dns,target=/etc/resolv.conf corepack pnpm install --frozen-lockfile
 COPY monitor/ ./
 RUN corepack pnpm run build
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY . .
 COPY --from=frontend /app/dist ./monitor/dist

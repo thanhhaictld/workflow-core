@@ -1,5 +1,5 @@
 # One build recipe for the standalone Hub or DB-free remote worker.
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY . .
 ARG PROJECT
