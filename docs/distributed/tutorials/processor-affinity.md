@@ -47,7 +47,7 @@ $env:WFC_PUSH_FAILOVER_POSTGRES_CONTAINER = $labDb
 $env:WFC_PUSH_FAILOVER_PGPORT = "$labPort"
 ```
 
-This applies migrations `041`–`043`, which add placement metadata and lease proof. The migration selection matches the [affinity failover CI workflow](https://github.com/thanhhaictld/workflow-core/blob/master/.github/workflows/workflow-hub-processor-affinity-failover.yml).
+This applies migrations `041`–`043`, which add placement metadata and lease proof. The migration selection matches the [affinity failover CI workflow](../../../.github/workflows/workflow-hub-processor-affinity-failover.yml).
 
 ## 2. Recover an activity with required placement
 
@@ -96,7 +96,7 @@ If the run fails, start with `errors` and the Hub and Provisioner logs for that 
 
 ## 5. Apply the policy in your own workflow
 
-In a native activity registration, set `activity.Affinity` using `HubProcessorAffinity` from `WorkflowCore.Hub`. The sample selects its policy through `WFC_SAMPLE_FAILOVER_AFFINITY`. Use the same pattern alongside your activity's input and output mappings. [Onboarding sample registration](https://github.com/thanhhaictld/workflow-core/blob/master/samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/Program.cs)
+In a native activity registration, set `activity.Affinity` using `HubProcessorAffinity` from `WorkflowCore.Hub`. The sample selects its policy through `WFC_SAMPLE_FAILOVER_AFFINITY`. Use the same pattern alongside your activity's input and output mappings. [Onboarding sample registration](../../../samples/onboarding/dotnet/WorkflowCore.Provisioner.Host/Program.cs)
 
 ```csharp
 // Use inside the AddActivity registration callback.

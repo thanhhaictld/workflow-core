@@ -2,7 +2,7 @@
 
 **Selected baseline:** `9df61660da1d6309a876ba2f59c06ca40e1ab476` on
 `experiment/distributed-connectivity`. Verified
-[CI run 47653601267](https://github.com/thanhhaictld/workflow-core/actions/runs/47653601267)
+[CI run 47653601267](https://github.com/thanhhaictld/outpost-oss/actions/runs/47653601267)
 passed all nine jobs on 6 December 2026. This is the user-selected
 development/benchmark golden state, not a production security certification
 or a measured throughput ranking.
@@ -119,7 +119,7 @@ Hub crash 60.66s, Hub graceful 67.76s, worker crash 59.86s, worker graceful
 times including lease expiry, not connection reconnect latency or an SLO.
 The historical measurements used zero-grace Docker stop for crash injection.
 CI 47665191375 exposed a SIGTERM/forced-kill race, so the lifecycle tests
-now use direct SIGKILL for abrupt crashes; the corrected harness passed all nine jobs in [CI 47667045451](https://github.com/thanhhaictld/workflow-core/actions/runs/47667045451). The latest golden runtime CI [47668157066](https://github.com/thanhhaictld/workflow-core/actions/runs/47668157066) also passed all nine jobs. Graceful workers cancel cooperatively; bounded drain
+now use direct SIGKILL for abrupt crashes; the corrected harness passed all nine jobs in [CI 47667045451](https://github.com/thanhhaictld/outpost-oss/actions/runs/47667045451). The latest golden runtime CI [47668157066](https://github.com/thanhhaictld/outpost-oss/actions/runs/47668157066) also passed all nine jobs. Graceful workers cancel cooperatively; bounded drain
 and explicit safe task handoff are future work. At-least-once external business effects require
 downstream idempotency. Sustained 16k throughput, database HA, production
 authorization and certificate rotation remain separate validation work.

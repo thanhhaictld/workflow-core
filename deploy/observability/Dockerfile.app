@@ -7,7 +7,12 @@ RUN --mount=type=secret,id=build_dns,target=/etc/resolv.conf \
     test -n "$PROJECT" && dotnet publish "$PROJECT" -c Release -o /out /p:UseAppHost=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
+LABEL org.opencontainers.image.source="https://github.com/thanhhaictld/outpost-oss" \
+      org.opencontainers.image.version="0.1.0-preview.1"
 WORKDIR /app
 COPY --from=build /out ./
 USER app
 ENTRYPOINT ["dotnet"]
+
+# Default to the standalone Hub; other applications override CMD.
+CMD ["WorkflowCore.Hub.Server.dll"]

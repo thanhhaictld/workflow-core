@@ -1,13 +1,15 @@
 <Project>
   <PropertyGroup>
-    <PackageProjectUrl>https://github.com/danielgerlag/workflow-core</PackageProjectUrl>
-    <PackageLicenseUrl>https://github.com/danielgerlag/workflow-core/blob/master/LICENSE.md</PackageLicenseUrl>
+    <PackageProjectUrl>https://github.com/thanhhaictld/outpost-oss</PackageProjectUrl>
+    <PackageLicenseFile>LICENSE.md</PackageLicenseFile>
     <RepositoryType>git</RepositoryType>
-    <RepositoryUrl>https://github.com/danielgerlag/workflow-core.git</RepositoryUrl>
+    <RepositoryUrl>https://github.com/thanhhaictld/outpost-oss.git</RepositoryUrl>
     <Version>3.22.0</Version>
     <AssemblyVersion>3.22.0.0</AssemblyVersion>
     <FileVersion>3.22.0.0</FileVersion>
-    <PackageIconUrl>https://github.com/danielgerlag/workflow-core/raw/master/src/logo.png</PackageIconUrl>
-    <PackageVersion>3.22.0</PackageVersion>
+    <PackageVersion>0.1.0-preview.1</PackageVersion>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../LICENSE.md" Pack="true" PackagePath="" />
+  </ItemGroup>
 </Project>

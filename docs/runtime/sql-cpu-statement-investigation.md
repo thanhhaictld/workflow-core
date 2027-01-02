@@ -1,7 +1,7 @@
 # Workflow throughput bottleneck: PostgreSQL statement and container CPU attribution
 
-**Status:** Experimental investigation; production defaults unchanged.  
-**PR:** [#27](https://github.com/thanhhaictld/workflow-core/pull/27).  
+**Status:** Experimental investigation; production defaults unchanged.
+**PR:** [#27](https://github.com/thanhhaictld/outpost-oss/pull/27).
 **Workflow:** `.github/workflows/workflow-hub-sql-cost-attribution.yml`.
 
 ## Reason for this investigation
@@ -49,7 +49,7 @@ The PostgreSQL counters are **per database** and include background traffic from
 
 ## Completed SQL/CPU profile: run 42383367632
 
-The corrected baseline [run](https://github.com/thanhhaictld/workflow-core/actions/runs/42383367632) completed successfully: all 9 workload cohorts passed durable workflow completion and ordering validation. The remaining CI checks at that commit also passed.
+The corrected baseline [run](https://github.com/thanhhaictld/outpost-oss/actions/runs/42383367632) completed successfully: all 9 workload cohorts passed durable workflow completion and ordering validation. The remaining CI checks at that commit also passed.
 
 ### Throughput at 8 → 16 → 8 processors
 
@@ -83,7 +83,7 @@ This experiment is intended to determine if filtering blocked FIFO successors re
 
 ## FIFO-head prefilter OFF → ON → OFF — completed
 
-The dedicated [FIFO SQL A/B run 42387790626](https://github.com/thanhhaictld/workflow-core/actions/runs/42387790626) passed all six 200-workflow cohorts with durable ordering checks. The eight-processor topology and PostgreSQL database remained the same between cohorts; both Hubs were recreated between stages so the feature flag was applied consistently.
+The dedicated [FIFO SQL A/B run 42387790626](https://github.com/thanhhaictld/outpost-oss/actions/runs/42387790626) passed all six 200-workflow cohorts with durable ordering checks. The eight-processor topology and PostgreSQL database remained the same between cohorts; both Hubs were recreated between stages so the feature flag was applied consistently.
 
 | Policy | OFF1 WF/s | ON WF/s | OFF2 WF/s | ON / mean OFF | OFF drift |
 |---|---:|---:|---:|---:|---:|

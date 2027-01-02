@@ -1,8 +1,8 @@
 # Processor scaling diagnosis: 8 → 16 → 8 bracket
 
-**Branch:** `perf/demand-aware-claim-admission-from-pr26`  
-**Experimental, no production default changes.**  
-**Measurement run:** [Capacity attribution 42376571948](https://github.com/thanhhaictld/workflow-core/actions/runs/42376571948).  
+**Branch:** `perf/demand-aware-claim-admission-from-pr26`
+**Experimental, no production default changes.**
+**Measurement run:** [Capacity attribution 42376571948](https://github.com/thanhhaictld/outpost-oss/actions/runs/42376571948).
 **Benchmark source:** `.github/workflows/workflow-hub-capacity-attribution.yml`.
 
 ## What was actually measured

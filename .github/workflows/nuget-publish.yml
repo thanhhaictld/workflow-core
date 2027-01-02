@@ -1,71 +1,148 @@
-name: Publish NuGet Packages
-
+name: OutPost preview release
 on:
   workflow_dispatch:
-
+permissions:
+  contents: read
 jobs:
-  publish:
+  validate:
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: outpost
+          POSTGRES_PASSWORD: outpost
+          POSTGRES_DB: outpost
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U outpost -d outpost"
+          --health-interval 3s --health-timeout 3s --health-retries 30
     steps:
       - uses: actions/checkout@v4
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        with:
+          fetch-depth: 0
+      - name: Verify release commit and both tags
+        run: |
+          test "$(git rev-parse v0.1.0-preview.1^{commit})" = "$GITHUB_SHA"
+          test "$(git rev-parse sdk/go/v0.1.0-preview.1^{commit})" = "$GITHUB_SHA"
+      - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |
             6.0.x
             8.0.x
-            9.0.x
             10.0.x
-
-      - name: Restore dependencies
-        run: dotnet restore
-
-      - name: Build
-        run: dotnet build --no-restore -c Release
-
-      - name: Pack
-        shell: bash
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+      - name: Build and test
         run: |
-          rm -rf ./nupkgs
-          mkdir -p ./nupkgs
-
-          projects=(
-            src/core/WorkflowCore/WorkflowCore.csproj
-            src/core/WorkflowCore.DSL/WorkflowCore.DSL.csproj
-            src/core/WorkflowCore.Testing/WorkflowCore.Testing.csproj
-            src/core/extensions/WorkflowCore.AI/WorkflowCore.AI.csproj
-            src/core/extensions/WorkflowCore.AI.AzureFoundry/WorkflowCore.AI.AzureFoundry.csproj
-            src/core/extensions/WorkflowCore.Users/WorkflowCore.Users.csproj
-            src/core/extensions/WorkflowCore.WebAPI/WorkflowCore.WebAPI.csproj
-            src/core/providers/WorkflowCore.LockProviders.SqlServer/WorkflowCore.LockProviders.SqlServer.csproj
-            src/core/providers/WorkflowCore.Persistence.EntityFramework/WorkflowCore.Persistence.EntityFramework.csproj
-            src/core/providers/WorkflowCore.Persistence.MongoDB/WorkflowCore.Persistence.MongoDB.csproj
-            src/core/providers/WorkflowCore.Persistence.MySQL/WorkflowCore.Persistence.MySQL.csproj
-            src/core/providers/WorkflowCore.Persistence.PostgreSQL/WorkflowCore.Persistence.PostgreSQL.csproj
-            src/core/providers/WorkflowCore.Persistence.Sqlite/WorkflowCore.Persistence.Sqlite.csproj
-            src/core/providers/WorkflowCore.Persistence.SqlServer/WorkflowCore.Persistence.SqlServer.csproj
-            src/core/providers/WorkflowCore.Providers.AWS/WorkflowCore.Providers.AWS.csproj
-            src/core/providers/WorkflowCore.Providers.Azure/WorkflowCore.Providers.Azure.csproj
-            src/core/providers/WorkflowCore.Providers.Redis/WorkflowCore.Providers.Redis.csproj
-            src/core/providers/WorkflowCore.QueueProviders.RabbitMQ/WorkflowCore.QueueProviders.RabbitMQ.csproj
-            src/core/providers/WorkflowCore.QueueProviders.SqlServer/WorkflowCore.QueueProviders.SqlServer.csproj
-          )
-
-          for project in "${projects[@]}"; do
-            dotnet pack "$project" --no-build -c Release -o ./nupkgs
+          dotnet build WorkflowCore.slnx -c Release
+          dotnet test tests/core/WorkflowCore.UnitTests/WorkflowCore.UnitTests.csproj -c Release
+          (cd sdk/go && go test ./...)
+          (cd samples/offboarding/go && go test ./...)
+      - name: Test PostgreSQL runtime
+        env:
+          PGPASSWORD: outpost
+          WFC_TEST_PG: Host=127.0.0.1;Port=5432;Database=outpost;Username=outpost;Password=outpost
+        run: |
+          psql -h 127.0.0.1 -U outpost -d outpost -v ON_ERROR_STOP=1 -f migrations/001_initial_schema.up.sql
+          dotnet test tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests/WorkflowCore.Scaling.PostgreSQL.Tests.csproj -c Release
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test Monitor
+        working-directory: monitor
+        run: |
+          corepack enable
+          corepack pnpm install --frozen-lockfile
+          corepack pnpm run check-types
+          corepack pnpm run test:topology
+          corepack pnpm run build
+      - name: Pack exact release set
+        run: |
+          mkdir -p nupkgs
+          for project in src/core/WorkflowCore/WorkflowCore.csproj src/runtime/WorkflowCore.Hub/WorkflowCore.Hub.csproj src/protocol/dotnet/WorkflowCore.Hub.Grpc/WorkflowCore.Hub.Grpc.csproj sdk/dotnet/src/WorkflowCore.Hub.Client/WorkflowCore.Hub.Client.csproj sdk/dotnet/src/WorkflowCore.RemoteExecution/WorkflowCore.RemoteExecution.csproj; do
+            dotnet pack "$project" -c Release -o nupkgs
           done
-
-          python scripts/verify-nuget-package-set.py ./nupkgs
-
-      - name: NuGet login (OIDC → temp API key)
-        uses: NuGet/login@v1
+          python scripts/verify-nuget-package-set.py nupkgs
+      - name: Test fresh local package consumer
+        env:
+          NUGET_PACKAGES: ${{ runner.temp }}/outpost-packages
+        run: |
+          printf '<configuration><packageSources><clear/><add key="local" value="%s/nupkgs"/><add key="nuget" value="https://api.nuget.org/v3/index.json"/></packageSources></configuration>\n' "$PWD" > "$RUNNER_TEMP/outpost-nuget.config"
+          dotnet restore tests/release-consumer/ReleaseConsumer.csproj --configfile "$RUNNER_TEMP/outpost-nuget.config"
+          dotnet build tests/release-consumer/ReleaseConsumer.csproj -c Release --no-restore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuget-preview
+          path: nupkgs/*.nupkg
+          if-no-files-found: error
+  publish:
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm master has not moved
+        run: test "$(git ls-remote origin refs/heads/master | cut -f1)" = "$GITHUB_SHA"
+      - uses: actions/download-artifact@v4
+        with:
+          name: nuget-preview
+          path: nupkgs
+      - run: python scripts/verify-nuget-package-set.py nupkgs
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        id: hub
+        with:
+          context: .
+          file: deploy/observability/Dockerfile.app
+          build-args: PROJECT=src/runtime/WorkflowCore.Hub.Server/WorkflowCore.Hub.Server.csproj
+          platforms: linux/amd64,linux/arm64
+          tags: ghcr.io/thanhhaictld/outpost-framework-hub:0.1.0-preview.1
+          push: true
+      - name: Record Hub digest immediately
+        env:
+          HUB_DIGEST: ${{ steps.hub.outputs.digest }}
+        run: |
+          test -n "$HUB_DIGEST"
+          printf 'hub %s\n' "$HUB_DIGEST" | tee hub-digest.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hub-digest
+          path: hub-digest.txt
+      - uses: docker/build-push-action@v6
+        id: monitor
+        with:
+          context: .
+          file: deploy/observability/Dockerfile.monitor
+          platforms: linux/amd64,linux/arm64
+          tags: ghcr.io/thanhhaictld/outpost-framework-monitor:0.1.0-preview.1
+          push: true
+      - name: Record image digests
+        env:
+          HUB_DIGEST: ${{ steps.hub.outputs.digest }}
+          MONITOR_DIGEST: ${{ steps.monitor.outputs.digest }}
+        run: |
+          test -n "$HUB_DIGEST" && test -n "$MONITOR_DIGEST"
+          printf 'hub %s\nmonitor %s\n' "$HUB_DIGEST" "$MONITOR_DIGEST" | tee image-digests.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-digests
+          path: image-digests.txt
+      - uses: NuGet/login@v1
         id: login
         with:
           user: ${{ secrets.NUGET_USER }}
-
-      - name: Push to NuGet
-        run: dotnet nuget push ./nupkgs/*.nupkg --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
+      - name: Publish packages
+        run: dotnet nuget push 'nupkgs/*.nupkg' --api-key '${{ steps.login.outputs.NUGET_API_KEY }}' --source https://api.nuget.org/v3/index.json

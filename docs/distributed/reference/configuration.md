@@ -1,6 +1,6 @@
 # Configuration reference — golden profile
 
-The effective golden launch configuration is [Canonical profile](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/deploy/observability/golden.mk) plus the [owner-recovery overlay](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/deploy/observability/compose.owner-recovery.yaml) and [connectivity overlay](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/deploy/observability/compose.connectivity.yaml). Make and PowerShell load the same profile; explicit environment or Make arguments can override it. These are development launch defaults, not generic library defaults.
+The effective golden launch configuration is [Canonical profile](../../../deploy/observability/golden.mk) plus the [owner-recovery overlay](../../../deploy/observability/compose.owner-recovery.yaml) and [connectivity overlay](../../../deploy/observability/compose.connectivity.yaml). Make and PowerShell load the same profile; explicit environment or Make arguments can override it. These are development launch defaults, not generic library defaults.
 
 ## Complete shared profile
 

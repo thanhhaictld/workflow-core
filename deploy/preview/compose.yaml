@@ -1,0 +1,70 @@
+# Disposable local preview. Generate certificates with connectivity_certs.py first.
+name: outpost-preview
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: outpost
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?Set PG_PASSWORD}
+      POSTGRES_DB: outpost
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U outpost -d outpost"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  migrate:
+    image: migrate/migrate:v4.20.1
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ../../migrations:/migrations:ro
+    command: ["-path=/migrations", "-database=postgres://outpost:${PG_PASSWORD}@postgres:5432/outpost?sslmode=disable", "up"]
+  hub:
+    image: ghcr.io/thanhhaictld/outpost-framework-hub:0.1.0-preview.1
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      ASPNETCORE_URLS: http://0.0.0.0:5100
+      WFC_PG: Host=postgres;Port=5432;Database=outpost;Username=outpost;Password=${PG_PASSWORD}
+      WFC_HUB_AUTH_TOKEN: ${WFC_HUB_AUTH_TOKEN:?Set a distinct admin token}
+      WFC_HUB_MATCHING_ENABLED: 'true'
+      WFC_HUB_MATCHING_PARTITIONS: '4'
+      WFC_HUB_MATCHING_ADVERTISE_URL: http://hub:5100
+      WFC_HUB_MATCHING_PEERS: http://hub:5100
+      WFC_HUB_PUSH_ENABLED: 'true'
+      WFC_HUB_MATCHING_CANDIDATES_ENABLED: 'true'
+      WFC_HUB_TRANSPORT: grpc
+      WFC_HUB_CONNECTIVITY_MODE: distributed
+      WFC_HUB_WORKER_TOKEN: ${WFC_HUB_WORKER_TOKEN:?Set a distinct worker token}
+      WFC_HUB_PEER_TOKEN: ${WFC_HUB_PEER_TOKEN:?Set a distinct peer token}
+      WFC_HUB_PUBLIC_CERT: /connectivity/server.pfx
+      WFC_HUB_PUBLIC_CERT_PASSWORD: workflow-lab
+      WFC_HUB_PUBLIC_CLIENT_CA: /connectivity/ca.crt
+      WFC_HUB_PEER_CERT: /peer/peer.pfx
+      WFC_HUB_PEER_CERT_PASSWORD: workflow-lab
+      WFC_HUB_PEER_CA: /peer/ca.crt
+      WorkflowHub__Scheduler__Enabled: 'true'
+    volumes:
+      - ${WFC_CONNECTIVITY_CERT_DIR:?Generate disposable certificates}/server:/connectivity:ro
+      - ${WFC_CONNECTIVITY_CERT_DIR:?Generate disposable certificates}/peer:/peer:ro
+    ports:
+      - 127.0.0.1:${HUB_PORT:-5100}:5100
+      - 127.0.0.1:${WORKER_PORT:-5102}:5102
+  monitor:
+    image: ghcr.io/thanhhaictld/outpost-framework-monitor:0.1.0-preview.1
+    depends_on:
+      - hub
+    environment:
+      ASPNETCORE_URLS: http://0.0.0.0:3000
+      WFC_MONITOR_ONLY: 'true'
+      WORKFLOW_HUB_QUERIES_ENABLED: 'true'
+      WORKFLOW_HUB_URL: http://hub:5100
+      WORKFLOW_HUB_TOKEN: ${WFC_HUB_AUTH_TOKEN:?Set a distinct admin token}
+    ports:
+      - 127.0.0.1:${MONITOR_PORT:-3002}:3000
+volumes:
+  data:

@@ -8,7 +8,7 @@
 ## Verified CI evidence
 
 At source commit `b475e877141f0d8626c0a2ca5281302227928d4a`,
-[GitHub Actions run 41207213239](https://github.com/thanhhaictld/workflow-core/actions/runs/41207213239)
+[GitHub Actions run 41207213239](https://github.com/thanhhaictld/outpost-oss/actions/runs/41207213239)
 completed successfully:
 
 - .NET 10 build for the distributed runtime and development API sample.

@@ -120,7 +120,7 @@ through the migration service before a Hub starts.
 
 ## End-to-end k6 benchmark
 
-[Successful 8-processor E2E benchmark](https://github.com/thanhhaictld/workflow-core/actions/runs/42154061585).
+[Successful 8-processor E2E benchmark](https://github.com/thanhhaictld/outpost-oss/actions/runs/42154061585).
 
 Three synthetic one-activity workflows with **identical 75 ms bodies**;
 all routed through the same Hub and eight DB-free processor containers.

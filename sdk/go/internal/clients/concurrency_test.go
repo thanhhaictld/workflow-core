@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thanhhaictld/workflow-core/sdk/go/internal/clients/wire"
+	"github.com/thanhhaictld/outpost-oss/sdk/go/internal/clients/wire"
 )
 
 type executionStream struct {

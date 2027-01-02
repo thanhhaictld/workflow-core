@@ -20,4 +20,4 @@ sequenceDiagram
 
 The diagram abstracts the Hub API boundary; processors never connect directly to PostgreSQL. Notifications accelerate discovery but are not durable authority. Competing scheduler replicas must not create duplicate logical work; a restart must not lose a persisted deadline.
 
-For master implementation entry points see the [developer guide](https://github.com/thanhhaictld/workflow-core/blob/master/docs/runtime/developer-guide.md) and [scheduler source](https://github.com/thanhhaictld/workflow-core/tree/master/src/runtime/WorkflowCore.Hub.Scheduling). For golden semantics see [architecture](index.md) and [matching and leasing](matching-and-leases.md). Changes should cover timer races, event-before-subscription, duplicate wakeups, failover and cancellation.
+For master implementation entry points see the [developer guide](../../runtime/developer-guide.md) and [scheduler source](../../../src/runtime/WorkflowCore.Hub.Scheduling). For golden semantics see [architecture](index.md) and [matching and leasing](matching-and-leases.md). Changes should cover timer races, event-before-subscription, duplicate wakeups, failover and cancellation.

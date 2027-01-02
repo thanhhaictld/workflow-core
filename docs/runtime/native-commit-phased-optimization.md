@@ -26,7 +26,7 @@ All optimizations are optional and keep the event-lane acquisition, workflow/tas
 | C | 153.765→288.697/s (+87.8%) | 10.507→5.348 (−49.1%) | 152.309→128.077 ms (−15.9%) | 197.637→171.798 ms (−13.1%) |
 | D | 132.875→179.031/s (+34.7%) | 12.991→7.793 (−40.0%) | 118.447→134.951 ms (+13.9%) | 196.509→211.687 ms (+7.7%) |
 
-A: [CI 45646515862](https://github.com/thanhhaictld/workflow-core/actions/runs/45646515862). B: [CI 45646758109](https://github.com/thanhhaictld/workflow-core/actions/runs/45646758109). These are first-pass two-sample means and require replication for production promotion. C/D first benchmark runs passed; final stacked-branch CI and repeatability checks remain required. C: https://github.com/thanhhaictld/workflow-core/actions/runs/45648248056. D: https://github.com/thanhhaictld/workflow-core/actions/runs/45647437661. D increased commit p95/p99 despite saving PostgreSQL CPU/WAL; keep D OFF by default.
+A: [CI 45646515862](https://github.com/thanhhaictld/outpost-oss/actions/runs/45646515862). B: [CI 45646758109](https://github.com/thanhhaictld/outpost-oss/actions/runs/45646758109). These are first-pass two-sample means and require replication for production promotion. C/D first benchmark runs passed; final stacked-branch CI and repeatability checks remain required. C: https://github.com/thanhhaictld/outpost-oss/actions/runs/45648248056. D: https://github.com/thanhhaictld/outpost-oss/actions/runs/45647437661. D increased commit p95/p99 despite saving PostgreSQL CPU/WAL; keep D OFF by default.
 
 ## Regression checks
 

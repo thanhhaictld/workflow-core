@@ -1,6 +1,6 @@
 # Multi-Hub matching, durable admission, and asynchronous SSE delivery (MVP)
 
-> **Current implementation:** `feat/hub-parallel-shard-admission-mvp` (PR [#40](https://github.com/thanhhaictld/workflow-core/pull/40)). This document describes the **implemented** runtime, not the historical aspirational design in [hub-push-matching-design.md](hub-push-matching-design.md). The primary and alternative SSE paths must not be conflated.
+> **Current implementation:** `feat/hub-parallel-shard-admission-mvp` (PR [#40](https://github.com/thanhhaictld/outpost-oss/pull/40)). This document describes the **implemented** runtime, not the historical aspirational design in [hub-push-matching-design.md](hub-push-matching-design.md). The primary and alternative SSE paths must not be conflated.
 
 ![Multi-Hub matching and SSE task admission architecture](diagrams/hub-multi-hub-sse-admission.svg)
 

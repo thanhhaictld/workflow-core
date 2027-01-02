@@ -1,4 +1,4 @@
-# Workflow Core Go worker SDK
+# OutPost.Framework Go worker SDK
 
 The Go SDK runs activity handlers and native workflow decision handlers through the Hub's public mTLS gRPC and HTTPS endpoint. Each worker instance serves one Hub namespace and offers credits across matching partitions concurrently. By default it runs up to eight workflow decisions and one activity concurrently. Set `Config.WorkflowConcurrency` to 1�256 to override the workflow limit. Handlers and codecs must synchronize access to shared mutable state. The Hub owns scheduling, durable state, timers, and inboxes.
 
@@ -10,14 +10,14 @@ The Go SDK runs activity handlers and native workflow decision handlers through 
 
 ## Embed a worker
 
-Use Go 1.23 or newer. Import the public `sdk` package from `github.com/thanhhaictld/workflow-core/sdk/go`. To use a local checkout from a separate application, add that module as a dependency and use a `replace` directive pointing to the checkout's `sdk/go` directory.
+Use Go 1.23 or newer. Import the public `sdk` package from `github.com/thanhhaictld/outpost-oss/sdk/go`. To use a local checkout from a separate application, add that module as a dependency and use a `replace` directive pointing to the checkout's `sdk/go` directory.
 
 ```go
 import (
     "context"
     "crypto/tls"
 
-    "github.com/thanhhaictld/workflow-core/sdk/go"
+    "github.com/thanhhaictld/outpost-oss/sdk/go"
 )
 
 func run(ctx context.Context, address, token string, tlsConfig *tls.Config) error {
@@ -49,7 +49,7 @@ import (
     "context"
     "errors"
 
-    "github.com/thanhhaictld/workflow-core/sdk/go"
+    "github.com/thanhhaictld/outpost-oss/sdk/go"
 )
 
 type AccountState struct {

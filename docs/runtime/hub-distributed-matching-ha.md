@@ -150,7 +150,7 @@ established improvements until measured.
 
 ## Second-pass measured A/B — capability-aware matching
 
-[Successful two-Gateway A/B run 42232321936](https://github.com/thanhhaictld/workflow-core/actions/runs/42232321936)
+[Successful two-Gateway A/B run 42232321936](https://github.com/thanhhaictld/outpost-oss/actions/runs/42232321936)
 tested the updated capability-aware matcher against PR #18 adaptive claims on
 the same two-Hub container topology, 600/600 successful workflows per mode.
 

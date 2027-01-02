@@ -56,6 +56,6 @@ An event or timer persists readiness; neither is a reserved direct continuation 
 
 PostgreSQL is authoritative; the in-memory candidate cache and notifications are advisory. Partition ownership and task leases have separate fencing epochs. An uncertain response never justifies a second unproven lease. Exact replay of durable mutations uses existing receipt/fencing rules; external business effects still need idempotency.
 
-[Latest verified runtime CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47668157066) (9/9 jobs passed), including the [corrected direct-SIGKILL suite](https://github.com/thanhhaictld/workflow-core/actions/runs/47667045451).
+[Latest verified runtime CI](https://github.com/thanhhaictld/outpost-oss/actions/runs/47668157066) (9/9 jobs passed), including the [corrected direct-SIGKILL suite](https://github.com/thanhhaictld/outpost-oss/actions/runs/47667045451).
 
 [Connectivity and security](connectivity.md) · [Failover](../operations/failover.md) · [Engineering archive](../reference/engineering-archive.md)

@@ -2,14 +2,14 @@
 
 The selected golden runtime is a **code-first .NET 10 orchestration engine with distributed dual-stream gRPC connectivity, partition-owned candidate matching, PostgreSQL fencing and atomic direct continuation**.
 
-!!! important "Run the golden branch"
-    The Pages site is published from `master`; the validated runtime and launcher live on `experiment/distributed-connectivity`. Check out that branch before running these commands. The documentation publication does not promote runtime code to master.
+!!! important "Development lab"
+    The source checkout contains the development launcher. For the versioned preview images, see the [preview Compose bundle](../../deploy/preview/README.md).
 
 ```bash
-git clone https://github.com/thanhhaictld/workflow-core.git
-cd workflow-core
+git clone https://github.com/thanhhaictld/outpost-oss.git
+cd outpost-oss
 git fetch origin
-git switch experiment/distributed-connectivity
+git switch master
 make obs-setup
 # Review local database/admin credentials in deploy/observability/.env.
 make ups-4
@@ -17,9 +17,9 @@ make ups-4
 
 [![Golden runtime architecture](../assets/architecture/golden-topology.svg)](../assets/architecture/golden-topology.svg)
 
-Two Hubs, four matching partitions, four or sixteen processors (8 workflow and 8 activity slots each), a shared writable PostgreSQL primary, full telemetry. Both launch sizes load the same [Canonical profile](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/deploy/observability/golden.mk); there are no required transport flags.
+Two Hubs, four matching partitions, four or sixteen processors (8 workflow and 8 activity slots each), a shared writable PostgreSQL primary, full telemetry. Both launch sizes load the same [Canonical profile](../../deploy/observability/golden.mk); there are no required transport flags.
 
-[Latest verified runtime CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47668157066) (9/9 jobs passed), including the [corrected direct-SIGKILL suite](https://github.com/thanhhaictld/workflow-core/actions/runs/47667045451).
+[Latest verified runtime CI](https://github.com/thanhhaictld/outpost-oss/actions/runs/47668157066) (9/9 jobs passed), including the [corrected direct-SIGKILL suite](https://github.com/thanhhaictld/outpost-oss/actions/runs/47667045451).
 
 ## Choose a starting point
 

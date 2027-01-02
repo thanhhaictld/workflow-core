@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thanhhaictld/workflow-core/sdk/go/internal/clients"
+	"github.com/thanhhaictld/outpost-oss/sdk/go/internal/clients"
 )
 
 func TestPartitionOffersReserveUntilCompletion(t *testing.T) {

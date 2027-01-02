@@ -1,6 +1,6 @@
 # Durability and lifecycle failover
 
-[Latest verified runtime CI](https://github.com/thanhhaictld/workflow-core/actions/runs/47668157066) (9/9 jobs passed), including the [corrected direct-SIGKILL suite](https://github.com/thanhhaictld/workflow-core/actions/runs/47667045451).
+[Latest verified runtime CI](https://github.com/thanhhaictld/outpost-oss/actions/runs/47668157066) (9/9 jobs passed), including the [corrected direct-SIGKILL suite](https://github.com/thanhhaictld/outpost-oss/actions/runs/47667045451).
 
 The matrix validates the 4- and 16-processor isolated runtime configurations, plus six destructive scenarios on independent 16-processor stacks. All tests exercise real containers, natural durable lease recovery and PostgreSQL audits.
 
@@ -42,7 +42,7 @@ make obs-clean
 unset WFC_HUB_DIRECT_TEST_FAULT_WINDOW OWNER_PROJECT
 ```
 
-Change window to `processor-after-ack` for a worker test, or stop mode to `crash` for true SIGKILL. Recreate the dedicated stack for each scenario. The remote-admission cases use [connectivity_admission_failover.py](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/deploy/observability/benchmark/connectivity_admission_failover.py) with a `wfc-connectivity-fault-*` project and `WFC_HUB_CONNECTIVITY_TEST_FAULT_WINDOW=remote-after-admit`. The [CI matrix](https://github.com/thanhhaictld/workflow-core/blob/experiment/distributed-connectivity/.github/workflows/distributed-connectivity-experiment.yml) is the authoritative reproduction recipe.
+Change window to `processor-after-ack` for a worker test, or stop mode to `crash` for true SIGKILL. Recreate the dedicated stack for each scenario. The remote-admission cases use [connectivity_admission_failover.py](../../../deploy/observability/benchmark/connectivity_admission_failover.py) with a `wfc-connectivity-fault-*` project and `WFC_HUB_CONNECTIVITY_TEST_FAULT_WINDOW=remote-after-admit`. The [CI matrix](../../../.github/workflows/distributed-connectivity-experiment.yml) is the authoritative reproduction recipe.
 
 ## Remaining production validation
 

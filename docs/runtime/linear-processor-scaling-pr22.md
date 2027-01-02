@@ -42,7 +42,7 @@ flowchart LR
 ```
 
 PR #22 has a confirmed successful 3-way CI run:
-[run 42308250417](https://github.com/thanhhaictld/workflow-core/actions/runs/42308250417).
+[run 42308250417](https://github.com/thanhhaictld/outpost-oss/actions/runs/42308250417).
 It completed 600 workflows per strategy and uses identical two-Hub,
 four-matching-shard resources. One event-gated sample reports these *workflow
 p95* observations:

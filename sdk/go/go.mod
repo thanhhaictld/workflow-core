@@ -1,4 +1,4 @@
-module github.com/thanhhaictld/workflow-core/sdk/go
+module github.com/thanhhaictld/outpost-oss/sdk/go
 
 go 1.23.0
 

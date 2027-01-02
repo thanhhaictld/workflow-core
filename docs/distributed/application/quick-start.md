@@ -3,15 +3,15 @@
 Choose the runtime before installing anything. The distributed lab uses .NET 10 code-first processors and a shared PostgreSQL database; the embedded engine uses an in-process host. They are not interchangeable.
 
 !!! important "Golden gRPC lab"
-    The validated golden launcher lives on `experiment/distributed-connectivity`, not the documentation publishing branch. Master/SSE has its own [affinity lab](../tutorials/processor-affinity.md).
+    The development launcher uses local builds. For the versioned preview images, see the [preview Compose bundle](../../../deploy/preview/README.md).
 
 Install Git, Docker with Compose v2, GNU Make, PowerShell 7, Python 3 and OpenSSL. Install the .NET 10 SDK for local processor development.
 
 ```bash
-git clone https://github.com/thanhhaictld/workflow-core.git
-cd workflow-core
+git clone https://github.com/thanhhaictld/outpost-oss.git
+cd outpost-oss
 git fetch origin
-git switch experiment/distributed-connectivity
+git switch master
 make obs-setup
 # Review lab credentials in deploy/observability/.env.
 make ups-4

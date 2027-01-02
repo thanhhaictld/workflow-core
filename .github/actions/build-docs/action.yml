@@ -17,7 +17,9 @@ runs:
       run: python scripts/render_architecture_png.py
     - name: Validate documentation navigation and links
       shell: bash
-      run: python scripts/check_docs_site.py
+      run: |
+        python scripts/check_docs_site.py
+        python scripts/test_docs_repo_links.py
     - name: Build MkDocs site
       shell: bash
       run: mkdocs build --clean
