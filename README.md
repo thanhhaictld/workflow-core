@@ -9,7 +9,7 @@ with .NET and Go SDKs for application workflows and workers.
 
 
 The preview ships Hub and Monitor Docker images and one .NET client package,
-`OutPost.Framework.Hub.Client` version `0.1.0-preview.1` on NuGet. The Go SDK module
+`OutPost.Framework.Hub.Client` (see [VERSION](VERSION)) on NuGet. The Go SDK module
 is `github.com/thanhhaictld/outpost-oss/sdk/go` (Go 1.23 or later).
 See the [preview Compose bundle](deploy/preview/README.md),
 [release notes and setup](docs/release-preview.md), and

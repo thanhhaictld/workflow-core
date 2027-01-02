@@ -13,6 +13,7 @@ export PG_PASSWORD='choosealphanumericpassword'
 export WFC_HUB_AUTH_TOKEN='choose-a-long-unique-admin-token'
 export WFC_HUB_WORKER_TOKEN='choose-a-long-unique-worker-token'
 export WFC_HUB_PEER_TOKEN='choose-a-long-unique-peer-token'
+export OUTPOST_VERSION="$(cat VERSION)"
 docker compose -f deploy/preview/compose.yaml up -d
 ```
 

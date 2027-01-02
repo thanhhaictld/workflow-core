@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <ClientVersion>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../VERSION').Trim())</ClientVersion>
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="OutPost.Framework.Hub.Client" Version="0.1.0-preview.1" />
+    <PackageReference Include="OutPost.Framework.Hub.Client" Version="$(ClientVersion)" />
   </ItemGroup>
 </Project>
