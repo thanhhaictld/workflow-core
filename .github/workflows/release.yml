@@ -51,6 +51,8 @@ jobs:
         run: |
           dotnet build WorkflowCore.slnx -c Release
           dotnet test tests/core/WorkflowCore.UnitTests/WorkflowCore.UnitTests.csproj -c Release
+          dotnet test tests/core/WorkflowCore.AI.Tests/WorkflowCore.AI.Tests.csproj -c Release
+          dotnet test tests/core/WorkflowCore.AI.AzureFoundry.Tests/WorkflowCore.AI.AzureFoundry.Tests.csproj -c Release
           (cd sdk/go && go test ./...)
           (cd samples/offboarding/go && go test ./...)
       - name: Test PostgreSQL runtime

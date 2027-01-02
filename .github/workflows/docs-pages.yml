@@ -6,6 +6,7 @@ on:
       - 'docs/**'
       - 'mkdocs.yml'
       - 'scripts/check_docs_site.py'
+      - 'scripts/check_distributed_only.py'
       - 'scripts/docs_repo_links.py'
       - 'scripts/test_docs_repo_links.py'
       - 'scripts/check_mermaid_output.py'

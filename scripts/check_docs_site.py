@@ -68,12 +68,59 @@ for path in sorted((DOCS / "distributed").rglob("*.md")):
     if path.relative_to(DOCS).as_posix() not in set(nav_paths(nav)):
         errors.append(f"Distributed guide missing from navigation: {path.relative_to(DOCS)}")
 
-# Inspect curated content only. The older upstream docs and engineering archive
-# remain untouched and have their own historical cross-link assumptions.
-for path in [DOCS / "index.md", *sorted((DOCS / "distributed").rglob("*.md"))]:
+# Inspect maintained public guidance and sample onboarding. The runtime archive
+# and migration records remain historical and have separate cross-link context.
+maintained_docs = [
+    ROOT / "README.md",
+    DOCS / "index.md",
+    ROOT / "samples" / "README.md",
+    *sorted((DOCS / "distributed").rglob("*.md")),
+]
+for sample_root in (
+    ROOT / "samples" / "onboarding",
+    ROOT / "samples" / "offboarding",
+    ROOT / "samples" / "multi-language",
+):
+    maintained_docs.extend(sorted(sample_root.rglob("*.md")))
+
+retired_link_targets = (
+    "src/core/providers/",
+    "src/core/WorkflowCore.Testing/",
+    "src/core/extensions/WorkflowCore.WebAPI/",
+    "src/runtime/WorkflowCore.Hub.Management/",
+    "src/runtime/WorkflowCore.Scaling.PostgreSQL/",
+    "samples/core/",
+    "samples/onboarding/dotnet/WorkflowCore.Scaling.Worker/",
+    "samples/onboarding/dotnet/WorkflowCore.Scaling.Samples/",
+)
+embedded_onboarding = (
+    ("IWorkflowHost", re.compile(r"\bIWorkflowHost\b")),
+    ("legacy AddWorkflow registration", re.compile(r"\bAddWorkflow\s*\(")),
+    ("WorkflowCore.Testing", re.compile(r"WorkflowCore\.Testing", re.I)),
+    ("WorkflowCore.Persistence", re.compile(r"WorkflowCore\.Persistence", re.I)),
+    ("WFC_PG", re.compile(r"\bWFC_PG\b", re.I)),
+    ("retired embedded samples", re.compile(r"WorkflowCore\.(?:Scaling\.(?:Worker|Samples)|Sample\d+)", re.I)),
+)
+
+onboarding_roots = (
+    ROOT / "samples" / "onboarding",
+    ROOT / "samples" / "offboarding",
+    ROOT / "samples" / "multi-language",
+)
+for path in maintained_docs:
     if not path.exists():
         continue
     text = path.read_text(encoding="utf-8")
+    normalized = text.replace("\\", "/").lower()
+    for retired in retired_link_targets:
+        if retired.lower() in normalized:
+            errors.append(f"{path.relative_to(ROOT)}: retired guide or sample reference {retired}")
+
+    if any(path.is_relative_to(root) for root in onboarding_roots):
+        for label, pattern in embedded_onboarding:
+            if pattern.search(text):
+                errors.append(f"{path.relative_to(ROOT)}: embedded onboarding reference {label}")
+
     inside_fence = False
     for lineno, line in enumerate(text.splitlines(), 1):
         stripped = line.strip()
@@ -82,7 +129,8 @@ for path in [DOCS / "index.md", *sorted((DOCS / "distributed").rglob("*.md"))]:
             continue
         if inside_fence:
             continue
-        for match in re.finditer(r"(?<!!)\[[^\]]+\]\(([^\s)]+)(?:\s+[^)]*)?\)", line):
+        link_line = re.sub(r"`+[^`]*`+", "", line)
+        for match in re.finditer(r"(?<!!)\[[^\]]+\]\(([^\s)]+)(?:\s+[^)]*)?\)", link_line):
             url = match.group(1)
             if url.startswith(("http://", "https://", "mailto:", "#", "data:", "/")):
                 continue

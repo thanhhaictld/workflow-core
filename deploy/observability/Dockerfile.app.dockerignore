@@ -24,8 +24,6 @@
 **/*.md
 **/.env
 **/.env.*
-samples/core/
 src/core/extensions/
-src/core/WorkflowCore.Testing/
 docs/runtime/
 deploy/observability/results/

@@ -8,11 +8,8 @@ The [distributed-only migration tracker](distributed-only-migration.md) records 
 
 | Document | Purpose |
 | --- | --- |
-| [Architecture](../distributed/architecture/index.md) | Hub, PostgreSQL and processor ownership |
+| [Current runtime](current-runtime.md) | Supported architecture, Hub ownership and execution modes |
 | [Native fluent runtime](hub-native-fluent-runtime.md) | .NET processor registration, supported Activity/Delay slice, snapshots and recovery |
-| [API and configuration](api-and-configuration.md) | Hub API, SDK and runtime settings |
-| [Scheduling](hub-remote-scheduler-implementation.md) | Hub-owned scheduler and remote processors |
-| [Execution history](execution-history.md) | Durable state transitions and recorded attempts |
 | [Operations](../distributed/operations/deployment.md) | Current Hub operating boundaries and signals |
 | [Security](../distributed/application/authorization.md) | Runtime trust boundaries and development limitations |
 | [Processor affinity](../distributed/architecture/processor-affinity.md) | Transport-qualified distributed placement behavior |
@@ -28,5 +25,7 @@ The following reports and design notes are kept as engineering history. They can
 - [Historical embedded scheduler proposal](hub-embedded-scheduler-final-plan.md)
 - [Throughput investigations](throughput-investigation-report.md), [workflow latency comparison](workflow-p95-claim-completion-ab.md) and [offboarding benchmark](offboarding-unconstrained-benchmark.md)
 - [Cadence-inspired design and evidence](cadence-inspired-scaling-design.md) and [evidence index](cadence-inspired-evidence/README.md)
+
+Other files in this directory that describe embedded hosting, direct PostgreSQL workers, local APIs, provider projects, or earlier API and migration procedures are archival records. Links in those records may lead to code that has since been retired.
 
 The direct PostgreSQL worker architecture and its code are retired. Its old design notes are not a supported runtime or a way to access Hub-managed state. The migration preserves existing migrations and database data; it does not convert legacy workflow instances.
