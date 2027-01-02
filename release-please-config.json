@@ -1,0 +1,17 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "e34ace2ab0ff9fea370c181cab18de8a06aef3fe",
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "version-file": "VERSION",
+      "versioning": "prerelease",
+      "prerelease": true,
+      "prerelease-type": "preview",
+      "include-component-in-tag": false,
+      "extra-files": [
+        {"type": "generic", "path": "samples/offboarding/go/go.mod"}
+      ]
+    }
+  }
+}

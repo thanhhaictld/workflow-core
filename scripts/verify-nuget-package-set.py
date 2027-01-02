@@ -9,7 +9,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 EXPECTED_IDS = {"OutPost.Framework.Hub.Client"}
-EXPECTED_VERSION = "0.1.0-preview.1"
+EXPECTED_VERSION = (Path(__file__).resolve().parents[1] / "VERSION").read_text().strip()
 
 
 def package_id(package_path: Path) -> str:

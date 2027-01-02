@@ -23,7 +23,7 @@ services:
       - ../../migrations:/migrations:ro
     command: ["-path=/migrations", "-database=postgres://outpost:${PG_PASSWORD}@postgres:5432/outpost?sslmode=disable", "up"]
   hub:
-    image: ghcr.io/thanhhaictld/outpost-framework-hub:0.1.0-preview.1
+    image: ghcr.io/thanhhaictld/outpost-framework-hub:${OUTPOST_VERSION:?Set OUTPOST_VERSION from VERSION}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -55,7 +55,7 @@ services:
       - 127.0.0.1:${HUB_PORT:-5100}:5100
       - 127.0.0.1:${WORKER_PORT:-5102}:5102
   monitor:
-    image: ghcr.io/thanhhaictld/outpost-framework-monitor:0.1.0-preview.1
+    image: ghcr.io/thanhhaictld/outpost-framework-monitor:${OUTPOST_VERSION:?Set OUTPOST_VERSION from VERSION}
     depends_on:
       - hub
     environment:

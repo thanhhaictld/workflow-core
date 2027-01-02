@@ -1,6 +1,7 @@
 # Keep the generic .NET build recipe's source and MSBuild configuration.
 *
 !global.json
+!VERSION
 !src/
 !src/**
 !src/runtime/

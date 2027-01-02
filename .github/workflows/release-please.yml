@@ -1,0 +1,19 @@
+name: Release Please
+on:
+  push:
+    branches: [master]
+    paths-ignore: [VERSION, .release-please-manifest.json, CHANGELOG.md, samples/offboarding/go/go.mod]
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+concurrency: release-please
+jobs:
+  propose:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
+        with:
+          skip-github-release: true
