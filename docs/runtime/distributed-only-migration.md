@@ -1,0 +1,107 @@
+# Distributed-only runtime migration
+
+OutPost.Framework will support one execution architecture. Applications submit work to the Hub. The Hub persists state in PostgreSQL, matches work to processors, commits leases and schedules wakeups. Remote processors evaluate workflows and execute activities. Monitor reads Hub APIs. The .NET processor keeps the fluent builder and executor.
+
+This page tracks implementation. The baseline is `origin/master` at `0571111d`. Check the evidence below before treating any removal as shipped.
+
+## Progress
+
+| Phase | Result required | Status | Evidence or commit |
+| --- | --- | --- | --- |
+| 0 | Inventory, baseline and tracking | In progress | Source review and documentation checks below |
+| 1 | Distributed-only README and documentation | Pending | — |
+| 2 | Processor engine independent of embedded hosting | Pending | — |
+| 3 | Hub-only Monitor and development stack | Pending | — |
+| 4 | Legacy runtime, providers and host code deleted | Pending | — |
+| 5 | Solution, packaging, tests and CI aligned | Pending | — |
+| 6 | Distributed behavior verified | Pending | — |
+| 7 | Final audit and migration notes | Pending | — |
+
+Update the table and checkboxes as work lands. Record each phase's commit in the next update, commands, outcomes, test counts and remaining blockers. Mark unverified work explicitly. Keep credentials, raw environment dumps and generated artifacts out of this page.
+
+## 0. Inventory and baseline
+
+- [x] Trace the server, SDK, Monitor and test project dependencies on the starting revision.
+- [x] Verify the initial documentation navigation and repository link checks.
+- [ ] Record the pre-change solution build, test baseline and available prerequisites. Distinguish pre-existing failures from regressions.
+
+| Baseline dependency | Required change |
+| --- | --- |
+| Hub Server → Gateway, Telemetry, Scheduling → Hub → Npgsql | Keep the Hub store, scheduler and protocol intact. |
+| .NET RemoteExecution → WorkflowCore | Keep engine semantics. Replace the embedded service registration. |
+| Monitor API → Hub.Management, Scaling.PostgreSQL, Scaling.Samples | Remove the local execution and database paths. Preserve Hub-backed views. |
+| Scaling.PostgreSQL → Core PostgreSQL and Entity Framework providers | Remove the direct worker path and its consumers before deleting both providers. |
+| Runtime tests → Scaling.PostgreSQL and Hub projects | Remove direct-worker tests and the old project reference. Preserve Hub integration coverage. |
+| DSL, AI, Azure Foundry, Users, WebAPI and test helpers | Keep independent loaders, steps, builders and tests. Remove embedded integrations. |
+
+## 1. Documentation
+
+- [ ] Lead the README and site with Hub ownership, submission, matching, lease, execution, timer, result and recovery flows. Preserve releases, preview instructions, SDK availability, distributed samples, credits and MIT attribution.
+- [ ] Use the existing MkDocs section structure. Remove embedded tutorials, provider lists, old samples, obsolete WIP and orphaned assets from the tree and search. Git history retains them. Rewrite references from maintained pages. Keep distributed reports and evidence in place, clearly labeled as historical in the runtime index. Link this tracker there.
+- [ ] Align current launch instructions with master and the gRPC development profile. Qualify SSE and affinity claims by tested transport. Keep the source lab distinct from preview images. Remove obsolete branch instructions and repair the missing batch SSE plan link.
+- [ ] Verify native syntax against registration code and tests. Remove obsolete resource and strict FIFO settings. Explain that standalone DSL availability does not imply automatic Hub loading or identical SDK capabilities.
+
+Use the onboarding timer v4 sample in the Provisioner for the delay example. The default policy lab registers different definitions. Show processor → Hub → PostgreSQL for every snapshot commit. A workflow delay persists a wake deadline and releases the slot. The Hub scheduler wakes a due workflow. Separately, a native dispatch can carry `NotBefore`, which sets task `due_at` for discovery and admission. Eligibility does not guarantee immediate execution. Avoid inventing a fluent dispatch option.
+
+## 2. Isolate the processor engine
+
+- [ ] In `HubWorkflowRegistration.cs`, replace `AddWorkflow` followed by consumer removal with engine-only registration through the existing `AddHubWorkflowRuntime` entry point. Preserve registration-only behavior, concurrency options and error intervals.
+- [ ] Keep the registry, builders, primitives, pointer factory, step and workflow executors, scopes, clock, middleware, cancellation, result processing, error policies and native lifecycle reporting. Strip legacy factories from engine options.
+- [ ] Remove the host lookup and `Host.ReportStepError` dependency from `WorkflowExecutor`. Preserve exception logging, execution errors, policy handling and native history. Detach `ILifeCycleEventPublisher` from background consumption and adapt the native publisher.
+- [ ] Test dependency resolution, workflow registration, routed activities, throwing steps, retry, suspend, compensation, cancellation and event handling without an embedded host or provider. Preserve snapshot discriminators, assembly identities and protocol contracts.
+
+## 3. Hub-only Monitor and development tooling
+
+- [ ] Promote the existing monitor-only startup path to the sole path. Retain routing, SPA, workflow feed, Hub workflow detail, definitions, affinity, overview, operations and real backend error states. Preserve UI topology behavior. Remove legacy EF startup, registrations, catalog reconciliation, local API routes and dependency references.
+- [ ] Keep Hub Server separate. Configure Monitor with `WORKFLOW_HUB_URL` and `WORKFLOW_HUB_TOKEN`. Confirm that Monitor and processors run without database credentials. Replace database readiness checks with appropriate service checks and test failure behavior.
+- [ ] Retire direct worker and EF commands in `scripts/dev.ps1`. Keep useful Hub, provisioner, Monitor, UI and SQL migration workflows. Correct Compose, Docker, Make, smoke scripts and CI in the same change. Check both preview and observability deployments.
+- [ ] In distributed-runtime CI, start the Hub before checking Monitor and register sample definitions before asserting on Hub data. Replace the local overview and definition archive checks. Keep crash recovery coverage.
+
+## 4. Delete retired code
+
+- [ ] Remove Scaling.Worker, legacy Scaling.Samples, obsolete Hub.Management and Scaling.PostgreSQL including DistributedWorkPump after moving or removing consumers. Preserve Hub native, remote and existing Hub-managed execution modes.
+- [ ] Physically delete all of `src/core/providers/`, including storage, lock, queue and cloud projects. Delete embedded host, controllers, consumers, pollers, synchronous host runner, default memory providers, host-only interfaces, factories, samples and tests. Remove obsolete infrastructure without compatibility stubs.
+- [ ] Keep the standalone DSL loader and host-independent AI, Azure Foundry and Users functionality. Remove Users host extensions, embedded WebAPI controllers and host-dependent testing helpers. Adapt retained AI and core tests that currently depend on WorkflowCore.Testing or shared fixtures. Preserve meaningful coverage.
+- [ ] Keep distributed onboarding, offboarding, mixed-language samples and both SDKs. Preserve the database migration baseline and all existing data. No table drops, schema resets or automatic conversion of old instances.
+
+## 5. Build, test and release integration
+
+- [ ] Update project references, solution, test assets, package dependencies, build contexts, CI matrices, release validation, contributor instructions and AGENTS.md. Group related edits with deletions so each checkpoint builds.
+- [ ] Keep the existing runtime test project and its Hub tests even though its name contains Scaling.PostgreSQL. Separate the direct-worker tests in `DistributedRuntimeTests.cs`. Audit CI filters and Docker test runners.
+- [ ] Add an automated check for retired dependency references in active code and project files. Extend documentation checks to reject links to removed guides and embedded setup in maintained onboarding. Exclude historical records and migration notes.
+
+## 6. Verification
+
+Run from the repository root unless indicated. Use an isolated PostgreSQL database provisioned with the current ordered migrations. Never reset an existing database. Record whether `WFC_TEST_PG` was actually configured. Some tests return early without it.
+
+| Check | Command or scenario | Outcome |
+| --- | --- | --- |
+| Release build | `dotnet build WorkflowCore.slnx -c Release` | Pending |
+| Engine and extensions | `dotnet test tests/core/WorkflowCore.UnitTests -c Release` and retained DSL and extension suites | Pending |
+| PostgreSQL | `dotnet test tests/runtime/WorkflowCore.Scaling.PostgreSQL.Tests -c Release` | Pending |
+| Developer tools | `pwsh -NoProfile -File ./scripts/dev.ps1 help` and retained startup smoke checks | Pending |
+| Monitor | In monitor run `corepack pnpm run check-types`, `corepack pnpm run test:topology` and `corepack pnpm run build` | Pending |
+| Go | In sdk/go run `go test ./...` | Pending |
+| Documentation | Follow .github/actions/build-docs/action.yml including PNG rendering, link checks, MkDocs and diagram verification | Pending |
+| Distributed lab | Isolated four-processor deployment and `make obs-test-light OBS_PROCESSOR_COUNT=4` | Pending |
+
+- [ ] Verify submission, capability and version matching, independent slot limits, committed assignments, snapshot fencing, inbox results and direct continuation with normal matching fallback.
+- [ ] Verify a due timer across restart, concurrent scanners, deferred activity eligibility, event-before-subscription, retry, cancellation and preservation of compatible snapshots.
+- [ ] Verify lease expiry, worker crash, stale completion rejection and Hub ownership recovery. Business side effects remain at least once and require idempotency.
+- [ ] Exercise Monitor against live Hub data, missing data and unavailable backends. Confirm removed routes do not silently serve fabricated results.
+
+## 7. Breaking changes and final audit
+
+| Retired surface | Migration |
+| --- | --- |
+| Embedded host start, persistence and provider configuration | Register workflow and activity code in processors. Submit, publish events and manage status through Hub clients. |
+| Direct database workers and local EF bootstrap | Use Hub Server, ordered SQL provisioning and remote processors. Keep legacy data intact and plan any historical migration separately. |
+| Monitor local workflow, event, management, definition archive and database monitor routes | Use Hub APIs and Hub-backed Monitor views. Record removed routes without claiming one-to-one replacements. |
+| Legacy worker switches and developer commands | List final removals and tested replacement commands before closing. |
+
+- [ ] Audit tracked source, documentation, packages and automation for stale dependencies. Confirm that archived documents and original attribution remain accessible.
+- [ ] Record final project inventory, exact breaking changes, validation evidence and unresolved limitations. Check the branch diff against the baseline. Leave versioning, changelog, tags and publication to the release workflows.
+
+## Evidence log
+
+- Baseline `0571111d` — `python -B scripts/check_docs_site.py` passed and `python -B scripts/test_docs_repo_links.py` passed one test. These checks did not detect the mixed architecture guidance.
