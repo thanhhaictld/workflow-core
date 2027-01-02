@@ -4,10 +4,16 @@ The first preview is `0.1.0-preview.1`. After the release commit lands on
 `master`, create `v0.1.0-preview.1` and `sdk/go/v0.1.0-preview.1` on that
 same commit. Do not create or push these tags before the release is approved.
 
+Pushing the `sdk/go/v0.1.0-preview.1` tag releases the Go module. The manual
+workflow verifies both tags and tests the Go SDK before publishing the Hub and
+Monitor images and the .NET REST client. Remote execution, the engine, Hub and
+gRPC projects remain source dependencies for development.
+
 At merge time rename the GitHub repository to `thanhhaictld/outpost-oss`,
 configure Pages to use GitHub Actions, and create a protected `release`
 environment with required reviewers and a master-only deployment rule. Configure
-NuGet Trusted Publishing for the five package IDs and this repository/workflow,
+NuGet Trusted Publishing for `OutPost.Framework.Hub.Client` and the
+`release.yml` workflow in this repository,
 including the `NUGET_USER` environment secret. Configure GHCR package access and
 public visibility for `outpost-framework-hub` and `outpost-framework-monitor`.
 Run the manual release workflow on the tagged master commit after those settings
@@ -25,8 +31,8 @@ all existing package hashes. If any differ, stop and prepare a new version
 rather than moving tags or replacing a published package. Check
 that both architectures exist and each registry digest matches the record.
 
-From a clean consumer, restore `OutPost.Framework.RemoteExecution` at
-`0.1.0-preview.1` and verify its transitive OutPost dependencies. From another
+From a clean consumer, restore `OutPost.Framework.Hub.Client` at
+`0.1.0-preview.1` and verify it builds without any other OutPost packages. From another
 clean directory run `go get github.com/thanhhaictld/outpost-oss/sdk/go@v0.1.0-preview.1`
 and build with Go 1.23 or later. Pull each image by recorded digest on both
 Linux architectures, verify source labels, start the release Compose bundle,

@@ -5,9 +5,4 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
-  <ItemGroup>
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <ProjectReference Include="..\..\..\..\src\runtime\WorkflowCore.Hub\WorkflowCore.Hub.csproj" />
-  </ItemGroup>
 </Project>
-

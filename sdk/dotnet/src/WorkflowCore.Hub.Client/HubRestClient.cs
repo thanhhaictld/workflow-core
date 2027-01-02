@@ -1,3 +1,4 @@
+using WorkflowCore.Hub.Client.Contracts;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -33,13 +34,13 @@ public sealed class HubRestClient : IDisposable
         Http.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);
     }
 
-    public Task<JsonElement> StartWorkflowAsync(WorkflowCore.Hub.HubWorkflowStartRequest request, CancellationToken ct = default) =>
+    public Task<JsonElement> StartWorkflowAsync(HubWorkflowStartRequest request, CancellationToken ct = default) =>
         PostAsync<JsonElement>("api/hub/workflows", request, ct);
 
-    public Task PublishEventAsync(string hub, WorkflowCore.Hub.HubNativeEvent request, CancellationToken ct = default) =>
+    public Task PublishEventAsync(string hub, HubNativeEvent request, CancellationToken ct = default) =>
         RegisterAsync($"api/hub/hubs/{Uri.EscapeDataString(hub)}/events", request, ct);
 
-    public Task ChangeStatusAsync(Guid id, WorkflowCore.Hub.HubNativeStatusChange request, CancellationToken ct = default) =>
+    public Task ChangeStatusAsync(Guid id, HubNativeStatusChange request, CancellationToken ct = default) =>
         RegisterAsync($"api/hub/workflows/{id}/status", request, ct);
 
     public async Task<T> GetAsync<T>(string path,CancellationToken ct)

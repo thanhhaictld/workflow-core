@@ -8,11 +8,7 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
 
-EXPECTED_IDS = {
-    "OutPost.Framework", "OutPost.Framework.Hub.Client",
-    "OutPost.Framework.RemoteExecution", "OutPost.Framework.Hub",
-    "OutPost.Framework.Hub.Grpc",
-}
+EXPECTED_IDS = {"OutPost.Framework.Hub.Client"}
 EXPECTED_VERSION = "0.1.0-preview.1"
 
 
@@ -20,6 +16,9 @@ def package_id(package_path: Path) -> str:
     with zipfile.ZipFile(package_path) as package:
         nuspec = next(name for name in package.namelist() if name.lower().endswith(".nuspec"))
         root = ElementTree.fromstring(package.read(nuspec))
+        assemblies = [name for name in package.namelist() if name.lower().endswith(".dll")]
+        if assemblies != ["lib/net10.0/WorkflowCore.Hub.Client.dll"]:
+            raise ValueError(f"Unexpected client package assemblies: {assemblies}")
         if "LICENSE.md" not in package.namelist():
             raise ValueError(f"Package {package_path.name} lacks the MIT notice")
     element = root.find(".//{*}metadata/{*}id")
@@ -29,11 +28,9 @@ def package_id(package_path: Path) -> str:
     if version is None or version.text != EXPECTED_VERSION:
         raise ValueError(f"Unexpected version in {package_path.name}")
     for dependency in root.findall(".//{*}dependencies//{*}dependency"):
-        dep_id, dep_version = dependency.get("id", ""), dependency.get("version", "")
-        if dep_id.startswith("WorkflowCore"):
-            raise ValueError(f"Legacy package dependency {dep_id} in {package_path.name}")
-        if dep_id.startswith("OutPost.Framework") and (dep_id not in EXPECTED_IDS or dep_version != EXPECTED_VERSION):
-            raise ValueError(f"Invalid package dependency {dep_id} {dep_version}")
+        dep_id = dependency.get("id", "").lower()
+        if dep_id.startswith(("workflowcore", "outpost.framework")):
+            raise ValueError(f"Internal package dependency {dep_id} in {package_path.name}")
     return element.text
 
 

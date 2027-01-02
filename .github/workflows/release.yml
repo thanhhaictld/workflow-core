@@ -59,24 +59,20 @@ jobs:
           corepack pnpm run check-types
           corepack pnpm run test:topology
           corepack pnpm run build
-      - name: Pack exact release set
+      - name: Pack the .NET Hub client
         run: |
-          mkdir -p nupkgs
-          for project in src/core/WorkflowCore/WorkflowCore.csproj src/runtime/WorkflowCore.Hub/WorkflowCore.Hub.csproj src/protocol/dotnet/WorkflowCore.Hub.Grpc/WorkflowCore.Hub.Grpc.csproj sdk/dotnet/src/WorkflowCore.Hub.Client/WorkflowCore.Hub.Client.csproj sdk/dotnet/src/WorkflowCore.RemoteExecution/WorkflowCore.RemoteExecution.csproj; do
-            dotnet pack "$project" -c Release -o nupkgs
-          done
+          dotnet pack sdk/dotnet/src/WorkflowCore.Hub.Client/WorkflowCore.Hub.Client.csproj -c Release -o nupkgs
           python scripts/verify-nuget-package-set.py nupkgs
       - name: Test fresh local package consumer
         env:
           NUGET_PACKAGES: ${{ runner.temp }}/outpost-packages
         run: |
-          printf '<configuration><packageSources><clear/><add key="local" value="%s/nupkgs"/><add key="nuget" value="https://api.nuget.org/v3/index.json"/></packageSources></configuration>\n' "$PWD" > "$RUNNER_TEMP/outpost-nuget.config"
-          dotnet restore tests/release-consumer/ReleaseConsumer.csproj --configfile "$RUNNER_TEMP/outpost-nuget.config"
+          dotnet restore tests/release-consumer/ReleaseConsumer.csproj --source "$PWD/nupkgs"
           dotnet build tests/release-consumer/ReleaseConsumer.csproj -c Release --no-restore
       - uses: actions/upload-artifact@v4
         with:
-          name: nuget-preview
-          path: nupkgs/*.nupkg
+          name: hub-client-nuget
+          path: nupkgs/OutPost.Framework.Hub.Client.0.1.0-preview.1.nupkg
           if-no-files-found: error
   publish:
     needs: validate
@@ -92,7 +88,7 @@ jobs:
         run: test "$(git ls-remote origin refs/heads/master | cut -f1)" = "$GITHUB_SHA"
       - uses: actions/download-artifact@v4
         with:
-          name: nuget-preview
+          name: hub-client-nuget
           path: nupkgs
       - run: python scripts/verify-nuget-package-set.py nupkgs
       - uses: docker/setup-qemu-action@v3
@@ -144,5 +140,5 @@ jobs:
         id: login
         with:
           user: ${{ secrets.NUGET_USER }}
-      - name: Publish packages
-        run: dotnet nuget push 'nupkgs/*.nupkg' --api-key '${{ steps.login.outputs.NUGET_API_KEY }}' --source https://api.nuget.org/v3/index.json
+      - name: Publish the .NET Hub client
+        run: dotnet nuget push 'nupkgs/OutPost.Framework.Hub.Client.0.1.0-preview.1.nupkg' --api-key '${{ steps.login.outputs.NUGET_API_KEY }}' --source https://api.nuget.org/v3/index.json

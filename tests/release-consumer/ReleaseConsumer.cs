@@ -1,8 +1,10 @@
-using WorkflowCore.Interface;
-using WorkflowCore.Hub;
+using System.Text.Json;
+using System.Threading.Tasks;
+using WorkflowCore.Hub.Client;
+using WorkflowCore.Hub.Client.Contracts;
 
-public class ReleaseConsumer
+public static class ReleaseConsumer
 {
-    public IWorkflowHost? Host { get; set; }
-    public HubTaskStore? Store { get; set; }
+    public static Task<JsonElement> StartAsync(HubRestClient client, JsonElement input) =>
+        client.StartWorkflowAsync(new HubWorkflowStartRequest("example", "order", 1, input));
 }

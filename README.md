@@ -8,14 +8,13 @@ runtime durably coordinates scheduling and execution across remote processors,
 with .NET and Go SDKs for application workflows and workers.
 
 
-Preview packages are `OutPost.Framework`, `OutPost.Framework.Hub.Client`,
-`OutPost.Framework.RemoteExecution`, `OutPost.Framework.Hub`, and
-`OutPost.Framework.Hub.Grpc` at version `0.1.0-preview.1`. The Go SDK module
+The preview ships Hub and Monitor Docker images and one .NET client package,
+`OutPost.Framework.Hub.Client` version `0.1.0-preview.1` on NuGet. The Go SDK module
 is `github.com/thanhhaictld/outpost-oss/sdk/go` (Go 1.23 or later).
 See the [preview Compose bundle](deploy/preview/README.md),
 [release notes and setup](docs/release-preview.md), and
 [documentation site](https://thanhhaictld.github.io/outpost-oss/).
-The first preview publishes only the five packages listed above; the older provider and DSL examples below are source examples and are not separate packages in this release. Existing CLR namespaces and persisted identities retain their Workflow Core names.
+Use the source tree for .NET remote execution, the engine, providers and DSL examples. Existing CLR namespaces and persisted identities retain their Workflow Core names.
 The project retains the upstream Workflow Core MIT attribution in [LICENSE.md](LICENSE.md).
 
 ### Announcements
