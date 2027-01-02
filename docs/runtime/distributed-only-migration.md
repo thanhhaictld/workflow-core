@@ -15,7 +15,7 @@ This page tracks implementation. The baseline is `origin/master` at `0571111d`. 
 | 4 | Legacy runtime, providers and host code deleted | Complete | `8ba018e1` |
 | 5 | Solution, packaging, tests and CI aligned | Complete | `3c5575db` |
 | 6 | Distributed behavior verified | Complete | `4e05ec97` test stabilization; results below |
-| 7 | Final audit and migration notes | In progress | Public migration guide and final audit |
+| 7 | Final audit and migration notes | Complete | `61072cf1`; final audit below |
 
 Update the table and checkboxes as work lands. Record each phase's commit in the next update, commands, outcomes, test counts and remaining blockers. Mark unverified work explicitly. Keep credentials, raw environment dumps and generated artifacts out of this page.
 
@@ -150,8 +150,16 @@ Run from the repository root unless indicated. Use an isolated PostgreSQL databa
 | Monitor local workflow, event, management, definition archive and database monitor routes | Use Hub APIs and Hub-backed Monitor views. Record removed routes without claiming one-to-one replacements. |
 | Legacy worker switches and developer commands | List final removals and tested replacement commands before closing. |
 
-- [ ] Audit tracked source, documentation, packages and automation for stale dependencies. Confirm that archived documents and original attribution remain accessible.
-- [ ] Record final project inventory, exact breaking changes, validation evidence and unresolved limitations. Check the branch diff against the baseline. Leave versioning, changelog, tags and publication to the release workflows.
+- [x] Audit tracked source, documentation, packages and automation for stale dependencies. Confirm that archived documents and original attribution remain accessible. The distributed-only guard passed; historical runtime records remain explicitly marked archival; `LICENSE.md` remains tracked.
+- [x] Record final project inventory, exact breaking changes, validation evidence and unresolved limitations. Check the branch diff against the baseline. Leave versioning, changelog, tags and publication to the release workflows.
+
+| Final audit | Outcome |
+| --- | --- |
+| Active .NET solution | 24 projects remain across Hub runtime/server/gateway/scheduling/telemetry, processor SDKs and client, protocol, core engine/DSL/extensions, Monitor, distributed samples and retained tests. `dotnet sln WorkflowCore.slnx list` passed. |
+| Retired trees | Confirmed absent: `src/core/providers`, direct PostgreSQL worker runtime, obsolete Hub Management, embedded Testing and WebAPI, old core samples, Scaling Worker and Scaling Samples. |
+| Stale-reference guard | `python -B scripts/check_distributed_only.py` passed across active code, projects, CI, deployment and development inputs. Maintained docs and navigation checks also passed; archived runtime notes remain accessible and labeled archival. |
+| Attribution and release metadata | `LICENSE.md` remains tracked. No `VERSION` or `CHANGELOG.md` changes; no release or tag changes were made. |
+| Remaining local verification gaps | Static diagram PNG rendering needs Cairo (`libcairo-2.dll`); .NET 6 runtime is unavailable; GitHub-hosted CI was not run locally. The current full solution build passed with 22 warnings. |
 
 ## Evidence log
 
@@ -163,3 +171,4 @@ Run from the repository root unless indicated. Use an isolated PostgreSQL databa
 - Phase 4 `8ba018e1` — removed the legacy direct-worker runtime and consumers, the entire core provider tree, embedded host and APIs, local samples, host-dependent test helpers and provider suites. Kept the engine, DSL and host-independent extensions, Hub runtime and test project, remote SDKs, distributed samples and migrations. Core build, 50 core unit tests, 6 AI tests, 21 Hub-native tests and the full solution build passed. No PostgreSQL was configured or exercised in these checks.
 - Phase 5 `3c5575db` — aligned AGENTS.md, the .NET suite matrix, release validation and Docker build context; added an active-code/project-reference guard and extended maintained documentation/onboarding link checks. The guard, documentation checks, MkDocs build, YAML parsing and Azure Foundry tests passed locally. GitHub-hosted CI was not run from this worktree.
 - Phase 6 `4e05ec97` — serialized the environment-sensitive runtime integration suite after an initial parallel run exposed `WFC_HUB_*` cross-test interference. The full suite then passed twice, 329/329, with real coverage on two isolated PostgreSQL 17 databases provisioned from the current migration. Full solution build, supported .NET suites, Go SDK and sample, Monitor checks, native restart smoke, live Hub-backed Monitor smoke, and an isolated four-processor 100-workflow durable audit passed. Cairo PNG rendering and GitHub-hosted workflow execution remain unavailable locally.
+- Phase 7 `61072cf1` — added the maintained [distributed migration guide](../distributed/migration.md), linked it from the README, and added it to MkDocs navigation. The guide documents processor registration, Hub-owned PostgreSQL, Hub-backed Monitor changes, retired development commands, preserved contracts and migration limits. Final project inventory, stale-reference checks, attribution, release metadata, and diff against `8a7daf7a` were audited. No version, changelog, release, or tag changes were made.
