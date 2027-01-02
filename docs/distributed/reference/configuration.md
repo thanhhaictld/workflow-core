@@ -68,9 +68,9 @@ The trusted-owner list in golden.mk is retained for owner-directed controls. The
 | `WFC_HUB_WORKER_TOKEN`, `WFC_HUB_PEER_TOKEN` | distinct lab credentials |
 | `WFC_PG` | Hub only; never processor |
 
-## Processor affinity (master / SSE only)
+## Processor affinity (tested SSE worker path)
 
-These settings belong to the master implementation, not the golden launch profile above. Apply migrations 041–043 and upgrade all admitting Hubs before enabling submissions. See the [processor affinity guide](../architecture/processor-affinity.md) for credential configuration, API examples and mixed-version limits.
+These settings apply to the tested SSE affinity path, not the golden gRPC launch profile above. Apply migrations 041–043 and upgrade all admitting Hubs before enabling submissions. See the [processor affinity guide](../architecture/processor-affinity.md) for credential configuration, API examples and mixed-version limits.
 
 | Setting | Scope / default |
 | --- | --- |

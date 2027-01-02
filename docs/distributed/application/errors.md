@@ -1,10 +1,10 @@
 # Error handling and compensation
 
-Decide whether the failure is transient, permanent, or an incomplete business transaction. The native runtime delivers activity failures back to the workflow executor; workflow error policies determine the next business action.
+The current remote processor slice supports sequential Activity/Delay workflows and the `OnError` retry policy shown by the onboarding sample. Hub lease recovery and transport retries protect durable execution state; they do not guarantee exactly-once external effects.
 
-- Retry a transient failure with an explicit interval and an application-defined limit where needed.
-- Suspend when an operator decision is required, or terminate when no further work should run.
-- Compensate previously completed business steps using a saga when rollback is not atomic across services.
-- Treat cancellation and lease loss separately from business errors. Cancellation cannot undo an external effect that already occurred.
+- Use bounded retry intervals for transient activity failures.
+- Make activity handlers idempotent or reconcile downstream effects after a processor crash.
+- Treat lease loss and cancellation separately from a business failure. Cancellation cannot undo an external effect that already happened.
+- Do not assume branch-based failure routing, saga compensation, or other Workflow Core constructs work in Hub processors. Those constructs remain documented for the standalone DSL/engine, not this remote execution slice.
 
-Use the [error policy reference](../../error-handling.md) and [saga transactions](../../sagas.md) for syntax. Compensation itself can fail or repeat: make compensating actions idempotent and record their outcomes. Use the [native authoring contract](../../runtime/hub-native-fluent-runtime.md) for the adapter boundary and [failover](../operations/failover.md) for transport failures.
+See [retries and backoff](reliability.md), the [standalone error policy reference](../../error-handling.md), and the [native runtime contract](../../runtime/hub-native-fluent-runtime.md). Compensation is not an implemented Hub processor capability.

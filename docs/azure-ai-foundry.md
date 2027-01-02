@@ -1,5 +1,8 @@
 # Azure AI Foundry Extension
 
+!!! warning "Standalone extension"
+    This package remains a host-independent Workflow Core integration. Its AI, agent-loop and human-review examples describe the standalone builder surface; they are not automatically loaded by the Hub. Remote processors currently support a sequential Activity/Delay slice, so use an AI operation as processor activity code unless the specific workflow step is covered by Hub compatibility tests.
+
 The Azure AI Foundry extension enables building AI-powered, agentic workflows with WorkflowCore. It provides workflow steps for LLM invocation, automatic tool execution, embeddings, vector search, and human-in-the-loop review patterns.
 
 ## Installation
@@ -26,8 +29,6 @@ This extension adds six new workflow step types:
 ### Basic Setup
 
 ```csharp
-services.AddWorkflow();
-
 services.AddAzureFoundry(options =>
 {
     options.Endpoint = "https://myresource.services.ai.azure.com";

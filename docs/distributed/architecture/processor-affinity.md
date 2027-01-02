@@ -4,8 +4,8 @@ Processor affinity controls **where an activity may execute**, independently of 
 
 Try both policies and inspect the resulting leases in the [processor affinity lab](../tutorials/processor-affinity.md).
 
-!!! important "Runtime compatibility"
-    This feature is implemented on `master` (P0–P6), using the multiplexed SSE runtime. The separate [golden gRPC/direct-continuation branch](../index.md) does not yet contain these affinity contracts. Do not assume its transport or direct-lease path enforces affinity. Use the master implementation for the examples and qualification below.
+!!! important "Transport qualification"
+    The affinity examples and failover qualification below apply to the multiplexed SSE worker path. The default golden development profile uses gRPC; do not infer that its assignment and direct-continuation path enforces the same affinity contract unless transport-specific tests establish it.
 
 ## Choose a placement policy
 

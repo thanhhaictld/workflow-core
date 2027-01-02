@@ -1,47 +1,26 @@
 # Error handling
 
-Each step can be configured with it's own error handling behavior, it can be retried at a later time, suspend the workflow or terminate the workflow.
+!!! warning "Standalone DSL reference"
+    The full policy set below describes the standalone Workflow Core builder and JSON/YAML DSL. The remote Hub processor currently supports a sequential Activity/Delay slice and the sequential retry policy; it does not support saga compensation or arbitrary workflow branches.
 
-### Fluent API
+In the standalone builder, a step can select retry, suspend, terminate or compensation behavior. For the current remote slice, use a bounded retry interval for sequential activity failures:
 
-```C#
-public void Build(IWorkflowBuilder<object> builder)
-{
-    builder                
-        .StartWith<HelloWorld>()
-            .OnError(WorkflowErrorHandling.Retry, TimeSpan.FromMinutes(10))
-        .Then<GoodbyeWorld>();
-}
+```csharp
+builder
+    .StartWith<ProvisionTenant>()
+        .OnError(WorkflowErrorHandling.Retry, TimeSpan.FromSeconds(5))
+    .Then<SendWelcome>();
 ```
 
-### JSON / YAML API
+The Hub retries work after lease expiry and reconciles uncertain completion acknowledgements. These transport and lease retries are separate from the business retry policy configured with `OnError`. External side effects can run more than once; use downstream idempotency or reconciliation.
 
-ErrorBehavior
+Standalone DSL definitions can also express policies in JSON or YAML:
 
-```json
-{
-    "Id": "...",
-    "StepType": "...",
-    "ErrorBehavior": "Retry / Suspend / Terminate / Compensate",
-    "RetryInterval": "00:10:00"
-}
-```
 ```yaml
-Id: "..."
-StepType: "..."
-ErrorBehavior: Retry / Suspend / Terminate / Compensate
-RetryInterval: '00:10:00'
+Id: provision-tenant
+StepType: MyApp.ProvisionTenant, MyApp
+ErrorBehavior: Retry
+RetryInterval: '00:00:05'
 ```
 
-## Global Error handling
-
-The WorkflowHost service also has a `.OnStepError` event which can be used to intercept exceptions from workflow steps on a more global level.
-## Workflow instances that fail to load
-
-If a runnable instance cannot be loaded from persistence (for example, its stored data no longer deserializes after a data class was renamed), the consumer stops retrying it after 5 consecutive load failures. It logs an error saying the instance is quarantined, keeps it greylisted so the poller stops re-queuing it, and leaves the stored row unchanged so it can be repaired.
-
-Quarantine is held in memory on each node and clears when the host restarts. A successful load resets the count. Failures while executing a step are not counted and keep using the normal retry behavior.
-
-```c#
-services.AddWorkflow(options => options.UseMaxWorkflowLoadAttempts(3));
-```
+The removed embedded host's global `OnStepError` event and in-memory quarantine behavior are not part of the distributed runtime. Use Hub status and operational APIs for real backend state; do not replace missing information with local synthetic results.

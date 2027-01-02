@@ -1,275 +1,53 @@
 # OutPost.Framework
 
-[<img src="https://api.gitsponsors.com/api/badge/img?id=73864802" height="20">](https://api.gitsponsors.com/api/badge/link?p=xj6mObb7nZAJGyuABfd8nD5XWf3SE4oUfw0vmCgSiJeIfNlzJAej0FWX8oFdYm6D7bvZpCf6qANVBNPWid4dRQ==)
+OutPost.Framework is a distributed workflow platform built from the Workflow Core engine. The Hub owns durable workflow state, scheduling, matching and leases in PostgreSQL. Remote processors keep workflow definitions and activity code, evaluate workflow turns, and report results through the Hub. The Monitor reads Hub APIs.
 
-OutPost.Framework is an independent distributed workflow platform built from the embeddable
-Workflow Core engine. Core models and evaluates workflows. The distributed
-runtime durably coordinates scheduling and execution across remote processors,
-with .NET and Go SDKs for application workflows and workers.
+```mermaid
+flowchart LR
+    A[Application] -->|submit, events, status| H[Hub]
+    P[Remote processors] <-->|definitions, activities, results| H
+    H <-->|durable snapshots, leases, timers, history| DB[(PostgreSQL)]
+    M[Monitor] -->|Hub APIs| H
+```
 
-The preview ships Hub and Monitor Docker images and one .NET client package,
-[`OutPost.Framework.Hub.Client`](https://www.nuget.org/packages/OutPost.Framework.Hub.Client) on NuGet. The Go SDK module
-is `github.com/thanhhaictld/outpost-oss/sdk/go` (Go 1.23 or later).
-See the [preview Compose bundle](deploy/preview/README.md),
-[published releases](https://github.com/thanhhaictld/outpost-oss/releases), and
-[documentation site](https://thanhhaictld.github.io/outpost-oss/).
-Use the source tree for .NET remote execution, the engine, providers and DSL examples. Existing CLR namespaces and persisted identities retain their Workflow Core names.
-The project retains the upstream Workflow Core MIT attribution in [LICENSE.md](LICENSE.md).
+Applications and processors do not connect directly to the workflow database. A processor uses the fluent builder and executor in its own process. The Hub persists each committed snapshot and its related work atomically, fences task leases, and recovers expired work. External activity effects are at least once and need downstream idempotency or reconciliation.
+
+## Start here
+
+- [Distributed quick start](docs/distributed/application/quick-start.md)
+- [Your first workflow](docs/distributed/tutorials/day-1-first-workflow.md)
+- [Architecture and execution state](docs/distributed/architecture/index.md)
+- [Deployment and operations](docs/distributed/operations/deployment.md)
+- [Current runtime contracts and evidence](docs/runtime/README.md)
+- [Preview Compose bundle](deploy/preview/README.md)
+
+For the source development lab, use the commands in the [quick start](docs/distributed/application/quick-start.md). For versioned Hub and Monitor images, follow the [preview instructions](deploy/preview/README.md). The source lab and preview images have separate release and configuration lifecycles.
+
+## SDKs and samples
+
+The preview publishes the [.NET Hub client](https://www.nuget.org/packages/OutPost.Framework.Hub.Client) and the Go SDK module `github.com/thanhhaictld/outpost-oss/sdk/go` (Go 1.23 or later). The .NET remote processor engine and fluent workflow registration are in `sdk/dotnet/src/WorkflowCore.RemoteExecution` in this repository.
+
+Distributed examples live in the [sample index](samples/README.md), including onboarding, offboarding, and the [mixed-language sample](samples/multi-language/README.md). A workflow can use only the features implemented by the processor and protocol version it targets. The standalone JSON/YAML DSL remains available as a separate package; the Hub does not automatically load DSL definitions, and DSL availability does not imply identical capabilities in the Go SDK.
+
+## Breaking architecture change
+
+This release line has one execution model: applications submit and manage work through Hub APIs, and processors execute remotely. Embedded host startup, embedded persistence providers, direct PostgreSQL workers, and Monitor's local database APIs are retired. Existing database data and migrations are preserved; the migration does not convert legacy instances into Hub workflows. See the [distributed-only migration guide](docs/runtime/distributed-only-migration.md) for the affected surfaces and migration steps.
 
 ## Releasing the next preview
 
-1. Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)
-   for commit subjects and PR titles, such as `fix(hub): renew worker leases`.
-   Squash merge into `master` using the PR title.
-2. Release Please opens or updates a release PR for releasable changes.
-   Review the proposed [version](VERSION) and [changelog](CHANGELOG.md),
-   then merge the release PR when ready.
-3. Pause other merges to `master`. After validation passes, a reviewer approves
-   the `release` deployment in [Publish OutPost](https://github.com/thanhhaictld/outpost-oss/actions/workflows/release.yml).
-   Resume merges once publishing finishes.
+1. Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for commit subjects and PR titles, such as `fix(hub): renew worker leases`. Squash merge into `master` using the PR title.
+2. Release Please opens or updates a release PR for releasable changes. Review the proposed [version](VERSION) and [changelog](CHANGELOG.md), then merge the release PR when ready.
+3. Pause other merges to `master`. After validation passes, a reviewer approves the `release` deployment in [Publish OutPost](https://github.com/thanhhaictld/outpost-oss/actions/workflows/release.yml). Resume merges once publishing finishes.
 
-The workflow creates both Git tags and publishes the Go SDK, NuGet client,
-Docker images and GitHub release. No manual tagging is needed.
-See the [release guide](docs/release-preview.md) for version examples,
-verification and recovery.
+The release workflow creates both Git tags and publishes the Go SDK, NuGet client, Docker images and GitHub release. No manual tagging is needed. See the [release guide](docs/release-preview.md) for version examples, verification and recovery.
 
-## Announcements
+## Credits and license
 
-### New related project: Conductor
-Conductor is a stand-alone workflow server as opposed to a library that uses Workflow Core internally. It exposes an API that allows you to store workflow definitions, track running workflows, manage events and define custom steps and scripts for usage in your workflows.
+OutPost.Framework retains the upstream Workflow Core MIT attribution in [LICENSE.md](LICENSE.md). Original Workflow Core contributors include:
 
-https://github.com/danielgerlag/conductor
+- **Daniel Gerlag** — initial work
+- **Jackie Ja**
+- **Aaron Scribner**
+- **Roberto Paterlini**
 
-## Documentation
-
-### Distributed OutPost.Framework
-
-**New developers:** Start with the [Day 1–Day 2 development guide](docs/runtime/developer-guide.md) for the data model, scheduling, matching, admission, execution, debugging and first-change exercises.
-
-**Golden distributed architecture:** [Distributed gRPC connectivity, fenced
-candidate matching and direct continuation](docs/runtime/golden-state.md).
-Start the complete local lab with `make obs-setup` and `make ups-4`
-(or `make ups-16` for sixteen processors). See the
-[current runtime guide](docs/runtime/current-runtime.md).
-
-The Hub owns transient, partition-scoped worker matching; PostgreSQL remains
-authoritative for task leases, concurrency permits, FIFO, workflow history and
-results. Processors register C# workflows/typed activities and execute without
-PostgreSQL credentials. The scheduler remains an internal Hub module.
-
-Use [docs/runtime/overview.md](docs/runtime/overview.md) for the development preset,
-[the documentation index](docs/runtime/README.md) for contracts and operations,
-and [native workflow contracts](docs/runtime/hub-native-fluent-runtime.md) for
-the programmer API. The legacy direct-PostgreSQL worker implementation is
-retained for reference, not a second recommended Hub design.
-
-The distributed runtime is under validation; developer credentials and
-historical benchmarks are not evidence of production readiness.
-
-### Workflow Core engine
-
-The workflow engine and its original samples live under `src/core/` and
-`samples/core/`. Distributed workflow submission and host APIs use the runtime
-and SDKs described in `docs/runtime/`.
-
-See [Tutorial here.](https://workflow-core.readthedocs.io)
-
-## Fluent API
-
-Define your workflows with the fluent API.
-
-```c#
-public class MyWorkflow : IWorkflow
-{
-    public void Build(IWorkflowBuilder<MyData> builder)
-    {    
-        builder
-           .StartWith<Task1>()
-           .Then<Task2>()
-           .Then<Task3>();
-    }
-}
-```
-
-## JSON / YAML Workflow Definitions
-
-Define your workflows in JSON or YAML, need to install WorkFlowCore.DSL
-
-```json
-{
-  "Id": "HelloWorld",
-  "Version": 1,
-  "Steps": [
-    {
-      "Id": "Hello",
-      "StepType": "MyApp.HelloWorld, MyApp",
-      "NextStepId": "Bye"
-    },        
-    {
-      "Id": "Bye",
-      "StepType": "MyApp.GoodbyeWorld, MyApp"
-    }
-  ]
-}
-```
-
-```yaml
-Id: HelloWorld
-Version: 1
-Steps:
-- Id: Hello
-  StepType: MyApp.HelloWorld, MyApp
-  NextStepId: Bye
-- Id: Bye
-  StepType: MyApp.GoodbyeWorld, MyApp
-```
-
-## Sample use cases
-
-* New user workflow
-```c#
-public class MyData
-{
-	public string Email { get; set; }
-	public string Password { get; set; }
-	public string UserId { get; set; }
-}
-
-public class MyWorkflow : IWorkflow
-{
-    public void Build(IWorkflowBuilder<MyData> builder)
-    {    
-        builder
-            .StartWith<CreateUser>()
-                .Input(step => step.Email, data => data.Email)
-                .Input(step => step.Password, data => data.Password)
-                .Output(data => data.UserId, step => step.UserId)
-           .Then<SendConfirmationEmail>()
-               .WaitFor("confirmation", data => data.UserId)
-           .Then<UpdateUser>()
-               .Input(step => step.UserId, data => data.UserId);
-    }
-}
-```
-
-* Saga Transactions
-
-```c#
-public class MyWorkflow : IWorkflow
-{
-    public void Build(IWorkflowBuilder<MyData> builder)
-    {    
-        builder
-            .StartWith<CreateCustomer>()
-            .Then<PushToSalesforce>()
-                .OnError(WorkflowErrorHandling.Retry, TimeSpan.FromMinutes(10))
-            .Then<PushToERP>()
-                .OnError(WorkflowErrorHandling.Retry, TimeSpan.FromMinutes(10));
-    }
-}
-```
-
-```c#
-builder
-    .StartWith<LogStart>()
-    .Saga(saga => saga
-        .StartWith<Task1>()
-            .CompensateWith<UndoTask1>()
-        .Then<Task2>()
-            .CompensateWith<UndoTask2>()
-        .Then<Task3>()
-            .CompensateWith<UndoTask3>()
-    )
-    .OnError(Models.WorkflowErrorHandling.Retry, TimeSpan.FromMinutes(10))
-    .Then<LogEnd>();
-```
-
-## Persistence
-
-Since workflows are typically long running processes, they will need to be persisted to storage between steps.
-There are several persistence providers available as separate Nuget packages.
-
-* MemoryPersistenceProvider *(Default provider, for demo and testing purposes)*
-* [MongoDB](src/core/providers/WorkflowCore.Persistence.MongoDB)
-* [Cosmos DB](src/core/providers/WorkflowCore.Providers.Azure)
-* [Amazon DynamoDB](src/core/providers/WorkflowCore.Providers.AWS)
-* [SQL Server](src/core/providers/WorkflowCore.Persistence.SqlServer)
-* [PostgreSQL](src/core/providers/WorkflowCore.Persistence.PostgreSQL)
-* [Sqlite](src/core/providers/WorkflowCore.Persistence.Sqlite)
-* [MySQL](src/core/providers/WorkflowCore.Persistence.MySQL)
-* [Redis](src/core/providers/WorkflowCore.Providers.Redis)
-
-## Search
-
-A search index provider can be plugged in to Workflow Core, enabling you to index your workflows and search against the data and state of them.
-Applications can supply an implementation of `ISearchIndex`. Elasticsearch, Oracle, and RavenDB providers have been retired; existing deployments must migrate their data and integrations before upgrading.
-
-## Extensions
-
-* [Microsoft.Extensions.AI (IChatClient)](src/core/extensions/WorkflowCore.AI)
-* [Azure AI Foundry](src/core/extensions/WorkflowCore.AI.AzureFoundry)
-* [User (human) workflows](src/core/extensions/WorkflowCore.Users)
-
-
-## Samples
-
-* [Hello World](samples/core/WorkflowCore.Sample01)
-
-* [Multiple outcomes](samples/core/WorkflowCore.Sample12)
-
-* [Passing Data](samples/core/WorkflowCore.Sample03)
-
-* [Parallel ForEach](samples/core/WorkflowCore.Sample09)
-
-* [Sync ForEach](samples/core/WorkflowCore.Sample09s)
-
-* [While Loop](samples/core/WorkflowCore.Sample10)
-
-* [If Statement](samples/core/WorkflowCore.Sample11)
-
-* [Events](samples/core/WorkflowCore.Sample04)
-
-* [Activity Workers](samples/core/WorkflowCore.Sample18)
-
-* [Parallel Tasks](samples/core/WorkflowCore.Sample13)
-
-* [Saga Transactions (with compensation)](samples/core/WorkflowCore.Sample17)
-
-* [Scheduled Background Tasks](samples/core/WorkflowCore.Sample16)
-
-* [Recurring Background Tasks](samples/core/WorkflowCore.Sample14)
-
-* [Dependency Injection](samples/core/WorkflowCore.Sample15)
-
-* [Deferred execution & re-entrant steps](samples/core/WorkflowCore.Sample05)
-
-* [Human(User) Workflow](samples/core/WorkflowCore.Sample08)
-
-* [Looping](samples/core/WorkflowCore.Sample02)
-
-* [Exposing a REST API](samples/core/WebApiSample)
-
-* [Testing](samples/core/WorkflowCore.TestSample01)
-
-
-## Contributors
-
-* **Daniel Gerlag** - *Initial work*
-* **Jackie Ja**
-* **Aaron Scribner**
-* **Roberto Paterlini**
-
-## Related Projects
-
-* [Conductor](https://github.com/danielgerlag/conductor) (Stand-alone workflow server built on Workflow Core)
-
-## Ports
-
-* [JWorkflow (Java)](https://github.com/danielgerlag/jworkflow)
-* [workflow-es (Node.js)](https://github.com/danielgerlag/workflow-es)
-* [liteflow (Python)](https://github.com/danielgerlag/liteflow)
-
-## License
-
-This project is licensed under the MIT License - see the [LICENSE.md](LICENSE.md) file for details
-
+This project is licensed under the MIT License. See [LICENSE.md](LICENSE.md).

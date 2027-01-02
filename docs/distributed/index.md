@@ -6,10 +6,8 @@ The selected golden runtime is a **code-first .NET 10 orchestration engine with 
     The source checkout contains the development launcher. For the versioned preview images, see the [preview Compose bundle](../../deploy/preview/README.md).
 
 ```bash
-git clone https://github.com/thanhhaictld/outpost-oss.git
+git clone --branch master --single-branch https://github.com/thanhhaictld/outpost-oss.git
 cd outpost-oss
-git fetch origin
-git switch master
 make obs-setup
 # Review local database/admin credentials in deploy/observability/.env.
 make ups-4
@@ -30,7 +28,7 @@ Two Hubs, four matching partitions, four or sixteen processors (8 workflow and 8
 | Understand execution, matching and fencing | [Architecture](architecture/index.md) |
 | Understand why the fast path reduces round trips | [Fast-path continuation](architecture/fast-path.md) |
 | Connect workers outside the private network | [Connectivity](architecture/connectivity.md) |
-| Route activities by region, node or labels (master / SSE) | [Processor affinity lab](tutorials/processor-affinity.md) |
+| Route activities by region, node or labels (tested SSE path) | [Processor affinity lab](tutorials/processor-affinity.md) |
 | Deploy, monitor and diagnose | [Operations](operations/deployment.md) |
 | Recover from crashes and graceful shutdown | [Failover](operations/failover.md) |
 | Measure throughput and latency | [Benchmark worksheet](tutorials/benchmark-worksheet.md) |

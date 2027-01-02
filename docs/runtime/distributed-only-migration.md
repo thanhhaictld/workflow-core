@@ -8,8 +8,8 @@ This page tracks implementation. The baseline is `origin/master` at `0571111d`. 
 
 | Phase | Result required | Status | Evidence or commit |
 | --- | --- | --- | --- |
-| 0 | Inventory, baseline and tracking | Complete | Baseline recorded below; `docs: record distributed migration baseline` |
-| 1 | Distributed-only README and documentation | Pending | — |
+| 0 | Inventory, baseline and tracking | Complete | `44b7ebb9` |
+| 1 | Distributed-only README and documentation | Complete | `docs!: migrate documentation to the distributed-only runtime` |
 | 2 | Processor engine independent of embedded hosting | Pending | — |
 | 3 | Hub-only Monitor and development stack | Pending | — |
 | 4 | Legacy runtime, providers and host code deleted | Pending | — |
@@ -45,10 +45,17 @@ Baseline environment: branch `refactor/distributed-only-runtime`, starting commi
 
 ## 1. Documentation
 
-- [ ] Lead the README and site with Hub ownership, submission, matching, lease, execution, timer, result and recovery flows. Preserve releases, preview instructions, SDK availability, distributed samples, credits and MIT attribution.
-- [ ] Use the existing MkDocs section structure. Remove embedded tutorials, provider lists, old samples, obsolete WIP and orphaned assets from the tree and search. Git history retains them. Rewrite references from maintained pages. Keep distributed reports and evidence in place, clearly labeled as historical in the runtime index. Link this tracker there.
-- [ ] Align current launch instructions with master and the gRPC development profile. Qualify SSE and affinity claims by tested transport. Keep the source lab distinct from preview images. Remove obsolete branch instructions and repair the missing batch SSE plan link.
-- [ ] Verify native syntax against registration code and tests. Remove obsolete resource and strict FIFO settings. Explain that standalone DSL availability does not imply automatic Hub loading or identical SDK capabilities.
+- [x] Lead the README and site with Hub ownership, submission, matching, lease, execution, timer, result and recovery flows. Preserve releases, preview instructions, SDK availability, distributed samples, credits and MIT attribution.
+- [x] Use the existing MkDocs section structure. Remove embedded tutorials, provider lists, old samples, obsolete WIP and orphaned assets from the tree and search. Git history retains them. Rewrite references from maintained pages. Keep distributed reports and evidence in place, clearly labeled as historical in the runtime index. Link this tracker there.
+- [x] Align current launch instructions with master and the gRPC development profile. Qualify SSE and affinity claims by tested transport. Keep the source lab distinct from preview images. Remove obsolete branch instructions and repair the missing batch SSE plan link.
+- [x] Verify native syntax against registration code and tests. Remove obsolete resource and strict FIFO settings. Explain that standalone DSL availability does not imply automatic Hub loading or identical SDK capabilities.
+
+| Documentation check | Outcome |
+| --- | --- |
+| `python -B scripts/check_docs_site.py` | Passed: navigation and curated relative links valid. |
+| `python -B scripts/test_docs_repo_links.py` | Passed: 1 test. |
+| `.venv/Scripts/mkdocs.exe build --clean` | Passed after installing the isolated `docs/requirements.txt` environment; no unlisted pages. |
+| `python scripts/render_architecture_png.py` and `python scripts/check_mermaid_output.py` | Blocked: Cairo native library (`libcairo-2.dll`) is not installed, so static PNGs were not generated and the diagram check reports missing PNGs. Checked-in SVG references remain present. |
 
 Use the onboarding timer v4 sample in the Provisioner for the delay example. The default policy lab registers different definitions. Show processor → Hub → PostgreSQL for every snapshot commit. A workflow delay persists a wake deadline and releases the slot. The Hub scheduler wakes a due workflow. Separately, a native dispatch can carry `NotBefore`, which sets task `due_at` for discovery and admission. Eligibility does not guarantee immediate execution. Avoid inventing a fluent dispatch option.
 

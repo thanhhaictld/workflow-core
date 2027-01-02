@@ -22,6 +22,6 @@ services.AddHubWorkflowRuntime(options =>
     });
 ```
 
-Configure transport and certificates using the [golden connectivity guide](../architecture/connectivity.md). Use the native `HubWorkflowClient` for start, event and status-change operations; do not start `IWorkflowHost` in a native processor. Embedded applications use [the original host setup](../../getting-started.md).
+Configure transport and certificates using the [golden connectivity guide](../architecture/connectivity.md). Use the native `HubWorkflowClient` for start, event and status-change operations. Processor registration creates the engine services and Hub workers without starting a legacy host.
 
-Keep older definition and activity versions registered while their runs are active. Test payload and snapshot compatibility before replacing code under an existing version. For primitive syntax see [activities](../../activities.md) and [control structures](../../control-structures.md).
+Keep older definition and activity versions registered while their runs are active. Test payload and snapshot compatibility before replacing code under an existing version. The remote processor currently supports a sequential Activity/Delay slice; do not infer Hub support for branches, signals, subworkflows or other constructs from standalone DSL documentation. See the [compatibility reference](reference.md) and [native authoring contract](../../runtime/hub-native-fluent-runtime.md).

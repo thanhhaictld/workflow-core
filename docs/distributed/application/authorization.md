@@ -13,6 +13,6 @@ For production, enforce these controls in the application and infrastructure:
 - Keep PostgreSQL private to the Hub; do not grant processors database credentials.
 - Reject unauthorized namespaces, oversized inputs and cross-tenant idempotency collisions.
 
-Master/SSE [processor affinity](../architecture/processor-affinity.md) authenticates configured topology separately from the shared Hub token; this is not tenant authorization or proof of physical location.
+On the tested SSE path, [processor affinity](../architecture/processor-affinity.md) authenticates configured topology separately from the shared Hub token; this is not tenant authorization or proof of physical location.
 
 See [state and data integrity](integrity.md) before deploying real customer data.
